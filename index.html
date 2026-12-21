@@ -1,0 +1,335 @@
+# Abm-billing
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AVM Professional Laundrywala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- TOP HEADER (Shared across all tabs) -->
+    <header class="top-header">
+      <div class="brand-left" data-action="switch-business">
+        <div class="brand-logo" title="AVM Logo">
+          <svg viewBox="0 0 36 36" width="32" height="32">
+            <polygon points="18,2 34,18 18,34 2,18" fill="#0d9488"/>
+            <text x="18" y="21" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700" font-family="Poppins, sans-serif">AVM</text>
+          </svg>
+        </div>
+        <h1 class="brand-title">Professional Laundrywala</h1>
+        <span class="brand-drop">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="#fff"><path d="M7 10l5 5 5-5z"/></svg>
+        </span>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" data-action="open-notifications" aria-label="Notifications">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+        </button>
+        <button class="icon-btn" data-action="open-settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN SCROLLABLE CONTENT -->
+    <main class="main-content">
+
+      <!-- ==================== 1. HOME TAB ==================== -->
+      <section id="tab-home" class="tab-view active">
+        <div class="role-strip">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#0284c7" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/>
+          </svg>
+          <span id="role-banner-text">You're now logged in as Secondary Admin</span>
+        </div>
+
+        <div class="pill-switch-wrap">
+          <button class="pill-btn active" data-subtab="txn">Transaction Details</button>
+          <button class="pill-btn" data-subtab="party">Party Details</button>
+        </div>
+
+        <!-- SUBTAB A: TRANSACTION DETAILS -->
+        <div id="subtab-txn" class="subtab-view active">
+          <div class="card quick-links-card">
+            <div class="card-heading">Quick Links</div>
+            <div class="quick-grid">
+              <button class="quick-item" data-action="add-txn">
+                <div class="q-icon q-red">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1e293b" stroke-width="1.8">
+                    <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M12 7v6M9 10h6"/>
+                  </svg>
+                </div>
+                <span>Add Txn</span>
+              </button>
+              <button class="quick-item" data-action="sale-report">
+                <div class="q-icon q-blue">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1e293b" stroke-width="1.8">
+                    <rect x="4" y="3" width="14" height="18" rx="2"/><path d="M8 7h6M8 11h4"/><circle cx="16" cy="15" r="3.5" fill="#fff"/>
+                  </svg>
+                </div>
+                <span>Sale Report</span>
+              </button>
+              <button class="quick-item" data-action="txn-settings">
+                <div class="q-icon q-blue">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1e293b" stroke-width="1.8">
+                    <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                  </svg>
+                </div>
+                <span>Txn Settings</span>
+              </button>
+              <button class="quick-item" data-sheet="sheet-home-more">
+                <div class="q-icon q-blue">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1e293b" stroke-width="1.8">
+                    <circle cx="12" cy="12" r="9"/><path d="M10 8l4 4-4 4"/>
+                  </svg>
+                </div>
+                <span>Show All</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="search-row">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#0284c7" stroke-width="2">
+                <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
+              </svg>
+              <input type="text" id="txn-search" placeholder="Search for a transaction" />
+            </div>
+            <button class="filter-btn" data-action="filter-txns" aria-label="Filter">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#0284c7" stroke-width="1.9">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Dynamic Container: Future Firebase module populates this -->
+          <div id="txn-list" class="list-stack">
+            <article class="card txn-card" data-action="view-txn" data-id="891">
+              <div class="txn-top">
+                <h3 class="txn-name">Chandrakant Tapkir</h3>
+                <div class="txn-meta">
+                  <span class="txn-num">#891</span>
+                  <span class="txn-date">21 Dec, 26</span>
+                </div>
+              </div>
+              <span class="status-badge badge-green">PAYIN : USED</span>
+              <div class="txn-bottom">
+                <div class="txn-amounts">
+                  <div><small>Total</small><strong>₹ 210</strong></div>
+                  <div><small>Unused</small><strong>₹ 0</strong></div>
+                </div>
+                <div class="card-actions">
+                  <button class="mini-icon" data-action="print-txn" data-id="891" aria-label="Print">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                  </button>
+                  <button class="mini-icon" data-action="share-txn" data-id="891" aria-label="Share">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 5l5 5-5 5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+                  </button>
+                  <button class="mini-icon" data-action="more-txn" data-id="891" aria-label="More">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <article class="card txn-card" data-action="view-txn" data-id="890">
+              <div class="txn-top">
+                <h3 class="txn-name">Avm C Tushar Arvind Salunke</h3>
+                <div class="txn-meta">
+                  <span class="txn-num">#890</span>
+                  <span class="txn-date">21 Dec, 26</span>
+                </div>
+              </div>
+              <span class="status-badge badge-green">PAYIN : USED</span>
+              <div class="txn-bottom">
+                <div class="txn-amounts">
+                  <div><small>Total</small><strong>₹ 250</strong></div>
+                  <div><small>Unused</small><strong>₹ 0</strong></div>
+                </div>
+                <div class="card-actions">
+                  <button class="mini-icon" data-action="print-txn" data-id="890"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></button>
+                  <button class="mini-icon" data-action="share-txn" data-id="890"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 5l5 5-5 5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg></button>
+                  <button class="mini-icon" data-action="more-txn" data-id="890"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+                </div>
+              </div>
+            </article>
+
+            <article class="card txn-card" data-action="view-txn" data-id="889">
+              <div class="txn-top">
+                <h3 class="txn-name">AVM C Dhananjay Nimbalkar</h3>
+                <div class="txn-meta">
+                  <span class="txn-num">#889</span>
+                  <span class="txn-date">21 Dec, 26</span>
+                </div>
+              </div>
+              <span class="status-badge badge-green">PAYIN : USED</span>
+              <div class="txn-bottom">
+                <div class="txn-amounts">
+                  <div><small>Total</small><strong>₹ 230</strong></div>
+                  <div><small>Unused</small><strong>₹ 0</strong></div>
+                </div>
+                <div class="card-actions">
+                  <button class="mini-icon" data-action="print-txn" data-id="889"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></button>
+                  <button class="mini-icon" data-action="share-txn" data-id="889"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 5l5 5-5 5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg></button>
+                  <button class="mini-icon" data-action="more-txn" data-id="889"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <button class="fab-btn" data-action="add-new-sale">
+            <span class="fab-icon">₹</span> Add New Sale
+          </button>
+        </div>
+
+        <!-- SUBTAB B: PARTY DETAILS -->
+        <div id="subtab-party" class="subtab-view">
+          <div class="search-row">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#0284c7" stroke-width="2">
+                <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
+              </svg>
+              <input type="text" id="party-search" placeholder="Search for a party" />
+            </div>
+            <button class="filter-btn" data-action="filter-parties" aria-label="Filter Parties">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#0284c7" stroke-width="1.9">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+              </svg>
+            </button>
+          </div>
+
+          <div id="party-list" class="list-stack">
+            <article class="card party-card" data-action="view-party" data-id="p1">
+              <div class="party-row">
+                <div>
+                  <h3 class="txn-name">Chandrakant Tapkir</h3>
+                  <span class="muted-sm">21 Dec, 26</span>
+                </div>
+                <div class="party-bal get">
+                  <strong>₹ 450</strong>
+                  <small>You'll Get</small>
+                </div>
+              </div>
+            </article>
+            <article class="card party-card" data-action="view-party" data-id="p2">
+              <div class="party-row">
+                <div>
+                  <h3 class="txn-name">Avm C Tushar Arvind Salunke</h3>
+                  <span class="muted-sm">21 Dec, 26</span>
+                </div>
+                <div class="party-bal settled">
+                  <strong>₹ 0</strong>
+                  <small>Settled</small>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <button class="fab-btn" data-action="add-new-party">
+            <span class="fab-icon">+</span> Add New Party
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== 2. DASHBOARD TAB ==================== -->
+      <section id="tab-dashboard" class="tab-view">
+        <div class="hero-banner">
+          <div class="hero-text">
+            <h3>AVM Reports</h3>
+            <p>View essential laundry reports and track business performance!</p>
+            <button class="banner-btn" data-action="open-reports">See Reports</button>
+          </div>
+          <div class="hero-art">
+            <svg viewBox="0 0 80 80" width="76" height="76">
+              <circle cx="44" cy="40" r="34" fill="rgba(255,255,255,0.16)"/>
+              <rect x="22" y="16" width="38" height="48" rx="4" fill="#fff"/>
+              <rect x="28" y="24" width="24" height="4" rx="2" fill="#93c5fd"/>
+              <rect x="28" y="32" width="18" height="4" rx="2" fill="#bfdbfe"/>
+              <circle cx="50" cy="52" r="7" fill="#f59e0b"/>
+              <text x="50" y="55" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">₹</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card stat-card" data-action="open-receivables">
+            <div class="stat-label"><span class="arrow-chip green">↙</span> You'll Get</div>
+            <div class="stat-val" id="dash-get">₹ 3,06,418</div>
+          </div>
+          <div class="card stat-card" data-action="open-payables">
+            <div class="stat-label"><span class="arrow-chip red">↗</span> You'll Give</div>
+            <div class="stat-val" id="dash-give">₹ 260</div>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-heading">Your Sale Overview (Dec)</div>
+          <div class="sale-center">
+            <small>Total Sale</small>
+            <div class="big-sale" id="dash-total-sale">₹ 1,43,325</div>
+            <div class="trend-row"><span class="trend-dot">↓</span> 34% Decline This Month</div>
+          </div>
+          <div class="chart-wrap">
+            <svg viewBox="0 0 320 120" width="100%" height="120">
+              <polyline fill="none" stroke="#0284c7" stroke-width="2.5" points="16,42 160,20 304,88"/>
+              <circle cx="16" cy="42" r="3.5" fill="#0284c7"/><circle cx="160" cy="20" r="3.5" fill="#0284c7"/><circle cx="304" cy="88" r="3.5" fill="#0284c7"/>
+              <polyline fill="none" stroke="#60a5fa" stroke-width="2" stroke-dasharray="5,5" points="16,105 160,92 304,95"/>
+              <circle cx="16" cy="105" r="3" fill="#60a5fa"/><circle cx="160" cy="92" r="3" fill="#60a5fa"/><circle cx="304" cy="95" r="3" fill="#60a5fa"/>
+            </svg>
+            <div class="chart-x"><span>Oct</span><span>Nov</span><span>Dec</span></div>
+            <div class="chart-legend">
+              <span><i class="leg-solid"></i> 2026 (Current)</span>
+              <span><i class="leg-dash"></i> 2025 (Last)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card stat-card" data-action="open-purchases">
+            <div class="stat-label muted">Purchases (Dec)</div>
+            <div class="stat-val" id="dash-purchases">₹ 0</div>
+          </div>
+          <div class="card stat-card" data-action="open-expenses">
+            <div class="stat-label muted">Expenses (Dec)</div>
+            <div class="stat-val" id="dash-expenses">₹ 0</div>
+          </div>
+        </div>
+
+        <div class="card cash-card" data-action="open-cash-book">
+          <div class="card-heading">Cash &amp; UPI Summary</div>
+          <div class="two-col compact">
+            <div><small class="muted-sm">Cash in Hand</small><div class="stat-val sm" id="dash-cash">₹ 0</div></div>
+            <div><small class="muted-sm">UPI Collection</small><div class="stat-val sm" id="dash-upi">₹ 0</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 3. ITEMS TAB ==================== -->
+      <section id="tab-items" class="tab-view">
+        <div class="card quick-links-card">
+          <div class="card-heading">Quick Links</div>
+          <div class="quick-grid">
+            <button class="quick-item" data-action="online-store">
+              <div class="q-icon q-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1e293b" stroke-width="1.8"><path d="M3 9l2-5h14l2 5M4 9v11h16V9M9 20v-6h6v6"/></svg>
+              </div>
+              <span>Online Store</span>
+            </button>
+            <button class="quick-item" data-action="stock-summary">
+              <div class="q-icon q-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1e293b" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+              </div>
+              <span>Stock Summary</span>
+            </button>
+            <button class="quick-item" data-action="item-settings">
+              <div class="q-icon q-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1e293b" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 
