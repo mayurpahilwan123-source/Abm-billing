@@ -1782,13 +1782,18 @@
     }
   }
 
-  // Live Firestore listener for auth_config
-  AppDB.collections.meta.doc('auth_config').onSnapshot((doc) => {
+  // Live Firestore listener for auth_config (shared metaSync listener)
+  const onAuthConfigDoc = (doc) => {
     if (!doc.exists) return;
     applyAuthDocData(doc.data() || {});
     checkActiveStaffRevocation();
     if (settingsOpen) renderSettingsBody();
-  }, () => {});
+  };
+  if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+    AppDB.metaSync.onDoc('auth_config', onAuthConfigDoc);
+  } else {
+    AppDB.collections.meta.doc('auth_config').onSnapshot(onAuthConfigDoc, () => {});
+  }
 
   setTimeout(wireStaticTriggers, 250);
   setTimeout(wireStaticTriggers, 1000);

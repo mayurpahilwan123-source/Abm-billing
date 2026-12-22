@@ -698,9 +698,9 @@
     });
   }
 
-  // 6. Live Firebase branding sync (feeds BOTH Header logo & Login screen logo/name)
+  // 6. Live Firebase branding sync (shared metaSync listener)
   if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
-    AppDB.collections.meta.doc('branding').onSnapshot((doc) => {
+    const onBrandDoc = (doc) => {
       if (!doc.exists) return;
       const d = doc.data() || {};
       if (typeof d.logo === 'string') {
@@ -713,7 +713,12 @@
       }
       renderHeaderLogo();
       renderLoginBrand();
-    }, () => {});
+    };
+    if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+      AppDB.metaSync.onDoc('branding', onBrandDoc);
+    } else {
+      AppDB.collections.meta.doc('branding').onSnapshot(onBrandDoc, () => {});
+    }
   }
 
   polishLoginScreen();

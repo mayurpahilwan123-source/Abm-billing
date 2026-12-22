@@ -310,13 +310,18 @@
     apply: applyRoleUI
   };
 
-  // Live Firestore sync for Staff permissions
+  // Live Firestore sync for Staff permissions (shared metaSync listener)
   if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
-    AppDB.collections.meta.doc('auth_config').onSnapshot((doc) => {
+    const onAuthDoc = (doc) => {
       if (!doc.exists) return;
       const d = doc.data() || {};
       if (d.staffPerms) applyPermsOverride(d.staffPerms);
-    }, () => {});
+    };
+    if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+      AppDB.metaSync.onDoc('auth_config', onAuthDoc);
+    } else {
+      AppDB.collections.meta.doc('auth_config').onSnapshot(onAuthDoc, () => {});
+    }
   }
 
   const appShell = document.getElementById('app-shell');
