@@ -81,6 +81,18 @@
         font-size: 10px; font-weight: 600; color: #64748b; margin-top: 3px;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
+      .dash-hist-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 8px 11px; border-radius: 12px; margin-bottom: 10px;
+        background: #FFFBEB; border: 1px dashed #F59E0B;
+        font-size: 11px; color: #92400E; font-weight: 600;
+      }
+      .dash-hist-btn {
+        border: 1px solid #D97706; background: #fff; color: #B45309;
+        border-radius: 8px; padding: 4px 10px; font-family: inherit;
+        font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      }
+      .dash-hist-btn:disabled { opacity: 0.6; }
 
       /* Hero Line Graph Card */
       .dash-hero-card {
@@ -746,6 +758,9 @@
     });
 
     const meta = getPeriodMeta(period);
+    const txSync = window.AppDB && AppDB.txnsSync;
+    const cutoffYmd = txSync ? txSync.getCutoffYmd() : '';
+    const needsOlderDash = Boolean(txSync && !txSync.hasAllHistory() && cutoffYmd && meta.from < cutoffYmd);
     const cur = calcPeriodMetrics(txns, billLinkedUsed, meta.from, meta.to);
 
     // Trend badge vs previous matching period
@@ -826,6 +841,11 @@
         <button type="button" class="dash-pbtn ${period === 'ALL' ? 'active' : ''}" data-dp="ALL">All Time</button>
       </div>
 
+      ${needsOlderDash ? `
+        <div class="dash-hist-bar">
+          <span>Showing last 60 days + all unpaid bills</span>
+          <button type="button" class="dash-hist-btn" id="dash-load-all-btn">Load Full History</button>
+        </div>` : ''}
       <div class="dash-load-grid">
         <button type="button" class="dash-load-card proc" id="dash-load-proc">
           <div class="dash-load-lbl">Processing</div>
@@ -963,6 +983,17 @@
       renderDashboard();
     };
 
+    const loadAllBtn = root.querySelector('#dash-load-all-btn');
+    if (loadAllBtn && txSync) {
+      loadAllBtn.onclick = async () => {
+        loadAllBtn.disabled = true;
+        loadAllBtn.textContent = 'Loading...';
+        await txSync.loadAllHistory();
+        if (window.AppDB && AppDB.dcLotsSync) await AppDB.dcLotsSync.loadAllHistory();
+        renderDashboard();
+      };
+    }
+
     const procBtn = root.querySelector('#dash-load-proc');
     if (procBtn) procBtn.onclick = () => jumpToHomeFilter('PROCESSING');
 
@@ -1003,13 +1034,19 @@
     if (nav) setTimeout(renderDashboard, 40);
   });
 
-  // Live Firestore sync
-  AppDB.collections.txns.onSnapshot(() => renderDashboard(), () => {});
+  // Smart Live Firestore sync (shares 60-day + unpaid cache with POS & Customers)
+  if (AppDB.txnsSync) {
+    AppDB.txnsSync.onChange(() => renderDashboard());
+  } else {
+    AppDB.collections.txns.onSnapshot(() => renderDashboard(), () => {});
+  }
   AppDB.collections.parties.onSnapshot(() => renderDashboard(), () => {});
   if (AppDB.collections.meta) {
     AppDB.collections.meta.doc('outlets').onSnapshot(() => renderDashboard(), () => {});
   }
-  if (AppDB.db) {
+  if (AppDB.dcLotsSync) {
+    AppDB.dcLotsSync.onChange(() => renderDashboard());
+  } else if (AppDB.db) {
     AppDB.db.collection('billing_dc_lots').onSnapshot((snap) => {
       window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       renderDashboard();

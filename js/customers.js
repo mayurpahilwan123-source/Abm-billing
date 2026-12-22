@@ -87,6 +87,17 @@
       .stmt-dates input[type="date"] { width: 100%; height: 36px; border-radius: 9px; border: 1px solid var(--brand-border, #DCECEF); padding: 0 6px; font-family: inherit; font-size: 11.5px; color: var(--brand-navy, #062C54); background: #f8fcfd; box-sizing: border-box; }
       .stmt-all-btn { height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--brand-border, #DCECEF); background: #fff; color: var(--brand-navy, #062C54); font-family: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
       .stmt-all-btn.active { background: var(--brand-navy, #062C54); color: #fff; border-color: var(--brand-navy, #062C54); }
+      .stmt-older-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 7px 10px; border-radius: 9px; margin-bottom: 9px;
+        background: #FFFBEB; border: 1px dashed #F59E0B;
+        font-size: 11px; color: #92400E; font-weight: 600;
+      }
+      .stmt-older-btn {
+        border: 1px solid #D97706; background: #fff; color: #B45309;
+        border-radius: 7px; padding: 3px 9px; font-family: inherit;
+        font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+      }
       .stmt-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
       .stmt-kpi { background: var(--brand-bg, #F3F9FA); border-radius: 10px; padding: 7px 6px; text-align: center; }
       .stmt-kpi small { display: block; font-size: 10px; color: #64748b; }
@@ -316,6 +327,7 @@
       }
       batch.delete(AppDB.collections.txns.doc(txnId));
       await batch.commit();
+      if (AppDB.txnsSync) AppDB.txnsSync.removeLocal(txnId);
       showToast(linked.length ? 'Payment deleted & bills reopened' : 'Payment deleted');
       return true;
     } catch {
@@ -571,6 +583,9 @@
         }
       } else {
         title = t.tokenNo ? caps(t.tokenNo) : 'SALE BILL';
+        if (t.archived) {
+          subNote = subNote ? `${subNote} • ARCHIVED SUMMARY` : 'ARCHIVED SUMMARY';
+        }
       }
 
       totalDr += dr;
@@ -939,6 +954,10 @@
     const bal = window.getPartyBalance(party.id);
     const m = balMeta(bal);
     const st = buildStatement(party);
+    const txSync = window.AppDB && AppDB.txnsSync;
+    const cutoffYmd = txSync ? txSync.getCutoffYmd() : '';
+    const hasAllForParty = !txSync || txSync.hasPartyHistory(party.id);
+    const needsOlderParty = !hasAllForParty && (stmtAll || (cutoffYmd && stmtFrom < cutoffYmd));
     const wa = waDigits(party.phone);
     const callHref = party.phone ? `tel:${String(party.phone).replace(/\s+/g, '')}` : '';
     const pName = caps(party.name);
@@ -984,6 +1003,11 @@
             <input type="date" id="st-to" value="${stmtTo}" ${stmtAll ? 'disabled' : ''} />
             <button type="button" class="stmt-all-btn ${stmtAll ? 'active' : ''}" id="st-all-btn">All</button>
           </div>
+          ${needsOlderParty ? `
+            <div class="stmt-older-bar">
+              <span>Older paid bills (before ${fmtDate(cutoffYmd)}) not loaded yet</span>
+              <button type="button" class="stmt-older-btn" id="st-load-older">Load All</button>
+            </div>` : ''}
           <div class="stmt-kpis">
             <div class="stmt-kpi"><small>Opening</small><strong>${st.opening < 0 ? '-' : ''}${fmtRs(st.opening)}</strong></div>
             <div class="stmt-kpi"><small>Billed / Paid</small><strong>${fmtRs(st.totalDr)} / ${fmtRs(st.totalCr)}</strong></div>
@@ -1032,7 +1056,23 @@
 
     document.getElementById('st-from').onchange = (e) => { stmtFrom = e.target.value || monthStartLocal(); stmtAll = false; openPartyDetail(partyId); };
     document.getElementById('st-to').onchange = (e) => { stmtTo = e.target.value || todayLocal(); stmtAll = false; openPartyDetail(partyId); };
-    document.getElementById('st-all-btn').onclick = () => { stmtAll = !stmtAll; openPartyDetail(partyId); };
+    document.getElementById('st-all-btn').onclick = async () => {
+      stmtAll = !stmtAll;
+      if (stmtAll && txSync && !txSync.hasPartyHistory(partyId)) {
+        showToast('Loading customer history...');
+        await txSync.loadPartyHistory(partyId);
+      }
+      openPartyDetail(partyId);
+    };
+    const oldBtn = document.getElementById('st-load-older');
+    if (oldBtn && txSync) {
+      oldBtn.onclick = async () => {
+        oldBtn.disabled = true;
+        oldBtn.textContent = 'Loading...';
+        await txSync.loadPartyHistory(partyId);
+        openPartyDetail(partyId);
+      };
+    }
 
     document.querySelectorAll('[data-del-pay]').forEach(btn => {
       btn.onclick = async (e) => {
@@ -1104,8 +1144,12 @@
     refreshUI();
   }, () => showToast('Could not load parties'));
 
-  AppDB.collections.txns.onSnapshot((snap) => {
-    window.AppTxns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    refreshUI();
-  }, () => {});
+  if (AppDB.txnsSync) {
+    AppDB.txnsSync.onChange(() => refreshUI());
+  } else {
+    AppDB.collections.txns.onSnapshot((snap) => {
+      window.AppTxns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      refreshUI();
+    }, () => {});
+  }
 })();

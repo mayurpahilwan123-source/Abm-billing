@@ -281,6 +281,39 @@
         background: #F3F9FA; border: 1px solid #DCECEF; color: var(--brand-navy, #062C54);
         margin-bottom: 10px;
       }
+      .ie-cl-warn {
+        padding: 9px 11px; border-radius: 10px; margin-bottom: 10px;
+        background: #FFFBEB; border: 1px solid #FCD34D;
+        font-size: 11.5px; color: #92400E; line-height: 1.4;
+      }
+      .ie-cl-safe {
+        padding: 9px 11px; border-radius: 10px; margin: 8px 0 10px;
+        background: #F0FDF4; border: 1px solid #86EFAC;
+        font-size: 11px; color: #166534; line-height: 1.45;
+      }
+      .ie-cl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+      .ie-cl-grid label { display: block; font-size: 10.5px; font-weight: 700; color: #475569; margin-bottom: 3px; }
+      .ie-cl-grid select {
+        width: 100%; height: 36px; border-radius: 9px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #fff; color: var(--brand-navy, #062C54); font-family: inherit;
+        font-size: 12px; font-weight: 600; padding: 0 8px;
+      }
+      .ie-cl-preview {
+        margin-top: 10px; padding: 10px 11px; border-radius: 11px;
+        background: #F8FCFD; border: 1.5px solid #99E1EC;
+      }
+      .ie-cl-stat {
+        display: flex; justify-content: space-between; font-size: 12px;
+        padding: 4px 0; border-bottom: 1px solid #E6F0F2; color: var(--brand-navy, #062C54);
+      }
+      .ie-cl-stat:last-child { border-bottom: none; }
+      .ie-cl-chk {
+        display: flex; align-items: center; gap: 8px; margin-top: 10px;
+        font-size: 11.5px; font-weight: 700; color: #BE123C; cursor: pointer;
+      }
+      .ie-btn.danger {
+        background: #BE123C; border-color: #BE123C; color: #fff;
+      }
       .ie-menu-card {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
         padding: 13px 14px; margin-bottom: 10px; cursor: pointer;
@@ -2439,6 +2472,326 @@
     }
   }
 
+  const LAST_CLEANUP_KEY = 'avm_last_cleanup_at';
+  const clState = {
+    paidMonths: 9,
+    payMonths: 6,
+    partyMonths: 12,
+    dcMonths: 6,
+    backupConfirmed: false,
+    preview: null
+  };
+
+  function monthsAgoYmd(months) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setMonth(d.getMonth() - months);
+    return dateToYmdLocal(d);
+  }
+
+  function isBackupRecentHours(maxHours = 24) {
+    const raw = localStorage.getItem(LAST_BACKUP_KEY) || '';
+    if (!raw) return false;
+    const t = Date.parse(raw);
+    if (!Number.isFinite(t)) return false;
+    return (Date.now() - t) <= maxHours * 3600 * 1000;
+  }
+
+  function getEntryRecPcsSafe(e) {
+    if (!e) return 0;
+    const tot = Math.max(0, round2(Number(e.pcs || 0)));
+    if (typeof e.receivedPcs === 'number' && Number.isFinite(e.receivedPcs)) {
+      return Math.max(0, Math.min(tot, round2(e.receivedPcs)));
+    }
+    return e.checkedBack ? tot : 0;
+  }
+
+  function getPayUnlinkedSafe(d) {
+    if (!d || d.type !== 'PAYMENT') return 0;
+    if (d.unlinkedAmount != null) return round2(d.unlinkedAmount);
+    return round2(Number(d.amount || 0) - Number(d.linkedAmount || 0));
+  }
+
+  function hasHeavyBillFields(d) {
+    return Boolean(
+      (Array.isArray(d.items) && d.items.length > 0) ||
+      d.note || d.timeStr || d.subtotal != null || d.discount != null ||
+      d.serviceStatus || d.readyAt || d.createdBy || d.updatedBy || d.expireAt
+    );
+  }
+
+  async function scanCleanupCandidates(progEl) {
+    if (!AppDB.requireOnline()) return null;
+    if (progEl) progEl.textContent = 'Scanning cloud records safely...';
+    try {
+      const [txSnap, ptSnap, dcSnap] = await Promise.all([
+        AppDB.collections.txns.get(),
+        AppDB.collections.parties.get(),
+        AppDB.db.collection('billing_dc_lots').get().catch(() => ({ docs: [] }))
+      ]);
+
+      const txDocs = txSnap.docs.map(doc => ({ id: doc.id, data: doc.data() || {} }));
+      const ptDocs = ptSnap.docs.map(doc => ({ id: doc.id, data: doc.data() || {} }));
+      const dcDocs = dcSnap.docs.map(doc => ({ id: doc.id, data: doc.data() || {} }));
+
+      const paidCutoff = clState.paidMonths > 0 ? monthsAgoYmd(clState.paidMonths) : '';
+      const payCutoff = clState.payMonths > 0 ? monthsAgoYmd(clState.payMonths) : '';
+      const partyCutoff = clState.partyMonths > 0 ? monthsAgoYmd(clState.partyMonths) : '';
+      const dcCutoff = clState.dcMonths > 0 ? monthsAgoYmd(clState.dcMonths) : '';
+
+      const unpaidBillIds = new Set();
+      const partyStats = new Map();
+      const getPStat = (pid) => {
+        if (!partyStats.has(pid)) {
+          partyStats.set(pid, { latestYmd: '', hasUnpaid: false, hasAdvPay: false, deltaBal: 0 });
+        }
+        return partyStats.get(pid);
+      };
+
+      txDocs.forEach(({ id, data }) => {
+        const ymd = docDateToYmd(data.date || data.createdAt);
+        const pid = data.partyId || '';
+        const st = pid ? getPStat(pid) : null;
+        if (st && ymd && ymd > st.latestYmd) st.latestYmd = ymd;
+
+        if (data.type === 'PAYMENT') {
+          const unl = getPayUnlinkedSafe(data);
+          if (st) {
+            st.deltaBal = round2(st.deltaBal - unl);
+            if (unl > 0.01) st.hasAdvPay = true;
+          }
+        } else {
+          const tot = round2(data.total || 0);
+          const pd = round2(data.paid || 0);
+          const diff = round2(tot - pd);
+          const statusUp = caps(data.status || '');
+          const isFullyPaid = statusUp === 'PAID' && Math.abs(diff) <= 0.01;
+          if (!isFullyPaid) unpaidBillIds.add(id);
+          if (st) {
+            st.deltaBal = round2(st.deltaBal + diff);
+            if (!isFullyPaid) st.hasUnpaid = true;
+          }
+        }
+      });
+
+      // 1. Paid bills to trim (keep partyId, partyName, date, total, paid, balance, status, outlet, tokenNo)
+      const paidToTrim = [];
+      if (paidCutoff) {
+        txDocs.forEach(({ id, data }) => {
+          if (data.type === 'PAYMENT' || data.archived) return;
+          const tot = round2(data.total || 0);
+          const pd = round2(data.paid || 0);
+          const statusUp = caps(data.status || '');
+          if (statusUp !== 'PAID' || Math.abs(tot - pd) > 0.01) return;
+          const ymd = docDateToYmd(data.date || data.createdAt);
+          if (!ymd || ymd >= paidCutoff) return;
+          if (!hasHeavyBillFields(data)) return;
+          paidToTrim.push({ id, data });
+        });
+      }
+
+      // 2. Settled payments to delete (skip any advance/unlinked payment OR any linked to unpaid/partial bill)
+      const paymentsToDelete = [];
+      let skippedAdvPayments = 0;
+      if (payCutoff) {
+        txDocs.forEach(({ id, data }) => {
+          if (data.type !== 'PAYMENT') return;
+          const ymd = docDateToYmd(data.date || data.createdAt);
+          if (!ymd || ymd >= payCutoff) return;
+          const unl = getPayUnlinkedSafe(data);
+          if (unl > 0.01) {
+            skippedAdvPayments++;
+            return;
+          }
+          const linked = Array.isArray(data.linkedBills) ? data.linkedBills : [];
+          if (linked.some(lb => lb && lb.txnId && unpaidBillIds.has(String(lb.txnId)))) {
+            skippedAdvPayments++;
+            return;
+          }
+          paymentsToDelete.push(id);
+        });
+      }
+
+      // 3. Inactive customers to delete (balance ₹0, no unpaid/partial, no advance payment, no activity >= partyMonths)
+      const partiesToDelete = [];
+      if (partyCutoff) {
+        ptDocs.forEach(({ id, data }) => {
+          const st = partyStats.get(id) || { latestYmd: '', hasUnpaid: false, hasAdvPay: false, deltaBal: 0 };
+          const openBal = round2(data.openingBalance || 0);
+          const finalBal = round2(openBal + st.deltaBal);
+          if (st.hasUnpaid || st.hasAdvPay || Math.abs(finalBal) > 0.01) return;
+          const lastAct = st.latestYmd || docDateToYmd(data.updatedAt || data.createdAt);
+          if (!lastAct || lastAct >= partyCutoff) return;
+          partiesToDelete.push(id);
+        });
+      }
+
+      // 4. Fully received DC lots to delete (skip ANY lot with even 1 missing/partial garment)
+      const dcLotsToDelete = [];
+      let skippedPendingDc = 0;
+      if (dcCutoff) {
+        dcDocs.forEach(({ id, data }) => {
+          const ymd = docDateToYmd(data.date || data.createdAt);
+          if (!ymd || ymd >= dcCutoff) return;
+          const entries = Array.isArray(data.entries) ? data.entries : [];
+          if (!entries.length) {
+            skippedPendingDc++;
+            return;
+          }
+          let totalPcs = 0;
+          let recPcs = 0;
+          entries.forEach(e => {
+            totalPcs = round2(totalPcs + Math.max(0, Number((e && e.pcs) || 0)));
+            recPcs = round2(recPcs + getEntryRecPcsSafe(e));
+          });
+          if (totalPcs > 0 && round2(totalPcs - recPcs) <= 0.01) {
+            dcLotsToDelete.push(id);
+          } else {
+            skippedPendingDc++;
+          }
+        });
+      }
+
+      clState.preview = {
+        paidCutoff, payCutoff, partyCutoff, dcCutoff,
+        paidToTrim, paymentsToDelete, partiesToDelete, dcLotsToDelete,
+        skippedAdvPayments, skippedPendingDc,
+        totalOps: paidToTrim.length + paymentsToDelete.length + partiesToDelete.length + dcLotsToDelete.length
+      };
+      if (progEl) progEl.textContent = '';
+      return clState.preview;
+    } catch {
+      if (progEl) progEl.textContent = '';
+      toast('Could not scan records — check connection');
+      return null;
+    }
+  }
+
+  async function executeSmartCleanup(progEl) {
+    if (!AppDB.requireOnline()) return false;
+    const pv = clState.preview;
+    if (!pv || !pv.totalOps) return false;
+
+    const ok = confirm(
+      `Confirm Smart Cleanup?\n\n` +
+      `• Trim items on ${pv.paidToTrim.length} paid bill(s)\n` +
+      `• Delete ${pv.paymentsToDelete.length} settled payment receipt(s)\n` +
+      `• Delete ${pv.partiesToDelete.length} inactive ₹0 customer(s)\n` +
+      `• Delete ${pv.dcLotsToDelete.length} fully received DC lot(s)\n\n` +
+      `Unpaid bills, advance payments, missing DC lots, items & token counters are NOT touched.`
+    );
+    if (!ok) return false;
+
+    const delField = (window.AppDB && AppDB.deleteField)
+      ? () => AppDB.deleteField()
+      : () => firebase.firestore.FieldValue.delete();
+    const ops = [];
+    const nowIso = new Date().toISOString();
+    const trimmedLocalDocs = [];
+
+    pv.paidToTrim.forEach(({ id, data }) => {
+      const tot = round2(data.total || 0);
+      ops.push({
+        type: 'update',
+        ref: AppDB.collections.txns.doc(id),
+        data: {
+          archived: true,
+          archivedAt: nowIso,
+          balance: 0,
+          paid: tot,
+          status: 'PAID',
+          items: delField(),
+          note: delField(),
+          timeStr: delField(),
+          subtotal: delField(),
+          discount: delField(),
+          serviceStatus: delField(),
+          readyAt: delField(),
+          createdBy: delField(),
+          updatedBy: delField(),
+          expireAt: delField()
+        }
+      });
+      trimmedLocalDocs.push({
+        id,
+        type: data.type || 'SALE',
+        partyId: data.partyId || '',
+        partyName: data.partyName || '',
+        partyPhone: data.partyPhone || '',
+        date: data.date || '',
+        total: tot,
+        paid: tot,
+        balance: 0,
+        status: 'PAID',
+        outlet: data.outlet || '',
+        tokenNo: data.tokenNo || '',
+        archived: true,
+        archivedAt: nowIso
+      });
+    });
+
+    pv.paymentsToDelete.forEach(id => {
+      ops.push({ type: 'delete', ref: AppDB.collections.txns.doc(id) });
+    });
+    pv.partiesToDelete.forEach(id => {
+      ops.push({ type: 'delete', ref: AppDB.collections.parties.doc(id) });
+    });
+    pv.dcLotsToDelete.forEach(id => {
+      ops.push({ type: 'delete', ref: AppDB.db.collection('billing_dc_lots').doc(id) });
+    });
+
+    try {
+      let done = 0;
+      for (let i = 0; i < ops.length; i += 350) {
+        const chunk = ops.slice(i, i + 350);
+        const batch = AppDB.db.batch();
+        chunk.forEach(op => {
+          if (op.type === 'update') batch.update(op.ref, op.data);
+          else batch.delete(op.ref);
+        });
+        await batch.commit();
+        done += chunk.length;
+        if (progEl) progEl.textContent = `Cleaning ${done} / ${ops.length}...`;
+      }
+
+      if (AppDB.txnsSync && typeof AppDB.txnsSync.applyCleanupLocal === 'function') {
+        AppDB.txnsSync.applyCleanupLocal(trimmedLocalDocs, pv.paymentsToDelete);
+      }
+      if (AppDB.dcLotsSync) {
+        pv.dcLotsToDelete.forEach(id => AppDB.dcLotsSync.removeLocal(id));
+      }
+
+      try { localStorage.setItem(LAST_CLEANUP_KEY, nowIso); } catch {}
+      try {
+        await AppDB.collections.meta.doc('backup_info').set(
+          {
+            lastCleanupAt: nowIso,
+            lastCleanupSummary: {
+              paidTrimmed: pv.paidToTrim.length,
+              paymentsDeleted: pv.paymentsToDelete.length,
+              partiesDeleted: pv.partiesToDelete.length,
+              dcLotsDeleted: pv.dcLotsToDelete.length
+            },
+            updatedAt: AppDB.serverTimestamp()
+          },
+          { merge: true }
+        );
+      } catch {}
+
+      if (progEl) {
+        progEl.textContent = `Done! Trimmed ${pv.paidToTrim.length} bills, removed ${pv.paymentsToDelete.length} payments, ${pv.partiesToDelete.length} inactive parties, ${pv.dcLotsToDelete.length} DC lots.`;
+      }
+      clState.preview = null;
+      clState.backupConfirmed = false;
+      toast('Smart Cleanup complete');
+      return true;
+    } catch {
+      if (progEl) progEl.textContent = '';
+      toast('Cleanup failed — check Firestore permissions');
+      return false;
+    }
+  }
+
   function renderBackupTab(host) {
     const showCustomDates = bkState.preset === 'CUSTOM';
     host.innerHTML = `
@@ -2470,6 +2823,72 @@
         </div>
         <input type="file" id="ie-bk-file" class="ie-file-input" accept=".json,application/json" />
         <div class="ie-progress" id="ie-bk-progress"></div>
+      </div>
+
+      <div class="ie-card">
+        <h4>Smart Cleanup &amp; Archive</h4>
+        <p class="ie-muted">Keep your Firebase Free Plan fast and clean. Download an <strong>All Time JSON Backup</strong> before running cleanup.</p>
+        ${!isBackupRecentHours(24) ? `
+          <div class="ie-cl-warn">
+            <strong>Backup Recommended First:</strong> No backup in the last 24 hours.
+            <button type="button" class="ie-btn orange sm" id="ie-cl-backup-all" style="margin-top:6px;height:32px;font-size:11.5px;width:100%;">Download All-Time Backup Now</button>
+          </div>` : `<div class="ie-bk-meta-pill" style="background:#DCFCE7;border-color:#86EFAC;color:#15803D;">Recent backup found ✓</div>`}
+        <div class="ie-cl-grid">
+          <div>
+            <label for="ie-cl-paid">Trim Paid Bills Older Than</label>
+            <select id="ie-cl-paid">
+              <option value="9" ${clState.paidMonths === 9 ? 'selected' : ''}>9 Months (Recommended)</option>
+              <option value="6" ${clState.paidMonths === 6 ? 'selected' : ''}>6 Months</option>
+              <option value="12" ${clState.paidMonths === 12 ? 'selected' : ''}>12 Months</option>
+              <option value="0" ${clState.paidMonths === 0 ? 'selected' : ''}>Don't Trim</option>
+            </select>
+          </div>
+          <div>
+            <label for="ie-cl-pay">Delete Settled Payments</label>
+            <select id="ie-cl-pay">
+              <option value="6" ${clState.payMonths === 6 ? 'selected' : ''}>6 Months (Recommended)</option>
+              <option value="9" ${clState.payMonths === 9 ? 'selected' : ''}>9 Months</option>
+              <option value="12" ${clState.payMonths === 12 ? 'selected' : ''}>12 Months</option>
+              <option value="0" ${clState.payMonths === 0 ? 'selected' : ''}>Don't Delete</option>
+            </select>
+          </div>
+          <div>
+            <label for="ie-cl-party">Inactive Customers (₹0)</label>
+            <select id="ie-cl-party">
+              <option value="12" ${clState.partyMonths === 12 ? 'selected' : ''}>12 Months (1 Year)</option>
+              <option value="18" ${clState.partyMonths === 18 ? 'selected' : ''}>18 Months</option>
+              <option value="0" ${clState.partyMonths === 0 ? 'selected' : ''}>Don't Delete</option>
+            </select>
+          </div>
+          <div>
+            <label for="ie-cl-dc">Received DC Lots</label>
+            <select id="ie-cl-dc">
+              <option value="6" ${clState.dcMonths === 6 ? 'selected' : ''}>6 Months (Recommended)</option>
+              <option value="9" ${clState.dcMonths === 9 ? 'selected' : ''}>9 Months</option>
+              <option value="12" ${clState.dcMonths === 12 ? 'selected' : ''}>12 Months</option>
+              <option value="0" ${clState.dcMonths === 0 ? 'selected' : ''}>Don't Delete</option>
+            </select>
+          </div>
+        </div>
+        <div class="ie-cl-safe">
+          <strong>Always Kept Safe:</strong> Unpaid &amp; Partial bills (even 3+ years old) • Advance / unlinked payments • Customers with due/advance balance • DC lots with any missing/partial garment • Items rate list • Token counters.
+        </div>
+        <button type="button" class="ie-btn primary full" id="ie-cl-scan">Scan &amp; Preview Cleanup</button>
+        ${clState.preview ? `
+          <div class="ie-cl-preview">
+            <div class="ie-cl-stat"><span>Paid bills to trim (items removed, total/name/date kept)</span><strong>${clState.preview.paidToTrim.length}</strong></div>
+            <div class="ie-cl-stat"><span>Settled payments to delete (${clState.preview.skippedAdvPayments} advance/linked kept)</span><strong>${clState.preview.paymentsToDelete.length}</strong></div>
+            <div class="ie-cl-stat"><span>Inactive ₹0 customers to delete</span><strong>${clState.preview.partiesToDelete.length}</strong></div>
+            <div class="ie-cl-stat"><span>Fully received DC lots to delete (${clState.preview.skippedPendingDc} pending kept)</span><strong>${clState.preview.dcLotsToDelete.length}</strong></div>
+            ${clState.preview.totalOps > 0 ? `
+              <label class="ie-cl-chk">
+                <input type="checkbox" id="ie-cl-confirm-chk" ${clState.backupConfirmed ? 'checked' : ''} style="width:17px;height:17px;accent-color:#BE123C;" />
+                <span>I downloaded a recent JSON backup</span>
+              </label>
+              <button type="button" class="ie-btn danger full" id="ie-cl-run" ${clState.backupConfirmed ? '' : 'disabled'}>Run Cleanup Now (${clState.preview.totalOps} ops)</button>
+            ` : '<div style="text-align:center;font-size:12px;color:#15803D;font-weight:700;margin-top:8px;">Everything is already clean — nothing to remove!</div>'}
+          </div>` : ''}
+        <div class="ie-progress" id="ie-cl-progress"></div>
       </div>
 
       <div class="ie-card">
@@ -2513,6 +2932,57 @@
       await restoreJsonBackupFile(f, progEl);
       resBtn.disabled = false;
     };
+
+    const clProg = host.querySelector('#ie-cl-progress');
+    const clBkAll = host.querySelector('#ie-cl-backup-all');
+    if (clBkAll) {
+      clBkAll.onclick = async () => {
+        clBkAll.disabled = true;
+        applyBackupPreset('ALL');
+        await downloadJsonBackup(clProg);
+        renderBackupTab(host);
+      };
+    }
+    const bindClSel = (sel, key) => {
+      const el = host.querySelector(sel);
+      if (el) {
+        el.onchange = (e) => {
+          clState[key] = Number(e.target.value) || 0;
+          clState.preview = null;
+          clState.backupConfirmed = false;
+          renderBackupTab(host);
+        };
+      }
+    };
+    bindClSel('#ie-cl-paid', 'paidMonths');
+    bindClSel('#ie-cl-pay', 'payMonths');
+    bindClSel('#ie-cl-party', 'partyMonths');
+    bindClSel('#ie-cl-dc', 'dcMonths');
+
+    const scanBtn = host.querySelector('#ie-cl-scan');
+    if (scanBtn) {
+      scanBtn.onclick = async () => {
+        scanBtn.disabled = true;
+        scanBtn.textContent = 'Scanning...';
+        await scanCleanupCandidates(clProg);
+        renderBackupTab(host);
+      };
+    }
+    const confirmChk = host.querySelector('#ie-cl-confirm-chk');
+    const runBtn = host.querySelector('#ie-cl-run');
+    if (confirmChk && runBtn) {
+      confirmChk.onchange = (e) => {
+        clState.backupConfirmed = Boolean(e.target.checked);
+        runBtn.disabled = !clState.backupConfirmed;
+      };
+      runBtn.onclick = async () => {
+        runBtn.disabled = true;
+        runBtn.textContent = 'Cleaning...';
+        const ok = await executeSmartCleanup(clProg);
+        if (ok) renderBackupTab(host);
+        else runBtn.disabled = !clState.backupConfirmed;
+      };
+    }
 
     host.querySelector('#ie-exp-parties').onclick = exportPartiesCSV;
     host.querySelector('#ie-exp-txns').onclick = exportTxnsCSV;

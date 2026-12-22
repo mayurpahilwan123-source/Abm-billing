@@ -156,6 +156,8 @@
   let filtersOpen = false;
   let activeTxnId = null;
   let searchBound = false;
+  const HOME_PAGE_SIZE = 50;
+  let homeDisplayLimit = HOME_PAGE_SIZE;
   const togglingIds = new Set();
   let activePosLeaveCleanup = null;
 
@@ -457,6 +459,37 @@
       .txn-badge.PARTIAL { background: #e0f2fe; color: #0369a1; }
       .txn-badge.PAYMENT { background: var(--brand-teal-light, #E0F7FA); color: #006978; }
       .txn-bal-line { margin-top: 5px; font-size: 11.5px; color: #be123c; font-weight: 600; }
+      .txn-arch-tag {
+        display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 5px;
+        background: #F1F5F9; border: 1px solid #CBD5E1; color: #475569;
+        font-size: 9px; font-weight: 700; letter-spacing: 0.03em; vertical-align: middle;
+      }
+      .pos-load-more-wrap { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; margin-bottom: 10px; }
+      .pos-load-more-btn {
+        width: 100%; height: 42px; border-radius: 12px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
+        color: var(--brand-navy, #062C54); font-family: inherit;
+        font-size: 12.5px; font-weight: 700; cursor: pointer;
+      }
+      .pos-load-more-btn:active { background: #F0FAFB; }
+      .pos-hist-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 9px 12px; border-radius: 12px;
+        background: #F8FCFD; border: 1px dashed #94A3B8;
+        font-size: 11.5px; color: #475569; font-weight: 600;
+      }
+      .pos-hist-btn {
+        border: 1px solid var(--brand-teal, #0097A7); background: var(--brand-teal-light, #E0F7FA);
+        color: #006064; border-radius: 8px; padding: 5px 10px;
+        font-family: inherit; font-size: 11px; font-weight: 700;
+        cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      }
+      .pos-hist-btn:disabled { opacity: 0.6; }
+      .pos-arch-banner {
+        margin: 8px 0; padding: 9px 11px; border-radius: 10px;
+        background: #F8FAFC; border: 1px dashed #94A3B8;
+        font-size: 11.5px; color: #475569; font-weight: 600; text-align: center;
+      }
 
       /* One-tap Received / Not Received button on Home card */
       .txn-toggle-btn {
@@ -1634,7 +1667,7 @@
     const partyAddr = (liveParty && liveParty.address) ? caps(liveParty.address) : '';
     const items = Array.isArray(txn.items) && txn.items.length
       ? txn.items
-      : [{ name: 'LAUNDRY SERVICE', qty: 1, rate: total, amount: total }];
+      : [{ name: txn.archived ? 'ARCHIVED SUMMARY (ITEMS CLEARED)' : 'LAUNDRY SERVICE', qty: 1, rate: total, amount: total }];
     const totalQty = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
 
     // Preload images (base64 data URLs => zero CORS canvas taint)
@@ -2218,7 +2251,7 @@
     const partyAddr = (liveParty && liveParty.address) ? caps(liveParty.address) : '';
     const items = Array.isArray(txn.items) && txn.items.length
       ? txn.items
-      : [{ name: 'LAUNDRY SERVICE', qty: 1, rate: total, amount: total }];
+      : [{ name: txn.archived ? 'ARCHIVED SUMMARY (ITEMS CLEARED)' : 'LAUNDRY SERVICE', qty: 1, rate: total, amount: total }];
     const totalQty = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
 
     const [logoImg, qrUploadImg, signImg] = await Promise.all([
@@ -3041,7 +3074,7 @@
 
     togglingIds.add(txnId);
     try {
-      await AppDB.collections.txns.doc(txnId).update({
+      const patch = {
         paid: nextPaid,
         balance: round2(total - nextPaid),
         status: nextStatus,
@@ -3049,7 +3082,9 @@
         expireAt: safeExpireAt(total, nextPaid, nextStatus),
         updatedBy: role,
         updatedAt: AppDB.serverTimestamp()
-      });
+      };
+      await AppDB.collections.txns.doc(txnId).update(patch);
+      if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ ...txn, ...patch });
       showToast(nextStatus === 'PAID' ? `${label} marked Paid` : `${label} marked Unpaid`);
     } catch {
       showToast('Failed to update status');
@@ -3517,6 +3552,7 @@
       const chip = e.target.closest('.f-chip');
       if (!chip) return;
       txnFilter = chip.dataset.tf;
+      homeDisplayLimit = HOME_PAGE_SIZE;
       document.querySelectorAll('#pos-txn-filters .f-chip').forEach(b => b.classList.remove('active'));
       chip.classList.add('active');
       syncFilterDrawerUI();
@@ -3536,6 +3572,7 @@
       fdReset.onclick = () => {
         txnFilter = 'ALL';
         outletFilter = 'ALL';
+        homeDisplayLimit = HOME_PAGE_SIZE;
         document.querySelectorAll('#pos-txn-filters .f-chip').forEach(b => b.classList.toggle('active', b.dataset.tf === 'ALL'));
         renderHomeOutletFilters();
         syncFilterDrawerUI();
@@ -3557,7 +3594,7 @@
     if (searchBound) return;
     const inp = findHomeSearchInput();
     if (!inp) return;
-    inp.addEventListener('input', renderTransactions);
+    inp.addEventListener('input', () => { homeDisplayLimit = HOME_PAGE_SIZE; renderTransactions(); });
     searchBound = true;
   }
 
@@ -3592,6 +3629,7 @@
     bar.querySelectorAll('.pos-out-chip').forEach(btn => {
       btn.onclick = () => {
         outletFilter = btn.dataset.of;
+        homeDisplayLimit = HOME_PAGE_SIZE;
         renderHomeOutletFilters();
         syncFilterDrawerUI();
         renderTransactions();
@@ -3665,16 +3703,38 @@
         itemNames.toLowerCase().includes(q);
     });
 
+    const txnsSyncApi = window.AppDB && AppDB.txnsSync;
+    const canLoadOlder = Boolean(txnsSyncApi && !txnsSyncApi.hasAllHistory());
+    const olderBarHtml = canLoadOlder
+      ? `<div class="pos-hist-bar">
+          <span>${q ? 'Searching last 60 days + all unpaid bills' : 'Showing last 60 days + all unpaid bills'}</span>
+          <button type="button" class="pos-hist-btn" id="pos-load-older-btn">${q ? 'Search All' : 'Load Older'}</button>
+        </div>`
+      : '';
+
     if (!filtered.length) {
       listEl.innerHTML = `
         <div class="card empty-state" style="padding:26px 14px;text-align:center;">
           <p style="margin:0;font-weight:600;color:var(--brand-navy,#062C54);">${sorted.length ? 'No matching transactions' : 'No transactions yet'}</p>
-          <small style="color:#64748b;">${sorted.length ? 'Try another search or filter' : 'Tap "Add New Sale" to create your first bill'}</small>
-        </div>`;
+          <small style="color:#64748b;">${sorted.length ? (canLoadOlder ? 'Try searching all history for older paid bills' : 'Try another search or filter') : 'Tap "Add New Sale" to create your first bill'}</small>
+        </div>
+        ${olderBarHtml ? `<div class="pos-load-more-wrap">${olderBarHtml}</div>` : ''}`;
+      const obEmpty = document.getElementById('pos-load-older-btn');
+      if (obEmpty && txnsSyncApi) {
+        obEmpty.onclick = async () => {
+          obEmpty.disabled = true;
+          obEmpty.textContent = 'Loading...';
+          await txnsSyncApi.loadAllHistory();
+          renderTransactions();
+        };
+      }
       return;
     }
 
-    listEl.innerHTML = filtered.map(t => {
+    const visibleTxns = filtered.slice(0, homeDisplayLimit);
+    const remainingCount = filtered.length - visibleTxns.length;
+
+    const cardsHtml = visibleTxns.map(t => {
       const isPay = t.type === 'PAYMENT';
       const ymd = toYmd(t.date || t.createdAt);
       if (isPay) {
@@ -3705,7 +3765,8 @@
         metaParts.push(`${tokHtml}${outHtml}`);
       }
       metaParts.push(fmtDate(ymd));
-      if (itemCount) metaParts.push(`${round2(itemCount)} pcs`);
+      if (t.archived) metaParts.push(`<span class="txn-arch-tag">ARCHIVED</span>`);
+      else if (itemCount) metaParts.push(`${round2(itemCount)} pcs`);
       // DC tracker pill hidden on Home sale cards to keep list clean (track directly in DC Lots)
 
       let statusControl = '';
@@ -3725,9 +3786,9 @@
       const shareIconSvg = `<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
       const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
 
-      const readyControl = `<button type="button" class="txn-sq-btn ${isReady ? 'is-ready' : 'is-proc'}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready (tap to mark Processing)' : 'Processing (tap to mark Ready)'}" aria-label="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
+      const readyControl = t.archived ? '' : `<button type="button" class="txn-sq-btn ${isReady ? 'is-ready' : 'is-proc'}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready (tap to mark Processing)' : 'Processing (tap to mark Ready)'}" aria-label="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
 
-      const allowWa = can('sendMessages');
+      const allowWa = can('sendMessages') && !t.archived;
       const cardToneClass = st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid');
 
       return `
@@ -3752,6 +3813,31 @@
           </div>
         </article>`;
     }).join('');
+
+    const loadMoreHtml = remainingCount > 0
+      ? `<button type="button" class="pos-load-more-btn" id="pos-load-more-btn">Load ${Math.min(HOME_PAGE_SIZE, remainingCount)} More (${remainingCount} remaining)</button>`
+      : '';
+
+    listEl.innerHTML = cardsHtml + (loadMoreHtml || olderBarHtml
+      ? `<div class="pos-load-more-wrap">${loadMoreHtml}${olderBarHtml}</div>`
+      : '');
+
+    const lmBtn = document.getElementById('pos-load-more-btn');
+    if (lmBtn) {
+      lmBtn.onclick = () => {
+        homeDisplayLimit += HOME_PAGE_SIZE;
+        renderTransactions();
+      };
+    }
+    const obBtn = document.getElementById('pos-load-older-btn');
+    if (obBtn && txnsSyncApi) {
+      obBtn.onclick = async () => {
+        obBtn.disabled = true;
+        obBtn.textContent = 'Loading...';
+        await txnsSyncApi.loadAllHistory();
+        renderTransactions();
+      };
+    }
   }
 
   function openQuickPartyModal(onSaved) {
@@ -4058,7 +4144,7 @@
           const lineAmt = round2(i.amount != null ? i.amount : i.qty * i.rate);
           return `${caps(i.name)} (${round2(i.qty)} × ₹${round2(i.rate)}) = ₹${lineAmt}`;
         }).join('\n')
-      : 'LAUNDRY SERVICE';
+      : (txn.archived ? 'ARCHIVED SUMMARY (ITEMS CLEARED)' : 'LAUNDRY SERVICE');
 
     let tpl = (typeof b.billMsgTemplate === 'string' && b.billMsgTemplate.trim())
       ? b.billMsgTemplate
@@ -4103,6 +4189,10 @@
       activePosLeaveCleanup(false);
     }
     const isEdit = Boolean(txn);
+    if (isEdit && txn.archived) {
+      showToast('Archived summary cannot be edited');
+      return;
+    }
     if (isEdit && !canEditTxn(txn)) {
       showToast('Permission denied');
       return;
@@ -4634,8 +4724,8 @@
 
         if (isEdit) {
           await AppDB.collections.txns.doc(txn.id).update(payload);
-          const idx = window.AppTxns.findIndex(t => t.id === txn.id);
-          if (idx >= 0) window.AppTxns[idx] = { ...window.AppTxns[idx], ...payload };
+          const updatedDoc = { ...txn, ...payload };
+          if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(updatedDoc);
           showToast(tokenNo ? `${tokenNo} updated` : 'Updated');
         } else {
           payload.timeStr = nowTimeStr();
@@ -4644,9 +4734,7 @@
           payload.createdBy = role;
           payload.createdAt = AppDB.serverTimestamp();
           const ref = await AppDB.collections.txns.add(payload);
-          if (!window.AppTxns.find(t => t.id === ref.id)) {
-            window.AppTxns.push({ id: ref.id, ...payload });
-          }
+          if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ id: ref.id, ...payload });
           showToast(tokenNo ? `${tokenNo} saved` : 'Saved');
         }
 
@@ -5147,7 +5235,7 @@
       const newBal = round2(total - newPaid);
       const newStatus = deriveStatus(total, newPaid);
       try {
-        await AppDB.collections.txns.doc(txn.id).update({
+        const patch = {
           paid: newPaid,
           balance: newBal,
           status: newStatus,
@@ -5155,7 +5243,9 @@
           expireAt: safeExpireAt(total, newPaid, newStatus),
           updatedBy: (window.AppUser && window.AppUser.role) || 'Staff',
           updatedAt: AppDB.serverTimestamp()
-        });
+        };
+        await AppDB.collections.txns.doc(txn.id).update(patch);
+        if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ ...txn, ...patch });
         close();
         showToast(`Collected ${fmtRs(amt)}`);
       } catch {
@@ -5172,9 +5262,10 @@
     activeTxnId = txnId;
 
     const isPay = txn.type === 'PAYMENT';
-    const allowEdit = !isPay && canEditTxn(txn);
+    const isArchived = Boolean(!isPay && txn.archived);
+    const allowEdit = !isPay && !isArchived && canEditTxn(txn);
     const allowDel = can('deleteTxn');
-    const allowWa = !isPay && can('sendMessages');
+    const allowWa = !isPay && !isArchived && can('sendMessages');
     const allowShopEdit = can('viewHeaderSettings');
     const ymd = toYmd(txn.date || txn.createdAt);
     const b = window.AppBranding;
@@ -5283,7 +5374,7 @@
                     <td class="pos-num">${round2(i.qty)} × ₹${round2(i.rate)}</td>
                     <td class="pos-num">${fmtRs(round2(i.amount != null ? i.amount : i.qty * i.rate))}</td>
                   </tr>`).join('')
-                : `<tr><td colspan="3" style="text-align:center;color:#64748b;">No line items</td></tr>`}
+                : `<tr><td colspan="3" style="text-align:center;color:#64748b;padding:12px 6px;">${isArchived ? 'Archived summary — item details were cleared during cleanup.' : 'No line items'}</td></tr>`}
             </tbody>
           </table>
 
@@ -5310,6 +5401,7 @@
               <strong style="color:${overallBal > 0.01 ? '#be123c' : '#047857'};">${overallBal < 0 ? '-' : ''}${fmtRs(overallBal)}</strong>
             </div>` : ''}
 
+          ${isArchived ? `<div class="pos-arch-banner">Archived Paid Bill — only total, customer name &amp; date retained.</div>` : ''}
           <div style="font-size:11px;color:#475569;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;"><strong>In Words:</strong> ${esc(numberToWordsIN(total))}</div>
           ${txn.note ? `<div style="font-size:11.5px;color:#475569;margin-top:5px;"><strong>Note:</strong> ${esc(caps(txn.note))}</div>` : ''}
           ${txn.createdBy ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:6px;">Added by ${esc(txn.createdBy)}${txn.updatedBy ? ` • Updated by ${esc(txn.updatedBy)}` : ''}</div>` : ''}
@@ -5344,6 +5436,7 @@
         const label = txn.tokenNo ? String(txn.tokenNo) : 'this entry';
         if (!confirm(`Delete ${label} for "${txn.partyName}"?`)) return;
         await AppDB.collections.txns.doc(txn.id).delete();
+        if (AppDB.txnsSync) AppDB.txnsSync.removeLocal(txn.id);
         activeTxnId = null;
         AppActions.closeScreen();
         showToast('Deleted');
@@ -6327,12 +6420,34 @@
       return inLotMeta || inEntry;
     });
 
+    const dcSyncApi = window.AppDB && AppDB.dcLotsSync;
+    const canLoadOlderDc = Boolean(dcSyncApi && !dcSyncApi.hasAllHistory());
+    const olderDcHtml = canLoadOlderDc
+      ? `<div class="pos-hist-bar" style="margin-top:8px;">
+          <span>${q ? 'Searching recent + pending lots' : 'Showing last 60 days + pending lots'}</span>
+          <button type="button" class="pos-hist-btn" id="dc-load-older-btn">${q ? 'Search All' : 'Load Older'}</button>
+        </div>`
+      : '';
+
+    const bindOlderDc = () => {
+      const btn = document.getElementById('dc-load-older-btn');
+      if (btn && dcSyncApi) {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          btn.textContent = 'Loading...';
+          await dcSyncApi.loadAllHistory();
+          renderDcLotsListOnly();
+        };
+      }
+    };
+
     if (!shown.length) {
       listEl.innerHTML = `
         <div class="card empty-state" style="padding:26px 14px;text-align:center;">
           <p style="margin:0;font-weight:600;color:var(--brand-navy,#062C54);">${q ? `No lot found for "${esc(caps(dcSearchQuery))}"` : (lots.length ? 'No lots in this tab' : 'No dryclean lots yet')}</p>
-          <small style="color:#64748b;">${q ? 'Check token number or spelling' : 'Tap "+ Send Lot" when sending clothes to your drycleaner'}</small>
-        </div>`;
+          <small style="color:#64748b;">${q ? (canLoadOlderDc ? 'Tap Search All to check older received lots' : 'Check token number or spelling') : 'Tap "+ Send Lot" when sending clothes to your drycleaner'}</small>
+        </div>${olderDcHtml}`;
+      bindOlderDc();
       return;
     }
 
@@ -6376,8 +6491,9 @@
           ${tokPreview ? `<div class="dc-lot-tokens">${esc(tokPreview)}</div>` : ''}
           ${matchHtml}
         </div>`;
-    }).join('');
+    }).join('') + olderDcHtml;
 
+    bindOlderDc();
     listEl.querySelectorAll('.dc-lot-card').forEach(c => {
       c.onclick = () => openDcLotDetail(c.dataset.lid);
     });
@@ -6579,11 +6695,15 @@
     window.AppCounters.byOutlet = (d.byOutlet && typeof d.byOutlet === 'object') ? { ...d.byOutlet } : {};
   }, () => {});
 
-  // Live Firestore sync: transactions
-  AppDB.collections.txns.onSnapshot((snap) => {
-    window.AppTxns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    refreshPosUI();
-  }, () => showToast('Could not load transactions'));
+  // Smart Live Firestore sync: last 60 days + ALL unpaid/partial + ALL unlinked advances
+  if (AppDB.txnsSync) {
+    AppDB.txnsSync.onChange(() => refreshPosUI(), () => showToast('Could not load transactions'));
+  } else {
+    AppDB.collections.txns.onSnapshot((snap) => {
+      window.AppTxns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      refreshPosUI();
+    }, () => showToast('Could not load transactions'));
+  }
 
   // Live Firestore sync: Dryclean Partners & Lots
   AppDB.collections.meta.doc('dc_partners').onSnapshot((doc) => {
@@ -6595,17 +6715,30 @@
     }
   }, () => {});
 
-  dcLotsCol().onSnapshot((snap) => {
-    dcLoadErrorShown = false;
-    window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    refreshDcUI();
-    renderTransactions();
-  }, (err) => {
-    if (!dcLoadErrorShown) {
-      dcLoadErrorShown = true;
-      showToast(dcErrMsg(err, 'Could not load Dryclean Lots'));
-    }
-  });
+  if (AppDB.dcLotsSync) {
+    AppDB.dcLotsSync.onChange(() => {
+      dcLoadErrorShown = false;
+      refreshDcUI();
+      renderTransactions();
+    }, (err) => {
+      if (!dcLoadErrorShown) {
+        dcLoadErrorShown = true;
+        showToast(dcErrMsg(err, 'Could not load Dryclean Lots'));
+      }
+    });
+  } else {
+    dcLotsCol().onSnapshot((snap) => {
+      dcLoadErrorShown = false;
+      window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      refreshDcUI();
+      renderTransactions();
+    }, (err) => {
+      if (!dcLoadErrorShown) {
+        dcLoadErrorShown = true;
+        showToast(dcErrMsg(err, 'Could not load Dryclean Lots'));
+      }
+    });
+  }
 
   setTimeout(relabelAddTxnButton, 250);
   setTimeout(relabelAddTxnButton, 1200);

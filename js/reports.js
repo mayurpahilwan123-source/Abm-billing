@@ -440,6 +440,18 @@
       .rep-btn.teal {
         background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); color: #fff;
       }
+      .rep-hist-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 8px 10px; border-radius: 10px; margin-top: 9px;
+        background: #FFFBEB; border: 1px dashed #F59E0B;
+        font-size: 11px; color: #92400E; font-weight: 600;
+      }
+      .rep-hist-btn {
+        border: 1px solid #D97706; background: #fff; color: #B45309;
+        border-radius: 7px; padding: 4px 9px; font-family: inherit;
+        font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      }
+      .rep-hist-btn:disabled { opacity: 0.6; }
     `;
     document.head.appendChild(s);
   }
@@ -1166,7 +1178,9 @@
               const st = t.status || deriveStatus(tot, pd);
               mainTitle = t.tokenNo ? `Token #${caps(t.tokenNo)}` : 'Service Bill';
               if (showStatus) mainTitle += `   [${st === 'PAID' ? 'PAID' : (st === 'PARTIAL' ? 'PARTIAL' : 'UNPAID')}]`;
-              if (showItems && Array.isArray(t.items) && t.items.length) {
+              if (t.archived) {
+                subLines = ['Archived summary (item details cleared)'];
+              } else if (showItems && Array.isArray(t.items) && t.items.length) {
                 const itStr = t.items.map(i => `${caps(i.name)} (${round2(i.qty)}×₹${round2(i.rate)})`).join(', ');
                 ctx.font = `400 17.5px ${FONT}`;
                 subLines = wrapLines(ctx, itStr, partMaxW);
@@ -1562,11 +1576,40 @@
     toast(`Downloaded ${finalName}`);
   }
 
+  async function ensureReportHistoryLoaded(promptForShop) {
+    const txSync = window.AppDB && AppDB.txnsSync;
+    const dcSync = window.AppDB && AppDB.dcLotsSync;
+    const { from, to } = getPeriodRange();
+
+    if (state.section === 'CUSTOMER') {
+      if (state.partyId && txSync && !txSync.hasPartyHistory(state.partyId)) {
+        await txSync.loadPartyHistory(state.partyId);
+      }
+      return;
+    }
+
+    if (state.shopType === 'DC_PARTNER') {
+      if (dcSync && !dcSync.hasAllHistory() && from < dcSync.getCutoffYmd() && !dcSync.isRangeLoaded(from)) {
+        if (from === '0000-01-01') await dcSync.loadAllHistory();
+        else await dcSync.loadOlderRange(from, to);
+      }
+      return;
+    }
+
+    if (txSync && !txSync.hasAllHistory() && from < txSync.getCutoffYmd() && !txSync.isRangeLoaded(from)) {
+      if (!promptForShop || confirm('This report includes dates older than 60 days. Load older paid bills from Firebase first? (Cancel uses currently loaded bills only.)')) {
+        if (from === '0000-01-01') await txSync.loadAllHistory();
+        else await txSync.loadOlderRange(from, to);
+      }
+    }
+  }
+
   async function openPdfPreviewModal() {
     if (state.section === 'CUSTOMER' && !state.partyId) {
       toast('Please select a customer first');
       return;
     }
+    await ensureReportHistoryLoaded(true);
     const pvBtn = document.getElementById('rep-pv-pdf');
     const dlBtn = document.getElementById('rep-dl-pdf');
     const shBtn = document.getElementById('rep-sh-pdf');
@@ -1648,6 +1691,7 @@
       toast('Please select a customer first');
       return;
     }
+    await ensureReportHistoryLoaded(true);
     const pvBtn = document.getElementById('rep-pv-pdf');
     const dlBtn = document.getElementById('rep-dl-pdf');
     const shBtn = document.getElementById('rep-sh-pdf');
@@ -1738,6 +1782,13 @@
     if (opts.partyId) {
       state.section = 'CUSTOMER';
       state.partyId = opts.partyId;
+      if (window.AppDB && AppDB.txnsSync && !AppDB.txnsSync.hasPartyHistory(opts.partyId)) {
+        AppDB.txnsSync.loadPartyHistory(opts.partyId).then(() => {
+          if (state.open && state.section === 'CUSTOMER' && state.partyId === opts.partyId) {
+            renderReportsBody();
+          }
+        });
+      }
     }
     state.fileNameEdited = false;
     state.customFileName = buildDefaultFileName();
@@ -1779,6 +1830,22 @@
     const host = document.getElementById('rep-body');
     if (!host) return;
 
+    const { from: repFromYmd, to: repToYmd } = getPeriodRange();
+    const txSync = window.AppDB && AppDB.txnsSync;
+    const dcSync = window.AppDB && AppDB.dcLotsSync;
+    let olderNoticeText = '';
+    if (state.section === 'SHOP') {
+      if (state.shopType === 'DC_PARTNER') {
+        if (dcSync && !dcSync.hasAllHistory() && repFromYmd < dcSync.getCutoffYmd() && !dcSync.isRangeLoaded(repFromYmd)) {
+          olderNoticeText = 'Older received DC lots (before ' + fmtDateShort(dcSync.getCutoffYmd()) + ') not loaded yet';
+        }
+      } else if (txSync && !txSync.hasAllHistory() && repFromYmd < txSync.getCutoffYmd() && !txSync.isRangeLoaded(repFromYmd)) {
+        olderNoticeText = 'Older paid bills (before ' + fmtDateShort(txSync.getCutoffYmd()) + ') not loaded yet';
+      }
+    } else if (state.partyId && txSync && !txSync.hasPartyHistory(state.partyId)) {
+      olderNoticeText = 'Tap Load to include older paid bills for this customer';
+    }
+
     const dateCard = `
       <div class="rep-card">
         <h4>Time Period</h4>
@@ -1799,6 +1866,11 @@
             <input type="date" id="rep-to" class="rep-inp" value="${esc(state.to)}" />
           </div>
         </div>
+        ${olderNoticeText ? `
+          <div class="rep-hist-bar">
+            <span>${esc(olderNoticeText)}</span>
+            <button type="button" class="rep-hist-btn" id="rep-load-older">Load Data</button>
+          </div>` : ''}
       </div>`;
 
     let middleHtml = '';
@@ -1945,9 +2017,11 @@
         previewList = cdata.entries.length
           ? `<div class="rep-list">${cdata.entries.map(t => {
               const isPay = t.type === 'PAYMENT';
-              const itemsTxt = (!isPay && showItems && Array.isArray(t.items))
-                ? t.items.map(i => `${caps(i.name)} (${round2(i.qty)}×₹${round2(i.rate)})`).join(', ')
-                : '';
+              const itemsTxt = (!isPay && t.archived)
+                ? 'Archived summary (item details cleared)'
+                : ((!isPay && showItems && Array.isArray(t.items))
+                  ? t.items.map(i => `${caps(i.name)} (${round2(i.qty)}×₹${round2(i.rate)})`).join(', ')
+                  : '');
               const st = !isPay ? (t.status || deriveStatus(t.total, t.paid)) : 'PAYMENT';
               return `
                 <div class="rep-row">
@@ -2022,6 +2096,16 @@
       </div>`;
 
     host.innerHTML = dateCard + middleHtml + exportCard;
+
+    const loadOlderBtn = host.querySelector('#rep-load-older');
+    if (loadOlderBtn) {
+      loadOlderBtn.onclick = async () => {
+        loadOlderBtn.disabled = true;
+        loadOlderBtn.textContent = 'Loading...';
+        await ensureReportHistoryLoaded(false);
+        renderReportsBody();
+      };
+    }
 
     // Bind Date Presets & Calendars
     host.querySelector('#rep-presets').onclick = (e) => {
@@ -2163,7 +2247,20 @@
     }
   }
 
-  if (AppDB.db) {
+  if (AppDB.txnsSync) {
+    AppDB.txnsSync.onChange(() => {
+      if (state.open && !(state.section === 'SHOP' && state.shopType === 'DC_PARTNER')) {
+        renderReportsBody();
+      }
+    });
+  }
+  if (AppDB.dcLotsSync) {
+    AppDB.dcLotsSync.onChange(() => {
+      if (state.open && state.section === 'SHOP' && state.shopType === 'DC_PARTNER') {
+        renderReportsBody();
+      }
+    });
+  } else if (AppDB.db) {
     AppDB.db.collection('billing_dc_lots').onSnapshot((snap) => {
       window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       if (state.open && state.section === 'SHOP' && state.shopType === 'DC_PARTNER') {
