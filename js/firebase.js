@@ -37,6 +37,7 @@ function _docYmd(val) {
 const SYNC_WINDOW_DAYS = 60;
 const txnsCol = db.collection('billing_txns');
 const dcLotsCol = db.collection('billing_dc_lots');
+const partiesCol = db.collection('billing_parties');
 
 // Centralized Smart Live Sync for billing_txns:
 // Loads ONLY last 60 days + ALL UNPAID/PARTIAL bills + ALL unlinked/advance payments live.
@@ -411,11 +412,59 @@ const metaSync = (function () {
   };
 })();
 
+// Centralized Shared Live Sync for billing_parties:
+// Prevents customers.js and dashboard.js from opening duplicate full-collection listeners.
+const partiesSync = (function () {
+  let started = false;
+  let loaded = false;
+  const listeners = new Set();
+  const errorListeners = new Set();
+
+  function notify() {
+    listeners.forEach(cb => {
+      try { cb(window.AppParties || []); } catch {}
+    });
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    partiesCol.onSnapshot((snap) => {
+      loaded = true;
+      window.AppParties = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      notify();
+    }, (err) => {
+      errorListeners.forEach(cb => {
+        try { cb(err); } catch {}
+      });
+    });
+  }
+
+  return {
+    start,
+    isLoaded: () => loaded,
+    onChange(cb, onErr) {
+      if (typeof cb === 'function') listeners.add(cb);
+      if (typeof onErr === 'function') errorListeners.add(onErr);
+      start();
+      if (loaded && Array.isArray(window.AppParties)) {
+        try { cb(window.AppParties); } catch {}
+      }
+      return () => {
+        listeners.delete(cb);
+        if (onErr) errorListeners.delete(onErr);
+      };
+    }
+  };
+})();
+
 window.AppDB = {
   db,
   collections: {
     items: db.collection('billing_items'),
-    parties: db.collection('billing_parties'),
+    parties: partiesCol,
     txns: txnsCol,
     dcLots: dcLotsCol,
     expenses: db.collection('billing_expenses'),
@@ -425,6 +474,7 @@ window.AppDB = {
   txnsSync,
   dcLotsSync,
   metaSync,
+  partiesSync,
 
   serverTimestamp() {
     return firebase.firestore.FieldValue.serverTimestamp();

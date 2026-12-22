@@ -1034,24 +1034,35 @@
     if (nav) setTimeout(renderDashboard, 40);
   });
 
-  // Smart Live Firestore sync (shares 60-day + unpaid cache with POS & Customers)
-  if (AppDB.txnsSync) {
-    AppDB.txnsSync.onChange(() => renderDashboard());
-  } else {
-    AppDB.collections.txns.onSnapshot(() => renderDashboard(), () => {});
+  function renderIfVisible() {
+    const tab = document.getElementById('tab-dashboard');
+    if (tab && tab.classList.contains('active')) renderDashboard();
   }
-  AppDB.collections.parties.onSnapshot(() => renderDashboard(), () => {});
-  if (AppDB.collections.meta) {
-    AppDB.collections.meta.doc('outlets').onSnapshot(() => renderDashboard(), () => {});
+
+  // Smart Live Firestore sync (shares 60-day + unpaid, parties, outlets & DC lots caches)
+  if (AppDB.txnsSync) {
+    AppDB.txnsSync.onChange(renderIfVisible);
+  } else {
+    AppDB.collections.txns.onSnapshot(renderIfVisible, () => {});
+  }
+  if (AppDB.partiesSync) {
+    AppDB.partiesSync.onChange(renderIfVisible);
+  } else {
+    AppDB.collections.parties.onSnapshot(renderIfVisible, () => {});
+  }
+  if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+    AppDB.metaSync.onDoc('outlets', renderIfVisible);
+  } else if (AppDB.collections.meta) {
+    AppDB.collections.meta.doc('outlets').onSnapshot(renderIfVisible, () => {});
   }
   if (AppDB.dcLotsSync) {
-    AppDB.dcLotsSync.onChange(() => renderDashboard());
+    AppDB.dcLotsSync.onChange(renderIfVisible);
   } else if (AppDB.db) {
     AppDB.db.collection('billing_dc_lots').onSnapshot((snap) => {
       window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      renderDashboard();
+      renderIfVisible();
     }, () => {});
   }
 
-  setTimeout(renderDashboard, 300);
+  setTimeout(renderIfVisible, 300);
 })();

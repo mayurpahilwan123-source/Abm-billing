@@ -1362,12 +1362,16 @@
 
   mountContainer();
 
-  AppDB.collections.parties.onSnapshot((snap) => {
-    window.AppParties = snap.docs
-      .map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    refreshUI();
-  }, () => showToast('Could not load parties'));
+  if (AppDB.partiesSync) {
+    AppDB.partiesSync.onChange(() => refreshUI(), () => showToast('Could not load parties'));
+  } else {
+    AppDB.collections.parties.onSnapshot((snap) => {
+      window.AppParties = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      refreshUI();
+    }, () => showToast('Could not load parties'));
+  }
 
   if (AppDB.txnsSync) {
     AppDB.txnsSync.onChange(() => refreshUI());
