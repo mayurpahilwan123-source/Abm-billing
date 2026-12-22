@@ -1,0 +1,713 @@
+(function () {
+  if (window.__settingsModuleLoaded) return;
+  window.__settingsModuleLoaded = true;
+
+  if (!window.AppDB || !AppDB.db || !AppDB.collections) return;
+
+  const AUTH_CACHE_KEY = 'avm_auth_config_v1';
+  const SESSION_KEY = 'avm_custom_session_v1';
+
+  function getDefaultPerms() {
+    if (window.AppRoles && AppRoles.DEFAULT_STAFF_PERMS) {
+      return { ...AppRoles.DEFAULT_STAFF_PERMS };
+    }
+    return {
+      viewDashboard: false, viewItemsTab: false, viewMenuTab: false,
+      viewHeaderSettings: false, viewQuickLinks: false, viewTotalReceivable: false,
+      viewReports: false, sendMessages: false, manageLogo: false,
+      importExport: false, manageItems: false,
+      createTxn: true, editOwnTxn: true, editAnyTxn: true, deleteTxn: true,
+      receivePayment: true, createParty: true, editParty: true, deleteParty: true,
+      viewPartyDues: true, viewPartyStatement: true
+    };
+  }
+
+  function defaultAuthConfig() {
+    return {
+      ownerUsername: 'owner',
+      ownerPin: '1234',
+      staffAccounts: [
+        { id: 'stf_default', name: 'COUNTER STAFF', username: 'staff', pin: '1234', active: true }
+      ],
+      staffPerms: getDefaultPerms()
+    };
+  }
+
+  let authConfig = defaultAuthConfig();
+  try {
+    const raw = JSON.parse(localStorage.getItem(AUTH_CACHE_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      authConfig = {
+        ownerUsername: String(raw.ownerUsername || 'owner').trim().toLowerCase(),
+        ownerPin: String(raw.ownerPin || '1234').trim(),
+        staffAccounts: Array.isArray(raw.staffAccounts) && raw.staffAccounts.length
+          ? raw.staffAccounts
+          : defaultAuthConfig().staffAccounts,
+        staffPerms: { ...getDefaultPerms(), ...(raw.staffPerms || {}) }
+      };
+    }
+  } catch {}
+
+  let activeTab = 'staff';
+  let settingsOpen = false;
+
+  function esc(str) {
+    return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+  function caps(str) { return String(str == null ? '' : str).toUpperCase(); }
+  function toast(msg) { if (typeof showToast === 'function') showToast(msg); }
+  function isOwner() { return Boolean(window.AppUser && window.AppUser.role === 'Owner'); }
+
+  function persistAuthCache() {
+    try { localStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(authConfig)); } catch {}
+  }
+
+  async function saveAuthConfig(successMsg) {
+    if (!AppDB.requireOnline()) return false;
+    persistAuthCache();
+    try {
+      await AppDB.collections.meta.doc('auth_config').set(
+        {
+          ownerUsername: authConfig.ownerUsername,
+          ownerPin: authConfig.ownerPin,
+          staffAccounts: authConfig.staffAccounts,
+          staffPerms: authConfig.staffPerms,
+          updatedAt: AppDB.serverTimestamp()
+        },
+        { merge: true }
+      );
+      if (window.AppRoles && typeof AppRoles.setPerms === 'function') {
+        AppRoles.setPerms(authConfig.staffPerms);
+      }
+      if (successMsg) toast(successMsg);
+      return true;
+    } catch {
+      toast('Failed to save settings');
+      return false;
+    }
+  }
+
+  // --- CSS ---
+  if (!document.getElementById('settings-module-css')) {
+    const s = document.createElement('style');
+    s.id = 'settings-module-css';
+    s.textContent = `
+      .st-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+      .st-tab {
+        height: 38px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+      }
+      .st-tab.active {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+      }
+      .st-card {
+        background: #fff; border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 14px; padding: 14px; margin-bottom: 12px;
+      }
+      .st-card h4 {
+        margin: 0 0 6px; font-size: 14px; color: var(--brand-navy, #062C54);
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      }
+      .st-muted { font-size: 11.5px; color: #64748b; line-height: 1.4; margin: 0 0 10px; }
+      .st-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+      .st-label { display: block; font-size: 11px; font-weight: 600; color: #475569; margin-bottom: 4px; }
+      .st-input {
+        width: 100%; height: 40px; padding: 0 11px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
+        font-family: inherit; font-size: 13px; color: var(--brand-navy, #062C54);
+        box-sizing: border-box;
+      }
+      .st-btn {
+        height: 40px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+        padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      }
+      .st-btn.full { width: 100%; margin-top: 6px; }
+      .st-btn.primary { background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); color: #fff; }
+      .st-btn.navy { background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff; }
+      .st-btn.orange { background: linear-gradient(135deg, var(--brand-orange, #FF5714) 0%, #E04306 100%); border: none; color: #fff; }
+      .st-btn.sm { height: 30px; font-size: 11.5px; padding: 0 10px; border-radius: 8px; }
+      .st-btn.danger { color: #dc2626; border-color: #fecaca; background: #fef2f2; }
+
+      .st-staff-item {
+        padding: 11px 12px; border: 1px solid #e6f0f2; border-radius: 12px;
+        background: #f9fcfd; margin-bottom: 8px;
+      }
+      .st-staff-item.revoked { opacity: 0.65; background: #fff5f5; border-color: #fecaca; }
+      .st-staff-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      .st-staff-name { font-size: 13.5px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .st-staff-meta { font-size: 11.5px; color: #64748b; margin-top: 3px; }
+      .st-staff-acts { display: flex; gap: 6px; margin-top: 8px; }
+      .st-badge {
+        font-size: 9.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      }
+      .st-badge.on { background: #dcfce7; color: #15803d; }
+      .st-badge.off { background: #ffe4e6; color: #be123c; }
+
+      .st-perm-group {
+        font-size: 11px; font-weight: 700; color: #0097A7;
+        text-transform: uppercase; letter-spacing: 0.06em;
+        margin: 12px 0 6px;
+      }
+      .st-perm-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 9px 0; border-bottom: 1px solid #eef4f6; cursor: pointer; user-select: none;
+      }
+      .st-perm-row:last-child { border-bottom: none; }
+      .st-perm-txt strong { display: block; font-size: 12.5px; color: var(--brand-navy, #062C54); }
+      .st-perm-txt small { display: block; font-size: 10.5px; color: #64748b; margin-top: 1px; }
+      .st-switch {
+        position: relative; width: 44px; height: 24px; border-radius: 999px;
+        background: #CBD5E1; flex-shrink: 0; transition: background 0.16s ease;
+      }
+      .st-switch::after {
+        content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+        border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(6,44,84,0.22);
+        transition: transform 0.16s ease;
+      }
+      .st-switch.on { background: var(--brand-teal, #0097A7); }
+      .st-switch.on::after { transform: translateX(20px); }
+
+      .st-modal-bg {
+        position: fixed; inset: 0; background: rgba(6,44,84,0.5);
+        display: flex; align-items: center; justify-content: center; z-index: 10020; padding: 16px;
+      }
+      .st-modal {
+        width: 100%; max-width: 360px; background: #fff; border-radius: 18px; padding: 16px;
+        box-shadow: 0 20px 44px rgba(6,44,84,0.26);
+      }
+      .st-modal h4 {
+        margin: 0 0 12px; font-size: 15.5px; color: var(--brand-navy, #062C54);
+        display: flex; justify-content: space-between; align-items: center;
+      }
+      .st-menu-card {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 13px 14px; margin-bottom: 10px; cursor: pointer;
+        background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 14px;
+      }
+    `;
+    document.head.appendChild(s);
+  }
+
+  // --- Capture-phase Login Upgrade (Supports custom Owner PIN & multiple Staff logins) ---
+  function applyLoggedInUser(userObj) {
+    window.AppUser = userObj;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(userObj)); } catch {}
+
+    const loginScreen = document.getElementById('login-screen');
+    const appShell = document.getElementById('app-shell');
+    if (loginScreen) loginScreen.classList.add('hidden');
+    if (appShell) appShell.classList.remove('hidden');
+
+    const banner = document.getElementById('role-banner-text');
+    if (banner) {
+      if (userObj.role === 'Owner') {
+        banner.innerHTML = `You're now logged in as <strong>Owner</strong>`;
+      } else {
+        const nm = userObj.name ? ` (${esc(caps(userObj.name))})` : '';
+        banner.innerHTML = `You're now logged in as <strong>Staff</strong>${nm}`;
+      }
+    }
+    if (window.AppRoles && typeof AppRoles.apply === 'function') AppRoles.apply();
+  }
+
+  function forceLogout(reason) {
+    window.AppUser = null;
+    try {
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem('avm_user');
+      localStorage.removeItem('avm_billing_user');
+    } catch {}
+    const loginScreen = document.getElementById('login-screen');
+    const appShell = document.getElementById('app-shell');
+    if (appShell) appShell.classList.add('hidden');
+    if (loginScreen) loginScreen.classList.remove('hidden');
+    if (window.AppActions && typeof AppActions.closeScreen === 'function') AppActions.closeScreen();
+    if (reason) toast(reason);
+  }
+
+  function checkActiveStaffRevocation() {
+    const u = window.AppUser;
+    if (!u || u.role !== 'Staff') return;
+    const uname = String(u.username || '').trim().toLowerCase();
+    const staff = authConfig.staffAccounts.find(
+      s => (u.staffId && s.id === u.staffId) || (uname && String(s.username || '').toLowerCase() === uname)
+    );
+    if (!staff || staff.active === false) {
+      forceLogout('Your staff access was revoked by Owner');
+    }
+  }
+
+  function findLoginInputs(form) {
+    const inputs = Array.from(form.querySelectorAll('input, select')).filter(el => el.type !== 'hidden' && el.type !== 'submit');
+    const userEl = form.querySelector('#login-user, #login-username, #username, input[name*="user"], input[type="text"]') || inputs[0];
+    const pinEl = form.querySelector('#login-pin, #login-pass, #login-password, #password, #pin, input[type="password"], input[type="number"], input[type="tel"]') || inputs[1];
+    return { userEl, pinEl };
+  }
+
+  // Intercept login submit in capture phase before app.js hardcoded check
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form || !form.closest('#login-screen')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const { userEl, pinEl } = findLoginInputs(form);
+    const uname = String(userEl ? userEl.value : '').trim().toLowerCase();
+    const pin = String(pinEl ? pinEl.value : '').trim();
+
+    if (!uname || !pin) {
+      toast('Enter username and password/PIN');
+      return;
+    }
+
+    // Check Owner
+    if (uname === String(authConfig.ownerUsername || 'owner').toLowerCase() && pin === String(authConfig.ownerPin || '1234')) {
+      if (pinEl) pinEl.value = '';
+      applyLoggedInUser({ role: 'Owner', username: authConfig.ownerUsername, name: 'OWNER' });
+      toast('Welcome, Owner');
+      return;
+    }
+
+    // Check Staff accounts
+    const match = authConfig.staffAccounts.find(s => String(s.username || '').trim().toLowerCase() === uname);
+    if (match) {
+      if (match.active === false) {
+        toast('Access revoked — contact Owner');
+        return;
+      }
+      if (pin === String(match.pin || '').trim()) {
+        if (pinEl) pinEl.value = '';
+        applyLoggedInUser({ role: 'Staff', username: match.username, name: caps(match.name || match.username), staffId: match.id });
+        toast(`Welcome, ${caps(match.name || 'STAFF')}`);
+        return;
+      }
+    }
+
+    toast('Invalid username or password/PIN');
+  }, true);
+
+  // Clear custom session on logout button click
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('#logout-btn, [data-action="logout"], .logout-btn');
+    if (!btn) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch {}
+  }, true);
+
+  // Restore saved custom session if present
+  try {
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    if (saved && (saved.role === 'Owner' || saved.role === 'Staff')) {
+      applyLoggedInUser(saved);
+    }
+  } catch {}
+
+  // --- Permission Definitions ---
+  const PERM_GROUPS = [
+    {
+      title: 'Biller & Customer Actions',
+      items: [
+        { key: 'createTxn', label: 'Create New Bills', desc: 'Allow creating new sale entries' },
+        { key: 'editOwnTxn', label: 'Edit Own Bills', desc: 'Edit bills created by Staff' },
+        { key: 'editAnyTxn', label: 'Edit Owner / Old Bills', desc: 'Edit any bill including Owner entries' },
+        { key: 'deleteTxn', label: 'Delete Bills & Payments', desc: 'Delete any transaction or payment entry' },
+        { key: 'receivePayment', label: 'Take / Receive Payment', desc: 'Collect due balance & link bills' },
+        { key: 'createParty', label: 'Add New Customers', desc: 'Create new customer profiles' },
+        { key: 'editParty', label: 'Edit Customer Details', desc: 'Update customer name, phone or address' },
+        { key: 'deleteParty', label: 'Delete Customers', desc: 'Remove customer from Billing app' },
+        { key: 'viewPartyDues', label: 'View Individual Customer Dues', desc: 'See due balance on each customer card' },
+        { key: 'viewPartyStatement', label: 'View Party Statement', desc: 'See customer bill & payment ledger' }
+      ]
+    },
+    {
+      title: 'Owner-Only / Sensitive Features',
+      items: [
+        { key: 'viewTotalReceivable', label: 'View Total Receivable & Today Sale', desc: 'Show total dues banner & daily totals' },
+        { key: 'viewDashboard', label: 'Dashboard & Sale Graphs', desc: 'Access monthly revenue & dashboard tab' },
+        { key: 'viewItemsTab', label: 'View Items / Rate List Tab', desc: 'Access Items tab in bottom nav' },
+        { key: 'manageItems', label: 'Add / Edit / Delete Item Prices', desc: 'Modify laundry service rate list' },
+        { key: 'viewQuickLinks', label: 'Home Quick Links & Show All', desc: 'Show Quick Links card on Home screen' },
+        { key: 'viewMenuTab', label: 'Access Menu Tab', desc: 'Show Menu tab in bottom navigation' },
+        { key: 'viewReports', label: 'View Reports (Sale / P&L / Day Book)', desc: 'Access financial reports' },
+        { key: 'sendMessages', label: 'WhatsApp Bill & Reminders', desc: 'Share bill photos, statements & reminders' },
+        { key: 'importExport', label: 'Sync & Bulk Import / Export', desc: 'Firebase sync, Contacts & Vyapar CSV' },
+        { key: 'manageLogo', label: 'Change Business Logo', desc: 'Upload or remove header logo' }
+      ]
+    }
+  ];
+
+  // --- Staff Add / Edit Modal ---
+  function openStaffModal(existing = null) {
+    const isEdit = Boolean(existing);
+    const bg = document.createElement('div');
+    bg.className = 'st-modal-bg';
+    bg.innerHTML = `
+      <form class="st-modal" id="st-staff-form">
+        <h4>${isEdit ? 'Edit Staff Account' : 'Add New Staff'} <button type="button" id="stm-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
+        <div class="field">
+          <label class="st-label">Staff Full Name *</label>
+          <input type="text" id="stm-name" data-caps="1" autocapitalize="characters" class="st-input" placeholder="E.G. RAMESH" value="${esc(caps(existing?.name || ''))}" required />
+        </div>
+        <div class="field">
+          <label class="st-label">Login Username * (lowercase, no spaces)</label>
+          <input type="text" id="stm-user" class="st-input" placeholder="e.g. ramesh" value="${esc(existing?.username || '')}" required />
+        </div>
+        <div class="field">
+          <label class="st-label">Password / PIN *</label>
+          <input type="text" id="stm-pin" class="st-input" placeholder="e.g. 4567" value="${esc(existing?.pin || '')}" required />
+        </div>
+        <div class="mod-actions">
+          <button type="button" class="btn-danger" id="stm-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
+          <button type="submit" class="btn-primary" id="stm-save">${isEdit ? 'Update Staff' : 'Add Staff'}</button>
+        </div>
+      </form>
+    `;
+    document.body.appendChild(bg);
+    if (window.bindAutoCaps) window.bindAutoCaps(bg);
+    const close = () => bg.remove();
+    bg.querySelector('#stm-x').onclick = close;
+    bg.querySelector('#stm-cancel').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    bg.querySelector('#st-staff-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = caps(bg.querySelector('#stm-name').value.trim());
+      const username = bg.querySelector('#stm-user').value.trim().toLowerCase().replace(/\s+/g, '');
+      const pin = bg.querySelector('#stm-pin').value.trim();
+
+      if (!name || !username || !pin) {
+        toast('Fill all fields');
+        return;
+      }
+      if (username === String(authConfig.ownerUsername || 'owner').toLowerCase()) {
+        toast('Username cannot be same as Owner username');
+        return;
+      }
+      const dup = authConfig.staffAccounts.find(s =>
+        String(s.username || '').toLowerCase() === username && (!isEdit || s.id !== existing.id)
+      );
+      if (dup) {
+        toast('This username is already used by another staff');
+        return;
+      }
+
+      if (isEdit) {
+        authConfig.staffAccounts = authConfig.staffAccounts.map(s =>
+          s.id === existing.id ? { ...s, name, username, pin } : s
+        );
+      } else {
+        authConfig.staffAccounts.push({
+          id: 'stf_' + Date.now(),
+          name,
+          username,
+          pin,
+          active: true
+        });
+      }
+
+      const ok = await saveAuthConfig(isEdit ? 'Staff updated' : 'Staff added');
+      if (ok) {
+        close();
+        renderSettingsBody();
+      }
+    };
+  }
+
+  // --- Settings Screen ---
+  function openSettingsScreen(startTab = 'staff') {
+    if (!isOwner()) {
+      toast('Owner access only');
+      return;
+    }
+    activeTab = startTab;
+    settingsOpen = true;
+
+    AppActions.openScreen(`
+      <div class="mod-header">
+        <button class="mod-back" id="st-back-btn">←</button>
+        <div class="mod-title">SETTINGS</div>
+      </div>
+      <div class="mod-body" style="padding-bottom:44px;">
+        <div class="st-tabs" id="st-tabs">
+          <button type="button" class="st-tab" data-stt="staff">Staff &amp; PINs</button>
+          <button type="button" class="st-tab" data-stt="perms">Permissions</button>
+          <button type="button" class="st-tab" data-stt="shop">Shop &amp; Token</button>
+        </div>
+        <div id="st-body"></div>
+      </div>
+    `);
+
+    document.getElementById('st-back-btn').onclick = () => {
+      settingsOpen = false;
+      AppActions.closeScreen();
+    };
+    document.getElementById('st-tabs').onclick = (e) => {
+      const b = e.target.closest('.st-tab');
+      if (!b) return;
+      activeTab = b.dataset.stt;
+      renderSettingsBody();
+    };
+    renderSettingsBody();
+  }
+
+  function renderSettingsBody() {
+    document.querySelectorAll('#st-tabs .st-tab').forEach(b => {
+      b.classList.toggle('active', b.dataset.stt === activeTab);
+    });
+    const host = document.getElementById('st-body');
+    if (!host) return;
+
+    if (activeTab === 'staff') renderStaffTab(host);
+    else if (activeTab === 'perms') renderPermsTab(host);
+    else renderShopTab(host);
+  }
+
+  function renderStaffTab(host) {
+    const accounts = authConfig.staffAccounts || [];
+    host.innerHTML = `
+      <div class="st-card">
+        <h4>Owner Login Credentials</h4>
+        <p class="st-muted">Change your Owner username &amp; password/PIN anytime. Syncs instantly to all your devices.</p>
+        <div class="st-row2">
+          <div>
+            <label class="st-label">Owner Username</label>
+            <input type="text" id="st-owner-user" class="st-input" value="${esc(authConfig.ownerUsername || 'owner')}" />
+          </div>
+          <div>
+            <label class="st-label">Owner Password / PIN</label>
+            <input type="text" id="st-owner-pin" class="st-input" value="${esc(authConfig.ownerPin || '1234')}" />
+          </div>
+        </div>
+        <button type="button" class="st-btn navy full" id="st-save-owner">Update Owner Login</button>
+      </div>
+
+      <div class="st-card">
+        <h4>
+          <span>Staff Accounts (${accounts.length})</span>
+          <button type="button" class="st-btn orange sm" id="st-add-staff">+ Add Staff</button>
+        </h4>
+        <p class="st-muted">Create separate logins for each counter staff. Turn off the switch to instantly revoke a staff member's access.</p>
+        <div id="st-staff-list">
+          ${accounts.length ? accounts.map(s => `
+            <div class="st-staff-item ${s.active === false ? 'revoked' : ''}" data-sid="${esc(s.id)}">
+              <div class="st-staff-top">
+                <div>
+                  <div class="st-staff-name">${esc(caps(s.name || s.username))}</div>
+                  <div class="st-staff-meta">Username: <strong>${esc(s.username)}</strong> &nbsp;•&nbsp; PIN: <strong>${esc(s.pin)}</strong></div>
+                </div>
+                <span class="st-badge ${s.active === false ? 'off' : 'on'}">${s.active === false ? 'REVOKED' : 'ACTIVE'}</span>
+              </div>
+              <div class="st-staff-acts">
+                <button type="button" class="st-btn sm" data-sact="toggle">${s.active === false ? 'Restore Access' : 'Revoke Access'}</button>
+                <button type="button" class="st-btn sm" data-sact="edit">Edit</button>
+                <button type="button" class="st-btn sm danger" data-sact="del">Delete</button>
+              </div>
+            </div>
+          `).join('') : '<div class="st-muted" style="text-align:center;padding:12px 0;">No staff accounts yet — tap + Add Staff</div>'}
+        </div>
+      </div>
+    `;
+
+    host.querySelector('#st-save-owner').onclick = async () => {
+      const u = host.querySelector('#st-owner-user').value.trim().toLowerCase().replace(/\s+/g, '');
+      const p = host.querySelector('#st-owner-pin').value.trim();
+      if (!u || !p) { toast('Enter both username and PIN'); return; }
+      const clash = authConfig.staffAccounts.find(s => String(s.username || '').toLowerCase() === u);
+      if (clash) { toast('Username clashes with a Staff account'); return; }
+      authConfig.ownerUsername = u;
+      authConfig.ownerPin = p;
+      await saveAuthConfig('Owner credentials updated');
+    };
+
+    host.querySelector('#st-add-staff').onclick = () => openStaffModal(null);
+
+    host.querySelectorAll('.st-staff-item').forEach(card => {
+      const sid = card.dataset.sid;
+      const staff = authConfig.staffAccounts.find(s => s.id === sid);
+      if (!staff) return;
+
+      card.querySelector('[data-sact="toggle"]').onclick = async () => {
+        staff.active = (staff.active === false);
+        await saveAuthConfig(staff.active ? `${caps(staff.name)} access restored` : `${caps(staff.name)} access revoked`);
+        renderStaffTab(host);
+      };
+      card.querySelector('[data-sact="edit"]').onclick = () => openStaffModal(staff);
+      card.querySelector('[data-sact="del"]').onclick = async () => {
+        if (!confirm(`Delete staff account "${caps(staff.name)}" (${staff.username})?`)) return;
+        authConfig.staffAccounts = authConfig.staffAccounts.filter(s => s.id !== sid);
+        await saveAuthConfig('Staff account deleted');
+        renderStaffTab(host);
+      };
+    });
+  }
+
+  function renderPermsTab(host) {
+    const perms = authConfig.staffPerms || getDefaultPerms();
+    host.innerHTML = `
+      <div class="st-card">
+        <h4>Staff Permissions</h4>
+        <p class="st-muted">Toggle any permission ON or OFF. Changes sync live to all Staff phones immediately.</p>
+        ${PERM_GROUPS.map(grp => `
+          <div class="st-perm-group">${esc(grp.title)}</div>
+          ${grp.items.map(it => {
+            const on = Boolean(perms[it.key]);
+            return `
+              <div class="st-perm-row" data-pkey="${it.key}">
+                <div class="st-perm-txt">
+                  <strong>${esc(it.label)}</strong>
+                  <small>${esc(it.desc)}</small>
+                </div>
+                <div class="st-switch ${on ? 'on' : ''}"></div>
+              </div>`;
+          }).join('')}
+        `).join('')}
+        <button type="button" class="st-btn full" id="st-reset-perms" style="margin-top:14px;">Reset to Default Staff Rules</button>
+      </div>
+    `;
+
+    host.querySelectorAll('.st-perm-row').forEach(row => {
+      row.onclick = async () => {
+        const key = row.dataset.pkey;
+        const nextVal = !Boolean(authConfig.staffPerms[key]);
+        authConfig.staffPerms[key] = nextVal;
+        row.querySelector('.st-switch').classList.toggle('on', nextVal);
+        await saveAuthConfig(nextVal ? 'Permission enabled for Staff' : 'Permission revoked for Staff');
+      };
+    });
+
+    host.querySelector('#st-reset-perms').onclick = async () => {
+      if (!confirm('Reset all Staff permissions back to default biller rules?')) return;
+      authConfig.staffPerms = getDefaultPerms();
+      await saveAuthConfig('Staff permissions reset to default');
+      renderPermsTab(host);
+    };
+  }
+
+  function renderShopTab(host) {
+    const lastTok = Number((window.AppCounters && window.AppCounters.lastBillNo) || 0);
+    const b = window.AppBranding || {};
+    host.innerHTML = `
+      <div class="st-card">
+        <h4>Token Number Counter</h4>
+        <p class="st-muted">Next new bill automatically uses <strong>Last Token + 1</strong>. Change this if you want to jump to a specific token sequence.</p>
+        <div class="st-row2">
+          <div>
+            <label class="st-label">Last Used Token No.</label>
+            <input type="number" id="st-last-tok" class="st-input" min="0" value="${lastTok}" />
+          </div>
+          <div>
+            <label class="st-label">Next Bill Will Be</label>
+            <input type="text" id="st-next-tok" class="st-input" value="${lastTok > 0 ? lastTok + 1 : 'Set once'}" disabled style="background:#f1f5f9;font-weight:700;" />
+          </div>
+        </div>
+        <button type="button" class="st-btn primary full" id="st-save-tok">Save Token Counter</button>
+      </div>
+
+      <div class="st-card">
+        <h4>Shop Bill Info, UPI QR &amp; Signature</h4>
+        <p class="st-muted">
+          <strong>${esc(b.shopName || 'Professional Laundrywala 01')}</strong><br>
+          ${esc(b.address || 'Not set')}<br>
+          Phone: ${esc(b.phone || '—')} &nbsp;•&nbsp; UPI: <strong>${esc(b.upiId || 'Not set')}</strong>
+        </p>
+        <button type="button" class="st-btn navy full" id="st-open-sync">Open Sync &amp; Bulk Import</button>
+      </div>
+    `;
+
+    const tokInp = host.querySelector('#st-last-tok');
+    const nextInp = host.querySelector('#st-next-tok');
+    tokInp.oninput = () => {
+      const v = parseInt(tokInp.value, 10) || 0;
+      nextInp.value = v > 0 ? String(v + 1) : 'Set once';
+    };
+
+    host.querySelector('#st-save-tok').onclick = async () => {
+      if (!AppDB.requireOnline()) return;
+      const v = Math.max(0, parseInt(tokInp.value, 10) || 0);
+      try {
+        await AppDB.collections.meta.doc('counters').set(
+          { lastBillNo: v, updatedAt: AppDB.serverTimestamp() },
+          { merge: true }
+        );
+        window.AppCounters = window.AppCounters || {};
+        window.AppCounters.lastBillNo = v;
+        toast(v > 0 ? `Next bill token set to ${v + 1}` : 'Token counter cleared');
+      } catch {
+        toast('Failed to update token counter');
+      }
+    };
+
+    host.querySelector('#st-open-sync').onclick = () => {
+      settingsOpen = false;
+      AppActions.trigger('open-sync');
+    };
+  }
+
+  // --- Wire Header Settings Gear, Quick Links Txn Settings & Menu Card ---
+  ['open-settings', 'txn-settings', 'open-txn-settings', 'open-print-settings', 'open-sms-settings'].forEach(act => {
+    AppActions.register(act, () => openSettingsScreen('staff'));
+  });
+
+  function wireStaticTriggers() {
+    // Wire header settings gear if it doesn't have a registered data-action
+    const header = document.querySelector('#app-shell header') || document.querySelector('header');
+    if (header) {
+      header.querySelectorAll('button').forEach((btn) => {
+        if (btn.id === 'brand-logo-box' || btn.id === 'logout-btn') return;
+        if (btn.dataset.stWired === '1') return;
+        const title = (btn.getAttribute('title') || btn.getAttribute('aria-label') || '').toLowerCase();
+        const act = (btn.dataset.action || '').toLowerCase();
+        if (act === 'logout' || title.includes('logout') || title.includes('log out')) return;
+        if (title.includes('setting') || act.includes('setting') || btn.querySelector('svg')) {
+          btn.dataset.stWired = '1';
+          btn.addEventListener('click', (e) => {
+            if (!btn.dataset.action) {
+              e.preventDefault();
+              openSettingsScreen('staff');
+            }
+          });
+        }
+      });
+    }
+
+    // Add Owner-only Settings card inside Menu tab
+    const menuTab = document.getElementById('tab-menu');
+    if (menuTab && !document.getElementById('st-menu-card')) {
+      const card = document.createElement('div');
+      card.id = 'st-menu-card';
+      card.className = 'st-menu-card owner-only';
+      card.innerHTML = `
+        <div>
+          <strong style="font-size:14px;color:var(--brand-navy,#062C54);">Settings: Staff, PINs &amp; Permissions</strong>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Add/revoke staff • Change passwords • Toggle permissions</div>
+        </div>
+        <span style="font-size:18px;color:var(--brand-teal,#0097A7);font-weight:700;">›</span>
+      `;
+      menuTab.prepend(card);
+      card.onclick = () => openSettingsScreen('staff');
+    }
+  }
+
+  // Live Firestore listener for auth_config
+  AppDB.collections.meta.doc('auth_config').onSnapshot((doc) => {
+    if (!doc.exists) return;
+    const d = doc.data() || {};
+    if (d.ownerUsername) authConfig.ownerUsername = String(d.ownerUsername).trim().toLowerCase();
+    if (d.ownerPin) authConfig.ownerPin = String(d.ownerPin).trim();
+    if (Array.isArray(d.staffAccounts)) authConfig.staffAccounts = d.staffAccounts;
+    if (d.staffPerms && typeof d.staffPerms === 'object') {
+      authConfig.staffPerms = { ...getDefaultPerms(), ...d.staffPerms };
+      if (window.AppRoles && typeof AppRoles.setPerms === 'function') {
+        AppRoles.setPerms(authConfig.staffPerms);
+      }
+    }
+    persistAuthCache();
+    checkActiveStaffRevocation();
+    if (settingsOpen) renderSettingsBody();
+  }, () => {});
+
+  setTimeout(wireStaticTriggers, 250);
+  setTimeout(wireStaticTriggers, 1000);
+})();

@@ -24,6 +24,8 @@
     dispatchLoaded: false,
     dispatchPath: DEFAULT_DISPATCH_PATH,
     autoSync: true,
+    pushToDispatch: true,
+    pushing: false,
     seenIds: new Set(),
     dispatchDocs: [],
     dispatchError: '',
@@ -565,6 +567,151 @@
       return { added: 0, linked: 0 };
     } finally {
       state.syncing = false;
+    }
+  }
+
+  function splitAddressForDispatch(address) {
+    const raw = caps(String(address || '').trim());
+    if (!raw) return { flat: '', society: '' };
+    const idx = raw.indexOf(',');
+    if (idx !== -1) {
+      return {
+        flat: raw.slice(0, idx).trim(),
+        society: raw.slice(idx + 1).trim()
+      };
+    }
+    // Single token: put in society so Rider Google Maps routing still gets the address
+    return { flat: '', society: raw };
+  }
+
+  function countPendingPushToDispatch() {
+    if (!state.partiesLoaded || !state.dispatchLoaded) return 0;
+    const parties = state.latestParties || window.AppParties || [];
+    let cnt = 0;
+    parties.forEach(p => {
+      if (!p || !p.id) return;
+      if (p.dispatchId || String(p.id).startsWith('dsp_')) return;
+      const pKey = normPhoneKey(p.phone);
+      const nKey = normNameKey(p.name);
+      const existsInDispatch = state.dispatchDocs.some(d =>
+        d.dispatchId === ('bil_' + safeDocIdPart(p.id)) ||
+        (pKey && normPhoneKey(d.phone) === pKey) ||
+        (nKey && normNameKey(d.name) === nKey)
+      );
+      if (!existsInDispatch) cnt++;
+    });
+    return cnt;
+  }
+
+  async function pushBillingPartiesToDispatch(options = {}) {
+    const manual = Boolean(options.manual);
+    if (!navigator.onLine) {
+      if (manual) toast('Offline — connect to internet first');
+      return 0;
+    }
+    if (state.pushing || !state.partiesLoaded || !state.metaLoaded || !state.dispatchLoaded) return 0;
+    if (!isValidCollectionPath(state.dispatchPath)) return 0;
+    const curRole = window.AppUser && window.AppUser.role;
+    if (!manual && !curRole) return 0;
+
+    const parties = (state.latestParties || window.AppParties || []).slice();
+    const toPush = [];
+    const toLinkOnly = [];
+    const newSeen = [];
+
+    for (const p of parties) {
+      if (!p || !p.id) continue;
+      if (p.dispatchId || String(p.id).startsWith('dsp_')) continue;
+
+      const pKey = normPhoneKey(p.phone);
+      const nKey = normNameKey(p.name);
+      const targetDspId = 'bil_' + safeDocIdPart(p.id);
+
+      const matchDsp = state.dispatchDocs.find(d =>
+        d.dispatchId === targetDspId ||
+        (pKey && normPhoneKey(d.phone) === pKey) ||
+        (nKey && normNameKey(d.name) === nKey)
+      );
+
+      if (matchDsp) {
+        toLinkOnly.push({ partyId: p.id, dispatchId: matchDsp.dispatchId });
+        newSeen.push(matchDsp.dispatchId);
+      } else {
+        const { flat, society } = splitAddressForDispatch(p.address);
+        toPush.push({
+          partyId: p.id,
+          dispatchId: targetDspId,
+          dispatchData: {
+            name: caps(p.name || ''),
+            flat,
+            society,
+            phone: cleanPhoneDisplay(p.phone || ''),
+            notes: caps(p.notes || ''),
+            source: 'BILLING',
+            billingPartyId: p.id,
+            createdAt: AppDB.serverTimestamp(),
+            updatedAt: AppDB.serverTimestamp()
+          }
+        });
+        newSeen.push(targetDspId);
+      }
+    }
+
+    if (!toPush.length && !toLinkOnly.length) {
+      if (manual) toast('All billing parties are already in Rider app');
+      return 0;
+    }
+
+    // Staff auto-push only handles small incremental adds (e.g. when Staff adds a new customer)
+    if (!manual && curRole !== 'Owner' && toPush.length > 10) return 0;
+
+    state.pushing = true;
+    try {
+      const dspCol = AppDB.db.collection(state.dispatchPath);
+      const ops = [];
+      toPush.forEach(item => {
+        ops.push({ ref: dspCol.doc(item.dispatchId), data: item.dispatchData, merge: true });
+        ops.push({
+          ref: AppDB.collections.parties.doc(item.partyId),
+          data: { dispatchId: item.dispatchId, updatedAt: AppDB.serverTimestamp() },
+          merge: true
+        });
+      });
+      toLinkOnly.forEach(item => {
+        ops.push({
+          ref: AppDB.collections.parties.doc(item.partyId),
+          data: { dispatchId: item.dispatchId, updatedAt: AppDB.serverTimestamp() },
+          merge: true
+        });
+      });
+
+      for (let i = 0; i < ops.length; i += 350) {
+        const batch = AppDB.db.batch();
+        ops.slice(i, i + 350).forEach(op => batch.set(op.ref, op.data, { merge: op.merge }));
+        await batch.commit();
+      }
+
+      if (newSeen.length) {
+        newSeen.forEach(id => state.seenIds.add(id));
+        const union = arrayUnionFn(newSeen.slice(0, 500));
+        const metaPatch = { lastSyncedAt: new Date().toISOString() };
+        if (union && newSeen.length <= 500) metaPatch.seenIds = union;
+        else metaPatch.seenIds = Array.from(state.seenIds);
+        await saveDispatchMeta(metaPatch);
+      }
+
+      if (toPush.length > 0) {
+        toast(`Pushed ${toPush.length} customer${toPush.length === 1 ? '' : 's'} to Rider app`);
+      } else if (manual) {
+        toast('Linked existing customers with Rider app');
+      }
+      if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
+      return toPush.length;
+    } catch (err) {
+      if (manual) toast('Could not push to Rider app — check path/rules');
+      return 0;
+    } finally {
+      state.pushing = false;
     }
   }
 
@@ -1240,22 +1387,26 @@
 
     host.innerHTML = `
       <div class="ie-card">
-        <h4>Auto Firebase Sync (Dispatch → Billing)</h4>
-        <p class="ie-muted">One-way safe sync from your Dispatch app into <strong>billing_parties</strong> (ALL CAPS). Your live Dispatch app is never modified or deleted.</p>
+        <h4>Two-Way Firebase Sync (Billing ↔ Rider App)</h4>
+        <p class="ie-muted">New Dispatch customers pull into Billing (ALL CAPS), and newly added Billing parties push to your Rider app (name, flat, society, phone). Deletes in Billing never delete from Rider app.</p>
         <div class="ie-status-pill ${pillClass}">${esc(pillText)}</div>
         ${state.dispatchError ? `<div class="ie-muted" style="color:#be123c;">${esc(state.dispatchError)}</div>` : ''}
         <div class="ie-kpis">
-          <div class="ie-kpi"><small>In Dispatch</small><strong>${state.dispatchDocs.length}</strong></div>
-          <div class="ie-kpi"><small>New Pending</small><strong>${counts.newCount}</strong></div>
+          <div class="ie-kpi"><small>In Rider App</small><strong>${state.dispatchDocs.length}</strong></div>
+          <div class="ie-kpi"><small>To Pull / Push</small><strong>${counts.newCount} / ${countPendingPushToDispatch()}</strong></div>
           <div class="ie-kpi"><small>In Billing</small><strong>${window.AppParties.length}</strong></div>
         </div>
         <div class="ie-muted" style="margin-bottom:6px;">Last sync: <strong>${esc(lastStr)}</strong></div>
         <div class="ie-toggle-row">
-          <span>Auto-sync new Dispatch customers</span>
+          <span>Auto-pull new Rider app customers</span>
           <input type="checkbox" id="ie-auto-chk" ${state.autoSync ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
         </div>
+        <div class="ie-toggle-row">
+          <span>Auto-push new Billing parties → Rider app</span>
+          <input type="checkbox" id="ie-push-chk" ${state.pushToDispatch ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
+        </div>
         <div class="ie-btn-row">
-          <button type="button" class="ie-btn primary" id="ie-sync-now">Sync Now</button>
+          <button type="button" class="ie-btn primary" id="ie-sync-now">Sync Both Ways</button>
           <button type="button" class="ie-btn" id="ie-sync-force">Re-sync Missing</button>
         </div>
       </div>
@@ -1275,11 +1426,19 @@
       if (state.autoSync && state.dispatchDocs.length) syncDispatchNow({ manual: false });
     };
 
+    host.querySelector('#ie-push-chk').onchange = async (e) => {
+      state.pushToDispatch = Boolean(e.target.checked);
+      await saveDispatchMeta({ pushToDispatch: state.pushToDispatch });
+      toast(state.pushToDispatch ? 'Auto-push to Rider app ON' : 'Auto-push paused');
+      if (state.pushToDispatch) pushBillingPartiesToDispatch({ manual: false });
+    };
+
     host.querySelector('#ie-sync-now').onclick = async () => {
       const btn = host.querySelector('#ie-sync-now');
       btn.disabled = true; btn.textContent = 'Syncing...';
       await syncDispatchNow({ manual: true, forceReset: false });
-      btn.disabled = false; btn.textContent = 'Sync Now';
+      await pushBillingPartiesToDispatch({ manual: true });
+      btn.disabled = false; btn.textContent = 'Sync Both Ways';
       renderDispatchTab(host);
     };
 
@@ -1930,6 +2089,9 @@
         if (state.autoSync && isOwner() && state.metaLoaded && state.partiesLoaded && state.dispatchLoaded && state.dispatchDocs.length) {
           syncDispatchNow({ manual: false });
         }
+        if (state.pushToDispatch && state.metaLoaded && state.partiesLoaded && state.dispatchLoaded) {
+          pushBillingPartiesToDispatch({ manual: false });
+        }
       });
       loginObs.observe(appShell, { attributes: true, attributeFilter: ['class', 'style'] });
     }
@@ -1944,6 +2106,7 @@
       if (changed) attachDispatchListener(state.dispatchPath);
     }
     if (typeof d.autoSync === 'boolean') state.autoSync = d.autoSync;
+    if (typeof d.pushToDispatch === 'boolean') state.pushToDispatch = d.pushToDispatch;
     if (Array.isArray(d.seenIds)) d.seenIds.forEach(id => state.seenIds.add(String(id)));
     if (d.lastSyncedAt) state.lastSyncedAt = String(d.lastSyncedAt);
     state.metaLoaded = true;
@@ -1963,6 +2126,9 @@
     injectEntryButtons();
     if (state.autoSync && state.metaLoaded && state.dispatchLoaded && state.dispatchDocs.length) {
       syncDispatchNow({ manual: false });
+    }
+    if (state.pushToDispatch && state.metaLoaded && state.dispatchLoaded) {
+      pushBillingPartiesToDispatch({ manual: false });
     }
   }, () => {});
 })();
