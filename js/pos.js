@@ -85,6 +85,65 @@
   }
   window.AppCounters = window.AppCounters || { lastBillNo: 0 };
 
+  const PDF_ITEM_THRESHOLD = 15; // Switch to multi-page A4 PDF when UNIQUE item rows > 15 (not total qty)
+  const OUTLETS_CACHE_KEY = 'avm_outlets_v1';
+  const DEFAULT_OUTLETS = ['AVM 1', 'AVM 2'];
+
+  function loadCachedOutlets() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(OUTLETS_CACHE_KEY) || 'null');
+      if (raw && Array.isArray(raw.list) && raw.list.length) {
+        const list = Array.from(new Set(raw.list.map(x => String(x || '').trim().toUpperCase()).filter(Boolean)));
+        const def = String(raw.defaultOutlet || list[0] || 'AVM 1').trim().toUpperCase();
+        return { list, defaultOutlet: list.includes(def) ? def : list[0] };
+      }
+    } catch {}
+    return { list: DEFAULT_OUTLETS.slice(), defaultOutlet: 'AVM 1' };
+  }
+
+  const initOutlets = loadCachedOutlets();
+  window.AppOutlets = {
+    list: initOutlets.list,
+    defaultOutlet: initOutlets.defaultOutlet,
+    getAll: function () {
+      const cleaned = Array.from(new Set((this.list || []).map(x => String(x || '').trim().toUpperCase()).filter(Boolean)));
+      return cleaned.length ? cleaned : DEFAULT_OUTLETS.slice();
+    },
+    getDefault: function () {
+      const all = this.getAll();
+      const def = String(this.defaultOutlet || '').trim().toUpperCase();
+      return (def && all.includes(def)) ? def : all[0];
+    },
+    save: async function (newList, newDefault) {
+      const cleaned = Array.from(new Set((newList || []).map(x => String(x || '').trim().toUpperCase()).filter(Boolean)));
+      if (!cleaned.length) cleaned.push('AVM 1');
+      const def = String(newDefault || this.defaultOutlet || cleaned[0]).trim().toUpperCase();
+      const finalDef = cleaned.includes(def) ? def : cleaned[0];
+      this.list = cleaned;
+      this.defaultOutlet = finalDef;
+      try {
+        localStorage.setItem(OUTLETS_CACHE_KEY, JSON.stringify({ list: cleaned, defaultOutlet: finalDef }));
+      } catch {}
+      if (window.AppDB && AppDB.collections && AppDB.collections.meta && navigator.onLine) {
+        await AppDB.collections.meta.doc('outlets').set(
+          { list: cleaned, defaultOutlet: finalDef, updatedAt: AppDB.serverTimestamp() },
+          { merge: true }
+        );
+      }
+      return { list: cleaned, defaultOutlet: finalDef };
+    }
+  };
+
+  function shouldUseBillPdf(txn) {
+    return Boolean(txn && Array.isArray(txn.items) && txn.items.length > PDF_ITEM_THRESHOLD);
+  }
+  function formatTokenWithOutlet(tokenNo, outlet) {
+    const tok = caps(tokenNo || '').trim();
+    const out = caps(outlet || '').trim();
+    if (tok && out) return `${tok}  •  ${out}`;
+    return tok || out || '';
+  }
+
   const SHOW_TODAY_KEY = 'avm_show_today_strip';
   let showTodayStrip = localStorage.getItem(SHOW_TODAY_KEY) === '1';
   let txnFilter = 'ALL';
@@ -284,6 +343,44 @@
       .txn-amt.pay { color: #047857; }
       .txn-mid { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 7px; font-size: 11.5px; color: #64748b; }
       .txn-tok-pill { font-weight: 700; color: var(--brand-navy, #062C54); }
+      .txn-outlet-pill {
+        display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 5px;
+        background: #E0F7FA; border: 1px solid #80DEEA; color: #006064;
+        font-size: 9.5px; font-weight: 700; letter-spacing: 0.03em; vertical-align: middle;
+      }
+      .pos-tok-outlet-grid {
+        display: grid; grid-template-columns: 112px 1fr; gap: 8px; align-items: end; margin-bottom: 12px;
+      }
+      .pos-outlet-chips {
+        display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+        scrollbar-width: none; -ms-overflow-style: none;
+      }
+      .pos-outlet-chips::-webkit-scrollbar { display: none; }
+      .pos-outlet-chip {
+        height: 42px; padding: 0 11px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #F8FCFD;
+        color: var(--brand-navy, #062C54); font-family: inherit; font-size: 12px; font-weight: 700;
+        white-space: nowrap; cursor: pointer; flex-shrink: 0;
+      }
+      .pos-outlet-chip.active {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+        box-shadow: inset 0 -2.5px 0 var(--brand-orange, #FF5714);
+      }
+      .pb-pdf-badge {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+        background: #FFF7ED; border: 1px solid #FDBA74; color: #C2410C; margin-bottom: 8px;
+      }
+      .pb-pager {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        margin-top: 8px;
+      }
+      .pb-pg-btn {
+        height: 30px; padding: 0 12px; border-radius: 8px;
+        border: 1px solid #CBD5E1; background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+      }
+      .pb-pg-btn:disabled { opacity: 0.45; }
       .txn-badge { font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; letter-spacing: 0.04em; }
       .txn-badge.PAID { background: #dcfce7; color: #15803d; }
       .txn-badge.UNPAID { background: #ffe4e6; color: #be123c; }
@@ -1320,7 +1417,7 @@
     let infoLeftH = 34 + 34;
     if (partyPhone) infoLeftH += 30;
     infoLeftH += billToAddrLines.length * 26;
-    let infoRightH = 34 + (txn.tokenNo ? 34 : 0) + 30 + (timeStr ? 30 : 0);
+    let infoRightH = 34 + ((txn.tokenNo || txn.outlet) ? 34 : 0) + 30 + (timeStr ? 30 : 0);
     const infoBlockH = Math.max(infoLeftH, infoRightH) + 24;
 
     const colHashX = LEFT_X + 14;
@@ -1473,10 +1570,11 @@
     ctx.font = `700 22px ${FONT}`;
     ctx.fillText('Invoice Details', RIGHT_X, ry);
     ry += 33;
-    if (txn.tokenNo) {
+    const tokOutLine = formatTokenWithOutlet(txn.tokenNo, txn.outlet);
+    if (tokOutLine) {
       ctx.fillStyle = '#062C54';
       ctx.font = `700 24px ${FONT}`;
-      ctx.fillText(caps(txn.tokenNo), RIGHT_X, ry);
+      ctx.fillText(tokOutLine, RIGHT_X, ry);
       ry += 33;
     }
     ctx.fillStyle = '#374151';
@@ -1784,31 +1882,495 @@
     setTimeout(() => a.remove(), 250);
   }
 
+  function dataUrlToU8(dataUrl) {
+    const b64 = dataUrl.split(',')[1] || '';
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function buildBillPdfFromCanvases(canvases) {
+    const te = new TextEncoder();
+    const chunks = [];
+    let offset = 0;
+    const offsets = [0];
+    const pushBytes = (u8) => { chunks.push(u8); offset += u8.length; };
+    const pushStr = (str) => pushBytes(te.encode(str));
+
+    pushBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+    const numPages = canvases.length;
+    const pageObjIds = [];
+    for (let i = 0; i < numPages; i++) pageObjIds.push(3 + i * 3 + 2);
+
+    offsets.push(offset);
+    pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    offsets.push(offset);
+    pushStr(`2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.map(id => id + ' 0 R').join(' ')}] /Count ${numPages} >>\nendobj\n`);
+
+    for (let i = 0; i < numPages; i++) {
+      const c = canvases[i];
+      const jpegBytes = dataUrlToU8(c.toDataURL('image/jpeg', 0.90));
+      const imgId = 3 + i * 3;
+      const cntId = imgId + 1;
+      const pgId = imgId + 2;
+
+      offsets.push(offset);
+      pushStr(
+        `${imgId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} ` +
+        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
+      );
+      pushBytes(jpegBytes);
+      pushStr('\nendstream\nendobj\n');
+
+      const streamBody = 'q 595.28 0 0 841.89 0 0 cm /Im0 Do Q\n';
+      offsets.push(offset);
+      pushStr(`${cntId} 0 obj\n<< /Length ${streamBody.length} >>\nstream\n${streamBody}endstream\nendobj\n`);
+
+      offsets.push(offset);
+      pushStr(
+        `${pgId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] ` +
+        `/Resources << /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${cntId} 0 R >>\nendobj\n`
+      );
+    }
+
+    const xrefOffset = offset;
+    const totalObjs = offsets.length;
+    pushStr(`xref\n0 ${totalObjs}\n0000000000 65535 f \n`);
+    for (let i = 1; i < totalObjs; i++) pushStr(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+    pushStr(`trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+
+  // Multi-Page Branded A4 Service Bill PDF (auto-used when unique items > 15)
+  async function generateServiceBillPDF(txn, isNewDraft = false) {
+    const b = window.AppBranding;
+    const W = 1240, H = 1754;
+    const M_X = 60;
+    const LEFT_X = M_X, RIGHT_X = W - M_X;
+    const CONTENT_W = RIGHT_X - LEFT_X;
+    const FOOTER_TOP = H - 72;
+    const FONT = 'Poppins, "Noto Sans", system-ui, -apple-system, Roboto, Arial, sans-serif';
+
+    const total = round2(txn.total || 0);
+    const paid = round2(txn.paid || 0);
+    const discount = round2(txn.discount || 0);
+    const subtotal = round2(txn.subtotal || (total + discount));
+    const bal = round2(total - paid);
+    const status = txn.status || deriveStatus(total, paid);
+    const { prevBal, overallBal } = getPrevBalanceInfo(txn, isNewDraft);
+    const combined = round2(prevBal + bal);
+    const ymd = toYmd(txn.date || txn.createdAt);
+    const timeStr = getTxnTimeStr(txn) || (isNewDraft ? nowTimeStr() : '');
+    const tokOutLine = formatTokenWithOutlet(txn.tokenNo, txn.outlet);
+
+    const liveParty = window.AppParties.find(p => p.id === txn.partyId);
+    const partyName = caps((liveParty && liveParty.name) || txn.partyName || 'CUSTOMER');
+    const partyPhone = (liveParty && liveParty.phone) || txn.partyPhone || '';
+    const partyAddr = (liveParty && liveParty.address) ? caps(liveParty.address) : '';
+    const items = Array.isArray(txn.items) && txn.items.length
+      ? txn.items
+      : [{ name: 'LAUNDRY SERVICE', qty: 1, rate: total, amount: total }];
+    const totalQty = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+
+    const [logoImg, qrUploadImg, signImg] = await Promise.all([
+      loadImg(safeLogoSrc(b.logo)),
+      loadImg(safeLogoSrc(b.qrImage)),
+      loadImg(safeLogoSrc(b.signature))
+    ]);
+
+    const colHashX = LEFT_X + 14;
+    const colNameX = LEFT_X + 68;
+    const colNameW = 570;
+    const colQtyR = RIGHT_X - 305;
+    const colRateR = RIGHT_X - 160;
+    const colAmtR = RIGHT_X - 14;
+
+    const pages = [];
+    let canvas, ctx, y;
+
+    function newPage(isFirst) {
+      canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      ctx = canvas.getContext('2d');
+      pages.push(canvas);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, W, H);
+
+      const topGrad = ctx.createLinearGradient(0, 0, W, 0);
+      topGrad.addColorStop(0, '#062C54');
+      topGrad.addColorStop(0.55, '#0097A7');
+      topGrad.addColorStop(1, '#FF5714');
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, 0, W, 14);
+
+      y = 42;
+      ctx.textBaseline = 'top';
+
+      if (isFirst) {
+        const shopMaxW = logoImg ? CONTENT_W - 195 : CONTENT_W;
+        let hy = y;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#111827';
+        ctx.font = `700 40px ${FONT}`;
+        ctx.fillText(b.shopName || DEFAULT_SHOP_NAME, LEFT_X, hy, shopMaxW);
+        hy += 50;
+
+        ctx.fillStyle = '#374151';
+        ctx.font = `400 21px ${FONT}`;
+        if (b.address) {
+          wrapLines(ctx, b.address, shopMaxW).forEach(ln => { ctx.fillText(ln, LEFT_X, hy); hy += 28; });
+        }
+        const contactStr = [b.phone ? `Phone no.: ${b.phone}` : '', b.email ? `Email: ${b.email}` : ''].filter(Boolean).join('   |   ');
+        if (contactStr) { ctx.fillText(contactStr, LEFT_X, hy, shopMaxW); hy += 29; }
+
+        if (logoImg) {
+          const sc = Math.min(168 / logoImg.width, 138 / logoImg.height);
+          const dw = logoImg.width * sc, dh = logoImg.height * sc;
+          ctx.drawImage(logoImg, RIGHT_X - dw, y - 4, dw, dh);
+        }
+        y = Math.max(hy, logoImg ? y + 140 : hy) + 14;
+
+        ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(LEFT_X, y); ctx.lineTo(RIGHT_X, y); ctx.stroke();
+        y += 16;
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#00B0C8';
+        ctx.font = `700 34px ${FONT}`;
+        ctx.fillText('Service Bill', W / 2, y);
+        y += 46;
+
+        // Bill To + Invoice Details
+        let ly = y;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#111827'; ctx.font = `700 21px ${FONT}`;
+        ctx.fillText('Bill To', LEFT_X, ly); ly += 31;
+        ctx.fillStyle = '#062C54'; ctx.font = `700 25px ${FONT}`;
+        ctx.fillText(partyName, LEFT_X, ly, CONTENT_W * 0.56); ly += 33;
+        ctx.fillStyle = '#374151'; ctx.font = `400 20px ${FONT}`;
+        if (partyPhone) { ctx.fillText(`Contact No.: ${partyPhone}`, LEFT_X, ly); ly += 28; }
+        if (partyAddr) {
+          wrapLines(ctx, partyAddr, CONTENT_W * 0.56).forEach(ln => { ctx.fillText(ln, LEFT_X, ly); ly += 25; });
+        }
+
+        let ry = y;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#111827'; ctx.font = `700 21px ${FONT}`;
+        ctx.fillText('Invoice Details', RIGHT_X, ry); ry += 31;
+        if (tokOutLine) {
+          ctx.fillStyle = '#062C54'; ctx.font = `700 24px ${FONT}`;
+          ctx.fillText(tokOutLine, RIGHT_X, ry); ry += 32;
+        }
+        ctx.fillStyle = '#374151'; ctx.font = `400 20px ${FONT}`;
+        ctx.fillText(`Date: ${fmtDateDDMMYYYY(ymd)}`, RIGHT_X, ry); ry += 28;
+        if (timeStr) { ctx.fillText(`Time: ${timeStr}`, RIGHT_X, ry); ry += 28; }
+
+        y = Math.max(ly, ry) + 18;
+      } else {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#062C54'; ctx.font = `700 22px ${FONT}`;
+        ctx.fillText(`${b.shopName || DEFAULT_SHOP_NAME}  —  Service Bill`, LEFT_X, y);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#475569'; ctx.font = `600 19px ${FONT}`;
+        ctx.fillText([partyName, tokOutLine].filter(Boolean).join('  •  '), RIGHT_X, y + 2);
+        y += 36;
+        ctx.strokeStyle = '#DCECEF'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(LEFT_X, y); ctx.lineTo(RIGHT_X, y); ctx.stroke();
+        y += 16;
+      }
+    }
+
+    function drawTableHead() {
+      const thGrad = ctx.createLinearGradient(LEFT_X, y, RIGHT_X, y);
+      thGrad.addColorStop(0, '#0097A7');
+      thGrad.addColorStop(0.5, '#00B8D4');
+      thGrad.addColorStop(1, '#00BCE8');
+      ctx.fillStyle = thGrad;
+      ctx.fillRect(LEFT_X, y, CONTENT_W, 48);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 21px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      const mid = y + 24;
+      ctx.textAlign = 'left';
+      ctx.fillText('#', colHashX, mid);
+      ctx.fillText('Item Name', colNameX, mid);
+      ctx.textAlign = 'right';
+      ctx.fillText('Quantity', colQtyR, mid);
+      ctx.fillText('Price/ Unit', colRateR, mid);
+      ctx.fillText('Amount', colAmtR, mid);
+      ctx.textBaseline = 'top';
+      y += 48;
+    }
+
+    function ensureSpace(needH, redrawHead) {
+      if (y + needH > FOOTER_TOP) {
+        newPage(false);
+        if (redrawHead) drawTableHead();
+      }
+    }
+
+    newPage(true);
+    drawTableHead();
+
+    items.forEach((it, idx) => {
+      ctx.font = `500 21px ${FONT}`;
+      const nmLines = wrapLines(ctx, caps(it.name || 'ITEM'), colNameW);
+      const rh = Math.max(48, nmLines.length * 27 + 20);
+      ensureSpace(rh + 4, true);
+
+      if (idx % 2 === 1) {
+        ctx.fillStyle = '#F7FBFD';
+        ctx.fillRect(LEFT_X, y, CONTENT_W, rh);
+      }
+      ctx.fillStyle = '#111827';
+      ctx.font = `500 21px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(String(idx + 1), colHashX, y + 12);
+      nmLines.forEach((ln, li) => ctx.fillText(ln, colNameX, y + 12 + li * 27));
+
+      const qty = round2(it.qty || 0);
+      const rate = round2(it.rate || 0);
+      const amt = round2(it.amount != null ? it.amount : qty * rate);
+      ctx.textAlign = 'right';
+      ctx.font = `400 21px ${FONT}`;
+      ctx.fillText(String(qty), colQtyR, y + 12);
+      ctx.fillText(fmtBillRs(rate), colRateR, y + 12);
+      ctx.font = `600 21px ${FONT}`;
+      ctx.fillText(fmtBillRs(amt), colAmtR, y + 12);
+
+      y += rh;
+      ctx.strokeStyle = '#E5E7EB'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(LEFT_X, y); ctx.lineTo(RIGHT_X, y); ctx.stroke();
+    });
+
+    // Total row
+    ensureSpace(64, false);
+    ctx.strokeStyle = '#64748B'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(LEFT_X, y); ctx.lineTo(RIGHT_X, y); ctx.stroke();
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#111827'; ctx.font = `700 22px ${FONT}`;
+    ctx.textAlign = 'left'; ctx.fillText('Total', colNameX, y + 26);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(totalQty), colQtyR, y + 26);
+    ctx.fillText(fmtBillRs(subtotal), colAmtR, y + 26);
+    ctx.textBaseline = 'top';
+    y += 52;
+    ctx.strokeStyle = '#64748B'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(LEFT_X, y); ctx.lineTo(RIGHT_X, y); ctx.stroke();
+    y += 22;
+
+    // Measure lower summary + QR/Signature block to keep it intact on one page
+    const leftSplitW = Math.round(CONTENT_W * 0.55);
+    ctx.font = `400 20px ${FONT}`;
+    const wordsLines = wrapLines(ctx, numberToWordsIN(total), leftSplitW);
+    const termsRaw = (b.terms && b.terms.trim()) ? b.terms.trim() : '';
+    ctx.font = `400 19px ${FONT}`;
+    const termsLines = termsRaw ? wrapLines(ctx, termsRaw, leftSplitW) : [];
+    const noteLines = txn.note ? wrapLines(ctx, 'Note: ' + caps(txn.note), leftSplitW) : [];
+
+    let lowerLeftH = 32 + wordsLines.length * 27 + 22;
+    if (termsLines.length) lowerLeftH += 32 + termsLines.length * 26;
+    if (noteLines.length) lowerLeftH += 14 + noteLines.length * 25;
+
+    let rRows = 3 + (discount > 0.01 ? 1 : 0) + (paid > 0.01 ? 1 : 0) + (Math.abs(prevBal) > 0.01 ? 2 : 0) + (!isNewDraft && Math.abs(overallBal - combined) > 0.01 ? 1 : 0) + (status === 'PAID' && bal <= 0.01 ? 1 : 0);
+    const lowerSplitH = Math.max(lowerLeftH, rRows * 44 + 20) + 18;
+    const showUpiQr = Boolean(qrUploadImg || (b.upiId && b.upiId.trim()));
+    const bottomH = showUpiQr ? 215 : (signImg ? 175 : 140);
+
+    ensureSpace(lowerSplitH + bottomH + 24, false);
+
+    const splitTopY = y;
+    let lly = splitTopY;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827'; ctx.font = `700 20px ${FONT}`;
+    ctx.fillText('Invoice Amount In Words', LEFT_X, lly); lly += 31;
+    ctx.fillStyle = '#1F2937'; ctx.font = `400 20px ${FONT}`;
+    wordsLines.forEach(ln => { ctx.fillText(ln, LEFT_X, lly); lly += 27; });
+
+    if (termsLines.length) {
+      lly += 18;
+      ctx.fillStyle = '#111827'; ctx.font = `700 20px ${FONT}`;
+      ctx.fillText('Terms And Conditions', LEFT_X, lly); lly += 30;
+      ctx.fillStyle = '#374151'; ctx.font = `400 19px ${FONT}`;
+      termsLines.forEach(ln => { ctx.fillText(ln, LEFT_X, lly); lly += 26; });
+    }
+    if (noteLines.length) {
+      lly += 12;
+      ctx.fillStyle = '#062C54'; ctx.font = `600 18.5px ${FONT}`;
+      noteLines.forEach(ln => { ctx.fillText(ln, LEFT_X, lly); lly += 25; });
+    }
+
+    const rtX = LEFT_X + leftSplitW + 24;
+    const rtW = RIGHT_X - rtX;
+    let rry = splitTopY;
+
+    const drawTotRow = (label, valText, opts = {}) => {
+      const rh = opts.bar ? 44 : 40;
+      if (opts.bar) {
+        ctx.fillStyle = '#00B4D8';
+        ctx.fillRect(rtX - 10, rry - 4, rtW + 10, rh);
+      }
+      ctx.textBaseline = 'middle';
+      const mid = rry - 4 + rh / 2;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = opts.bar ? '#FFFFFF' : (opts.labelColor || '#374151');
+      ctx.font = `${opts.bold || opts.bar ? '700' : '500'} ${opts.bar ? 22 : 20}px ${FONT}`;
+      ctx.fillText(label, rtX, mid);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = opts.bar ? '#FFFFFF' : (opts.valColor || '#111827');
+      ctx.font = `${opts.bold || opts.bar ? '700' : '500'} ${opts.bar ? 22 : 20}px ${FONT}`;
+      ctx.fillText(valText, RIGHT_X - 8, mid);
+      ctx.textBaseline = 'top';
+      rry += rh + (opts.bar ? 4 : 2);
+    };
+
+    drawTotRow('Sub Total', fmtBillRs(subtotal));
+    if (discount > 0.01) drawTotRow('Discount', '- ' + fmtBillRs(discount), { valColor: '#047857' });
+    drawTotRow('Total', fmtBillRs(total), { bar: true });
+    if (paid > 0.01) drawTotRow('Received', fmtBillRs(paid), { valColor: '#047857' });
+    drawTotRow('Balance', bal > 0.01 ? fmtBillRs(bal) : '₹ 0', { valColor: bal > 0.01 ? '#111827' : '#15803d', bold: bal <= 0.01 });
+
+    if (Math.abs(prevBal) > 0.01) {
+      drawTotRow(prevBal > 0.01 ? 'Previous Balance' : 'Previous Advance', (prevBal < 0 ? '- ' : '') + fmtBillRs(prevBal), { valColor: prevBal > 0.01 ? '#111827' : '#0e7490' });
+      ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(rtX - 6, rry + 1); ctx.lineTo(RIGHT_X, rry + 1); ctx.stroke();
+      rry += 8;
+      drawTotRow('Current Balance', (combined < 0 ? '- ' : '') + fmtBillRs(combined), { bold: true, labelColor: '#062C54', valColor: combined > 0.01 ? '#BE123C' : '#047857' });
+    }
+    if (!isNewDraft && Math.abs(overallBal - combined) > 0.01) {
+      drawTotRow('Overall Due', (overallBal < 0 ? '- ' : '') + fmtBillRs(overallBal), { labelColor: '#64748B', valColor: overallBal > 0.01 ? '#BE123C' : '#15803D' });
+    }
+    if (status === 'PAID' && bal <= 0.01) {
+      const badgeW = 144, badgeH = 32;
+      const bx = RIGHT_X - badgeW - 6;
+      drawRoundedRect(ctx, bx, rry + 4, badgeW, badgeH, 16);
+      ctx.fillStyle = '#DCFCE7'; ctx.fill();
+      ctx.strokeStyle = '#16A34A'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#15803D'; ctx.font = `700 16.5px ${FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('✓ PAID', bx + badgeW / 2, rry + 4 + badgeH / 2);
+      ctx.textBaseline = 'top';
+    }
+
+    y = splitTopY + lowerSplitH;
+    ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(LEFT_X, y); ctx.lineTo(RIGHT_X, y); ctx.stroke();
+    y += 16;
+
+    const payableAmt = Math.abs(prevBal) > 0.01 ? Math.max(0, combined) : Math.max(0, bal);
+    if (qrUploadImg) {
+      const qBox = 156;
+      ctx.drawImage(qrUploadImg, LEFT_X + 6, y + 4, qBox, qBox);
+      ctx.fillStyle = '#111827'; ctx.font = `700 16px ${FONT}`; ctx.textAlign = 'left';
+      ctx.fillText('UPI', LEFT_X + 10, y + qBox + 12);
+      drawRoundedRect(ctx, LEFT_X + 46, y + qBox + 9, 116, 25, 5);
+      ctx.fillStyle = '#0097A7'; ctx.fill();
+      ctx.fillStyle = '#FFFFFF'; ctx.font = `700 13px ${FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('SCAN TO PAY', LEFT_X + 104, y + qBox + 21);
+      ctx.textBaseline = 'top';
+    } else if (b.upiId && b.upiId.trim()) {
+      const upiUri = buildUpiUri(b.upiId, b.shopName, payableAmt, txn.tokenNo);
+      const qBox = 160;
+      ctx.imageSmoothingEnabled = false;
+      const ok = drawQrToCanvas(ctx, upiUri, LEFT_X + 4, y + 2, qBox);
+      ctx.imageSmoothingEnabled = true;
+      if (ok) {
+        ctx.fillStyle = '#111827'; ctx.font = `700 16px ${FONT}`; ctx.textAlign = 'left';
+        ctx.fillText('UPI', LEFT_X + 10, y + qBox + 10);
+        drawRoundedRect(ctx, LEFT_X + 46, y + qBox + 7, 120, 25, 5);
+        ctx.fillStyle = '#0097A7'; ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; ctx.font = `700 13px ${FONT}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(payableAmt > 0.01 ? `PAY ${fmtBillRs(payableAmt)}` : 'SCAN TO PAY', LEFT_X + 106, y + qBox + 19);
+        ctx.textBaseline = 'top';
+      }
+    } else {
+      ctx.fillStyle = '#64748B'; ctx.font = `500 20px ${FONT}`; ctx.textAlign = 'left';
+      ctx.fillText('Thank you for choosing', LEFT_X, y + 48);
+      ctx.fillStyle = '#062C54'; ctx.font = `700 22px ${FONT}`;
+      ctx.fillText(b.shopName || DEFAULT_SHOP_NAME, LEFT_X, y + 78, leftSplitW);
+    }
+
+    const sigCenterX = rtX + rtW / 2;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1F2937'; ctx.font = `500 20px ${FONT}`;
+    ctx.fillText(`For: ${b.shopName || DEFAULT_SHOP_NAME}`, sigCenterX, y + 14, rtW);
+    if (signImg) {
+      const ssc = Math.min(220 / signImg.width, 82 / signImg.height);
+      const sdw = signImg.width * ssc, sdh = signImg.height * ssc;
+      ctx.drawImage(signImg, sigCenterX - sdw / 2, y + 46 + (82 - sdh) / 2, sdw, sdh);
+    }
+    const sigLineY = y + (showUpiQr ? 144 : 116);
+    ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(sigCenterX - 110, sigLineY); ctx.lineTo(sigCenterX + 110, sigLineY); ctx.stroke();
+    ctx.fillStyle = '#111827'; ctx.font = `700 20px ${FONT}`;
+    ctx.fillText(b.signLabel || DEFAULT_SIGN_LABEL, sigCenterX, sigLineY + 12, rtW);
+
+    // Thin page footer on every page
+    const totalP = pages.length;
+    const genD = new Date();
+    const genStr = `Generated on ${genD.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} at ${nowTimeStr()}`;
+    pages.forEach((c, idx) => {
+      const pctx = c.getContext('2d');
+      const fy = H - 48;
+      pctx.strokeStyle = '#E2E8F0'; pctx.lineWidth = 1;
+      pctx.beginPath(); pctx.moveTo(LEFT_X, fy - 12); pctx.lineTo(RIGHT_X, fy - 12); pctx.stroke();
+      pctx.textBaseline = 'top';
+      pctx.fillStyle = '#94A3B8'; pctx.font = `300 15px ${FONT}`;
+      pctx.textAlign = 'left';
+      pctx.fillText(`${genStr}  •  ${b.shopName || DEFAULT_SHOP_NAME}`, LEFT_X, fy);
+      pctx.textAlign = 'right';
+      pctx.fillText(`Page ${idx + 1} of ${totalP}`, RIGHT_X, fy);
+    });
+
+    const pdfBlob = buildBillPdfFromCanvases(pages);
+    const pageDataUrls = pages.map(c => c.toDataURL('image/jpeg', 0.85));
+    return { pdfBlob, pageDataUrls };
+  }
+
+  function downloadPdfBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 300);
+  }
+
   async function openPhotoBillModal(txn, phone, isNewDraft = false) {
     if (!can('sendMessages')) {
       showToast('Owner access only');
       return;
     }
+    const isPdf = shouldUseBillPdf(txn);
     const tokSlug = caps(txn.tokenNo || 'BILL').replace(/[^A-Z0-9_-]/g, '');
-    const fileName = `Service-Bill-${tokSlug || 'LAUNDRYWALA'}.png`;
+    const outSlug = caps(txn.outlet || '').replace(/[^A-Z0-9_-]/g, '');
+    const baseSlug = [outSlug, tokSlug || 'LAUNDRYWALA'].filter(Boolean).join('-');
+    const fileName = `Service-Bill-${baseSlug}.${isPdf ? 'pdf' : 'png'}`;
 
     const bg = document.createElement('div');
     bg.className = 'pb-modal-bg';
     bg.innerHTML = `
       <div class="pb-modal">
         <div class="pb-head">
-          <h4>Service Bill Photo ${txn.tokenNo ? `• ${esc(caps(txn.tokenNo))}` : ''}</h4>
+          <h4>Service Bill ${isPdf ? 'PDF' : 'Photo'} ${txn.tokenNo ? `• ${esc(formatTokenWithOutlet(txn.tokenNo, txn.outlet))}` : ''}</h4>
           <button type="button" id="pb-x" style="border:none;background:none;font-size:20px;color:#64748b;cursor:pointer;line-height:1;">✕</button>
         </div>
         <div class="pb-scroll">
-          <div id="pb-loading" style="padding:36px 12px;color:#475569;font-size:13px;font-weight:600;">Generating bill photo...</div>
+          ${isPdf ? `<div class="pb-pdf-badge" id="pb-pdf-badge">Auto-PDF (${txn.items.length} unique items)</div>` : ''}
+          <div id="pb-loading" style="padding:36px 12px;color:#475569;font-size:13px;font-weight:600;">${isPdf ? 'Generating multi-page PDF...' : 'Generating bill photo...'}</div>
           <img id="pb-img" class="pb-img" alt="Service Bill" style="display:none;" />
-          <div class="pb-hint">Tap Share Photo → select WhatsApp → pick customer chat.</div>
+          <div id="pb-pager-wrap"></div>
+          <div class="pb-hint">${isPdf ? 'Tap Share PDF → select WhatsApp → pick customer chat.' : 'Tap Share Photo → select WhatsApp → pick customer chat.'}</div>
         </div>
         <div class="pb-foot">
-          <button type="button" class="pb-btn-share" id="pb-share-btn" disabled>Share Photo on WhatsApp</button>
+          <button type="button" class="pb-btn-share" id="pb-share-btn" disabled>${isPdf ? 'Share PDF on WhatsApp' : 'Share Photo on WhatsApp'}</button>
           <div class="pb-btn-row">
-            <button type="button" class="pb-btn-sec" id="pb-dl-btn" disabled>Download PNG</button>
+            <button type="button" class="pb-btn-sec" id="pb-dl-btn" disabled>${isPdf ? 'Download PDF' : 'Download PNG'}</button>
             <button type="button" class="pb-btn-sec" id="pb-txt-btn">Send Text Instead</button>
           </div>
         </div>
@@ -1820,55 +2382,109 @@
     bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
 
     bg.querySelector('#pb-txt-btn').onclick = () => {
-      const wa = waDigits(phone);
-      const txt = encodeURIComponent(buildBillWaText(txn, isNewDraft));
-      window.open(`https://wa.me/${wa}?text=${txt}`, '_blank', 'noopener');
+      openWhatsAppDirect(phone, buildBillWaText(txn, isNewDraft));
     };
 
     try {
-      const { blob, dataUrl } = await generateServiceBillPNG(txn, isNewDraft);
       const imgEl = bg.querySelector('#pb-img');
       const loadEl = bg.querySelector('#pb-loading');
       const shareBtn = bg.querySelector('#pb-share-btn');
       const dlBtn = bg.querySelector('#pb-dl-btn');
-      if (!bg.isConnected) return;
 
-      imgEl.src = dataUrl;
-      imgEl.style.display = 'block';
-      loadEl.style.display = 'none';
-      shareBtn.disabled = false;
-      dlBtn.disabled = false;
+      if (isPdf) {
+        const { pdfBlob, pageDataUrls } = await generateServiceBillPDF(txn, isNewDraft);
+        if (!bg.isConnected) return;
+        let curPg = 0;
+        const badge = bg.querySelector('#pb-pdf-badge');
+        if (badge) badge.textContent = `Auto-PDF • ${txn.items.length} unique items • ${pageDataUrls.length} ${pageDataUrls.length === 1 ? 'page' : 'pages'}`;
 
-      dlBtn.onclick = () => {
-        downloadDataUrl(dataUrl, fileName);
-        showToast('Bill photo saved');
-      };
-
-      shareBtn.onclick = async () => {
-        try {
-          if (blob && typeof File === 'function' && navigator.share) {
-            const file = new File([blob], fileName, { type: 'image/png' });
-            const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
-            if (canFiles) {
-              await navigator.share({
-                files: [file],
-                title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${txn.tokenNo || 'Service Bill'}`,
-                text: buildBillWaText(txn, isNewDraft)
-              });
-              return;
-            }
+        const showPg = () => {
+          imgEl.src = pageDataUrls[curPg];
+          const pw = bg.querySelector('#pb-pager-wrap');
+          if (pw && pageDataUrls.length > 1) {
+            pw.innerHTML = `
+              <div class="pb-pager">
+                <button type="button" class="pb-pg-btn" id="pb-prev" ${curPg === 0 ? 'disabled' : ''}>‹ Prev</button>
+                <span style="font-size:12px;font-weight:700;color:#062C54;">Page ${curPg + 1} / ${pageDataUrls.length}</span>
+                <button type="button" class="pb-pg-btn" id="pb-next" ${curPg >= pageDataUrls.length - 1 ? 'disabled' : ''}>Next ›</button>
+              </div>`;
+            pw.querySelector('#pb-prev').onclick = () => { if (curPg > 0) { curPg--; showPg(); } };
+            pw.querySelector('#pb-next').onclick = () => { if (curPg < pageDataUrls.length - 1) { curPg++; showPg(); } };
           }
+        };
+        showPg();
+        imgEl.style.display = 'block';
+        loadEl.style.display = 'none';
+        shareBtn.disabled = false;
+        dlBtn.disabled = false;
+
+        dlBtn.onclick = () => {
+          downloadPdfBlob(pdfBlob, fileName);
+          showToast('Bill PDF saved');
+        };
+        shareBtn.onclick = async () => {
+          try {
+            if (pdfBlob && typeof File === 'function' && navigator.share) {
+              const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+              const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+              if (canFiles) {
+                await navigator.share({
+                  files: [file],
+                  title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`,
+                  text: buildBillWaText(txn, isNewDraft)
+                });
+                return;
+              }
+            }
+            downloadPdfBlob(pdfBlob, fileName);
+            showToast('Saved PDF — attach it in WhatsApp');
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            downloadPdfBlob(pdfBlob, fileName);
+            showToast('Saved PDF — attach it in WhatsApp');
+          }
+        };
+      } else {
+        const { blob, dataUrl } = await generateServiceBillPNG(txn, isNewDraft);
+        if (!bg.isConnected) return;
+
+        imgEl.src = dataUrl;
+        imgEl.style.display = 'block';
+        loadEl.style.display = 'none';
+        shareBtn.disabled = false;
+        dlBtn.disabled = false;
+
+        dlBtn.onclick = () => {
           downloadDataUrl(dataUrl, fileName);
-          showToast('Saved PNG — attach it in WhatsApp');
-        } catch (err) {
-          if (err && err.name === 'AbortError') return;
-          downloadDataUrl(dataUrl, fileName);
-          showToast('Saved PNG — attach it in WhatsApp');
-        }
-      };
+          showToast('Bill photo saved');
+        };
+
+        shareBtn.onclick = async () => {
+          try {
+            if (blob && typeof File === 'function' && navigator.share) {
+              const file = new File([blob], fileName, { type: 'image/png' });
+              const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+              if (canFiles) {
+                await navigator.share({
+                  files: [file],
+                  title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`,
+                  text: buildBillWaText(txn, isNewDraft)
+                });
+                return;
+              }
+            }
+            downloadDataUrl(dataUrl, fileName);
+            showToast('Saved PNG — attach it in WhatsApp');
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            downloadDataUrl(dataUrl, fileName);
+            showToast('Saved PNG — attach it in WhatsApp');
+          }
+        };
+      }
     } catch {
       const loadEl = bg.querySelector('#pb-loading');
-      if (loadEl) loadEl.textContent = 'Could not generate bill photo. Use Send Text Instead.';
+      if (loadEl) loadEl.textContent = 'Could not generate bill. Use Send Text Instead.';
     }
   }
 
@@ -2192,7 +2808,37 @@
     }
 
     const tokSlug = caps(txn.tokenNo || 'BILL').replace(/[^A-Z0-9_-]/g, '');
-    const fileName = `Service-Bill-${tokSlug || 'LAUNDRYWALA'}.png`;
+    const outSlug = caps(txn.outlet || '').replace(/[^A-Z0-9_-]/g, '');
+    const baseSlug = [outSlug, tokSlug || 'LAUNDRYWALA'].filter(Boolean).join('-');
+
+    // Auto-switch to multi-page PDF when unique item rows > 15
+    if (shouldUseBillPdf(txn)) {
+      const pdfName = `Service-Bill-${baseSlug}.pdf`;
+      showToast('16+ items — generating PDF...');
+      try {
+        const { pdfBlob } = await generateServiceBillPDF(txn, false);
+        if (pdfBlob && typeof File === 'function' && navigator.share) {
+          const file = new File([pdfBlob], pdfName, { type: 'application/pdf' });
+          const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+          if (canFiles) {
+            try {
+              await navigator.share({
+                files: [file],
+                title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`,
+                text: msgText
+              });
+              return;
+            } catch (err) {
+              if (err && err.name === 'AbortError') return;
+            }
+          }
+        }
+      } catch {}
+      openPhotoBillModal(txn, phone, false);
+      return;
+    }
+
+    const fileName = `Service-Bill-${baseSlug}.png`;
 
     // Mode 2: Copy Bill PNG to Clipboard + Open Customer's Exact WhatsApp Chat Directly
     if (mode === 'PHOTO_CLIPBOARD') {
@@ -2244,7 +2890,7 @@
     const shop = b.shopName || DEFAULT_SHOP_NAME;
     const liveParty = window.AppParties.find(p => p.id === txn.partyId);
     const name = caps((liveParty && liveParty.name) || txn.partyName || 'CUSTOMER');
-    const token = txn.tokenNo ? caps(txn.tokenNo) : '';
+    const token = formatTokenWithOutlet(txn.tokenNo, txn.outlet);
     const total = round2(txn.total || 0);
     const paid = round2(txn.paid || 0);
     const bal = round2(total - paid);
@@ -2603,6 +3249,7 @@
       const itemNames = Array.isArray(t.items) ? t.items.map(i => i.name).join(' ') : '';
       return (t.partyName || '').toLowerCase().includes(q) ||
         String(t.tokenNo || '').toLowerCase().includes(q) ||
+        String(t.outlet || '').toLowerCase().includes(q) ||
         (t.note || '').toLowerCase().includes(q) ||
         (t.paymentMode || '').toLowerCase().includes(q) ||
         itemNames.toLowerCase().includes(q);
@@ -2642,7 +3289,11 @@
         ? t.items.reduce((a, i) => a + (Number(i.qty) || 0), 0)
         : 0;
       const metaParts = [];
-      if (t.tokenNo) metaParts.push(`<span class="txn-tok-pill">${esc(caps(t.tokenNo))}</span>`);
+      if (t.tokenNo || t.outlet) {
+        const tokHtml = t.tokenNo ? `<span class="txn-tok-pill">${esc(caps(t.tokenNo))}</span>` : '';
+        const outHtml = t.outlet ? `<span class="txn-outlet-pill">${esc(caps(t.outlet))}</span>` : '';
+        metaParts.push(`${tokHtml}${outHtml}`);
+      }
       metaParts.push(fmtDate(ymd));
       if (itemCount) metaParts.push(`${round2(itemCount)} pcs`);
 
@@ -2981,7 +3632,7 @@
     const shop = b.shopName || DEFAULT_SHOP_NAME;
     const liveParty = window.AppParties.find(p => p.id === txn.partyId);
     const name = caps((liveParty && liveParty.name) || txn.partyName || 'CUSTOMER');
-    const token = txn.tokenNo ? caps(txn.tokenNo) : '';
+    const token = formatTokenWithOutlet(txn.tokenNo, txn.outlet);
     const total = round2(txn.total || 0);
     const paid = round2(txn.paid || 0);
     const bal = round2(total - paid);
@@ -3051,6 +3702,7 @@
       partyName: txn ? caps(txn.partyName || '') : '',
       partyPhone: txn ? (txn.partyPhone || '') : '',
       tokenNo: initialToken,
+      outlet: isEdit ? caps(txn.outlet || '') : window.AppOutlets.getDefault(),
       tokenManuallyEdited: false,
       date: txn ? toYmd(txn.date || txn.createdAt) : todayLocal(),
       items: txn && Array.isArray(txn.items) ? txn.items.map(i => ({ ...i })) : [],
@@ -3080,14 +3732,18 @@
           </button>` : ''}
       </div>
       <div class="pos-form-body" id="pos-form">
-        <div class="pos-row2">
+        <div style="margin-bottom:10px;">
+          <label class="pos-field-label" for="pos-date">Date</label>
+          <input type="date" id="pos-date" class="pos-input" value="${state.date}" />
+        </div>
+        <div class="pos-tok-outlet-grid">
           <div>
-            <label class="pos-field-label" for="pos-date">Date</label>
-            <input type="date" id="pos-date" class="pos-input" value="${state.date}" />
+            <label class="pos-field-label" for="pos-token">Token ${suggestedNum ? '(Auto)' : '(Set)'}</label>
+            <input type="text" inputmode="numeric" id="pos-token" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="${suggestedNum ? String(suggestedNum) : '1634'}" value="${esc(caps(state.tokenNo))}" style="font-weight:700;" />
           </div>
-          <div>
-            <label class="pos-field-label" for="pos-token">Token No. ${suggestedNum ? '(Auto +1)' : '(Set once)'}</label>
-            <input type="text" inputmode="numeric" id="pos-token" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="${suggestedNum ? String(suggestedNum) : 'E.G. 1634'}" value="${esc(caps(state.tokenNo))}" style="font-weight:700;" />
+          <div style="min-width:0;">
+            <label class="pos-field-label">Shop / Outlet</label>
+            <div class="pos-outlet-chips" id="pos-outlet-chips"></div>
           </div>
         </div>
 
@@ -3498,6 +4154,7 @@
         const payload = {
           type: 'SALE',
           tokenNo: caps(tokenNo || ''),
+          outlet: caps(state.outlet || ''),
           date: state.date || todayLocal(),
           partyId: state.partyId,
           partyName: caps((liveParty && liveParty.name) || state.partyName),
@@ -3579,6 +4236,7 @@
           id: isEdit ? txn.id : '__draft__',
           type: 'SALE',
           tokenNo: caps(state.tokenNo || ''),
+          outlet: caps(state.outlet || ''),
           date: state.date || todayLocal(),
           partyId: state.partyId,
           partyName: (liveParty && liveParty.name) || state.partyName,
@@ -3842,6 +4500,23 @@
     document.getElementById('pos-save-btn').onclick = () => handleSave('close');
     document.getElementById('pos-save-new-btn').onclick = () => handleSave('new');
 
+    function renderOutletChips() {
+      const box = document.getElementById('pos-outlet-chips');
+      if (!box) return;
+      const list = window.AppOutlets.getAll();
+      if (state.outlet && !list.includes(state.outlet)) list.push(state.outlet);
+      box.innerHTML = list.map(o => `
+        <button type="button" class="pos-outlet-chip ${o === state.outlet ? 'active' : ''}" data-out="${esc(o)}">${esc(o)}</button>
+      `).join('');
+      box.querySelectorAll('.pos-outlet-chip').forEach(btn => {
+        btn.onclick = () => {
+          state.outlet = btn.dataset.out;
+          renderOutletChips();
+        };
+      });
+    }
+
+    renderOutletChips();
     renderPartyBox();
     renderItemResults();
     renderCart();
@@ -4009,7 +4684,7 @@
             ${allowShopEdit ? `<button type="button" class="pos-shop-edit-link" id="td-shop-edit">Edit Bill Info / QR / Sign</button>` : ''}
             <div style="margin-top:7px;font-size:13px;font-weight:700;color:#00A8C6;letter-spacing:0.03em;">Service Bill</div>
             <div style="margin-top:4px;">
-              ${txn.tokenNo ? `<span class="pos-rcpt-tok">${esc(caps(txn.tokenNo))}</span>` : ''}
+              ${(txn.tokenNo || txn.outlet) ? `<span class="pos-rcpt-tok">${esc(formatTokenWithOutlet(txn.tokenNo, txn.outlet))}</span>` : ''}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:5px;">
               ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span> &nbsp;<span class="txn-svc-badge ${caps(txn.serviceStatus || '') === 'READY' ? 'READY' : 'PROCESSING'}">${caps(txn.serviceStatus || '') === 'READY' ? '✓ READY' : '⏳ PROCESSING'}</span>
@@ -4071,7 +4746,7 @@
           ${bal > 0.01 ? `<button type="button" class="pos-collect-btn" id="td-collect-btn">Collect Balance (${fmtRs(bal)})</button>` : ''}
           ${allowEdit ? `<button type="button" class="btn-primary" id="td-edit-btn">Edit</button>` : ''}
           ${allowDel ? `<button type="button" class="btn-danger" id="td-del-btn">Delete</button>` : ''}
-          ${allowWa ? `<button type="button" class="pos-wa-btn" id="td-wa-btn">Share Bill Photo on WhatsApp</button>` : ''}
+          ${allowWa ? `<button type="button" class="pos-wa-btn" id="td-wa-btn">${shouldUseBillPdf(txn) ? 'Share Bill PDF on WhatsApp (16+ items)' : 'Share Bill Photo on WhatsApp'}</button>` : ''}
         </div>
       </div>
     `);
@@ -4170,6 +4845,24 @@
     }
     persistBrandingCache();
     refreshPosUI();
+  }, () => {});
+
+  // Live Firestore sync: Shops / Outlets list & default
+  AppDB.collections.meta.doc('outlets').onSnapshot((doc) => {
+    if (!doc.exists) return;
+    const d = doc.data() || {};
+    if (Array.isArray(d.list) && d.list.length) {
+      window.AppOutlets.list = Array.from(new Set(d.list.map(x => caps(x).trim()).filter(Boolean)));
+    }
+    if (typeof d.defaultOutlet === 'string' && d.defaultOutlet.trim()) {
+      window.AppOutlets.defaultOutlet = caps(d.defaultOutlet).trim();
+    }
+    try {
+      localStorage.setItem(OUTLETS_CACHE_KEY, JSON.stringify({
+        list: window.AppOutlets.list,
+        defaultOutlet: window.AppOutlets.defaultOutlet
+      }));
+    } catch {}
   }, () => {});
 
   // Live Firestore sync: sequential token counter

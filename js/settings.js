@@ -237,6 +237,24 @@
       .st-mode-opt input { margin-top: 2px; accent-color: #0097A7; width: 16px; height: 16px; flex-shrink: 0; }
       .st-mode-opt strong { display: block; font-size: 12.5px; color: var(--brand-navy, #062C54); }
       .st-mode-opt small { display: block; font-size: 10.5px; color: #475569; margin-top: 1px; line-height: 1.35; }
+      .st-out-add { display: flex; gap: 8px; margin-bottom: 10px; }
+      .st-out-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 9px 11px; border-radius: 11px; margin-bottom: 7px;
+        border: 1px solid #E2EEF1; background: #F9FCFD;
+      }
+      .st-out-row.is-def { background: #FFFBEB; border-color: #FCD34D; }
+      .st-out-name { font-size: 13px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .st-out-sub { font-size: 10.5px; color: #64748b; margin-top: 1px; }
+      .st-out-acts { display: flex; gap: 5px; flex-shrink: 0; }
+      .st-out-mini {
+        height: 28px; padding: 0 8px; border-radius: 7px;
+        border: 1px solid #CBD5E1; background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+      }
+      .st-out-mini.star { border-color: #FCD34D; background: #FEF3C7; color: #B45309; }
+      .st-out-mini.star.on { background: #F59E0B; border-color: #F59E0B; color: #fff; }
+      .st-out-mini.del { border-color: #FECACA; background: #FEF2F2; color: #DC2626; }
     `;
     document.head.appendChild(s);
   }
@@ -875,6 +893,16 @@
       </div>
 
       <div class="st-card">
+        <h4>Shops / Outlets (AVM 1, AVM 2...)</h4>
+        <p class="st-muted">Add, rename or remove shop outlets shown right next to Token No. Tap <strong>★ Default</strong> to pre-select an outlet for new bills.</p>
+        <div class="st-out-add">
+          <input type="text" id="st-out-inp" data-caps="1" autocapitalize="characters" class="st-input" placeholder="E.G. AVM 3" />
+          <button type="button" class="st-btn orange" id="st-out-add-btn" style="white-space:nowrap;">+ Add</button>
+        </div>
+        <div id="st-out-list"></div>
+      </div>
+
+      <div class="st-card">
         <h4>Token Number Counter</h4>
         <p class="st-muted">Next new bill automatically uses <strong>Last Token + 1</strong>. Change this if you want to jump to a specific token sequence.</p>
         <div class="st-row2">
@@ -1155,6 +1183,104 @@
         btn.textContent = 'Save Message';
       }
     };
+
+    // --- Shops / Outlets Manager Handlers ---
+    if (window.bindAutoCaps) window.bindAutoCaps(host);
+
+    function getOutletsApi() {
+      if (window.AppOutlets) return window.AppOutlets;
+      return {
+        list: ['AVM 1', 'AVM 2'],
+        defaultOutlet: 'AVM 1',
+        getAll: function () { return this.list.slice(); },
+        getDefault: function () { return this.defaultOutlet; },
+        save: async function (newList, newDef) {
+          this.list = newList; this.defaultOutlet = newDef;
+          await AppDB.collections.meta.doc('outlets').set(
+            { list: newList, defaultOutlet: newDef, updatedAt: AppDB.serverTimestamp() },
+            { merge: true }
+          );
+        }
+      };
+    }
+
+    function drawOutletsList() {
+      const box = host.querySelector('#st-out-list');
+      if (!box) return;
+      const api = getOutletsApi();
+      const list = api.getAll();
+      const def = api.getDefault();
+
+      box.innerHTML = list.map(o => {
+        const isDef = o === def;
+        return `
+          <div class="st-out-row ${isDef ? 'is-def' : ''}">
+            <div>
+              <div class="st-out-name">${esc(o)}</div>
+              <div class="st-out-sub">${isDef ? 'Default outlet on new bills' : 'Tap ★ to set as default'}</div>
+            </div>
+            <div class="st-out-acts">
+              <button type="button" class="st-out-mini star ${isDef ? 'on' : ''}" data-oact="def" data-out="${esc(o)}">${isDef ? '★ Default' : '☆'}</button>
+              <button type="button" class="st-out-mini" data-oact="edit" data-out="${esc(o)}">Edit</button>
+              <button type="button" class="st-out-mini del" data-oact="del" data-out="${esc(o)}">✕</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      box.querySelectorAll('[data-oact]').forEach(btn => {
+        btn.onclick = async () => {
+          if (!AppDB.requireOnline()) return;
+          const act = btn.dataset.oact;
+          const out = btn.dataset.out;
+          const cur = api.getAll();
+          const curDef = api.getDefault();
+
+          if (act === 'def') {
+            await api.save(cur, out);
+            toast(`Default outlet set to ${out}`);
+            drawOutletsList();
+          } else if (act === 'edit') {
+            const raw = prompt(`Rename "${out}" to:`, out);
+            if (raw == null) return;
+            const next = caps(raw.trim());
+            if (!next || next === out) return;
+            if (cur.includes(next)) { toast('Outlet already exists'); return; }
+            const nextList = cur.map(x => x === out ? next : x);
+            const nextDef = curDef === out ? next : curDef;
+            await api.save(nextList, nextDef);
+            toast(`Renamed to ${next}`);
+            drawOutletsList();
+          } else if (act === 'del') {
+            if (cur.length <= 1) { toast('At least one outlet is required'); return; }
+            if (!confirm(`Remove outlet "${out}"? (Existing bills keep their saved label.)`)) return;
+            const nextList = cur.filter(x => x !== out);
+            const nextDef = curDef === out ? nextList[0] : curDef;
+            await api.save(nextList, nextDef);
+            toast(`Removed ${out}`);
+            drawOutletsList();
+          }
+        };
+      });
+    }
+
+    drawOutletsList();
+
+    const outAddBtn = host.querySelector('#st-out-add-btn');
+    const outInp = host.querySelector('#st-out-inp');
+    if (outAddBtn && outInp) {
+      outAddBtn.onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        const name = caps(outInp.value.trim());
+        if (!name) { toast('Enter shop/outlet name'); return; }
+        const api = getOutletsApi();
+        const cur = api.getAll();
+        if (cur.includes(name)) { toast('Outlet already exists'); return; }
+        await api.save([...cur, name], api.getDefault());
+        outInp.value = '';
+        toast(`Added ${name}`);
+        drawOutletsList();
+      };
+    }
 
     const tokInp = host.querySelector('#st-last-tok');
     const nextInp = host.querySelector('#st-next-tok');
