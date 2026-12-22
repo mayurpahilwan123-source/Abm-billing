@@ -7,11 +7,15 @@
   window.AppTxns = window.AppTxns || [];
   window.AppParties = window.AppParties || [];
   window.AppItems = window.AppItems || [];
+  window.AppDcLots = window.AppDcLots || [];
 
   const state = {
     section: 'SHOP',         // SHOP | CUSTOMER
-    shopType: 'SALES',       // SALES | ITEMS | PARTY_WISE
+    shopType: 'SALES',       // SALES | ITEMS | PARTY_WISE | DC_PARTNER
     custType: 'STATEMENT',   // STATEMENT | UNPAID_ONLY | ITEMS_BOUGHT
+    outlet: 'ALL',           // ALL | AVM 1 | AVM 2 ...
+    saleStatus: 'ALL',       // ALL | PAID | UNPAID | PARTIAL
+    saleSort: 'DATE_DESC',   // DATE_DESC | UNPAID_FIRST | PAID_FIRST | AMT_DESC
     preset: 'THIS_MONTH',    // TODAY | WEEK | THIS_MONTH | LAST_MONTH | ALL | CUSTOM
     from: '',
     to: '',
@@ -132,6 +136,43 @@
     return used;
   }
 
+  function getOutletsList() {
+    if (window.AppOutlets && typeof window.AppOutlets.getAll === 'function') {
+      return window.AppOutlets.getAll();
+    }
+    return ['AVM 1'];
+  }
+  function getDefaultOutlet() {
+    if (window.AppOutlets && typeof window.AppOutlets.getDefault === 'function') {
+      return window.AppOutlets.getDefault();
+    }
+    return getOutletsList()[0] || 'AVM 1';
+  }
+  function matchesOutlet(t) {
+    if (state.outlet === 'ALL') return true;
+    if (!t) return false;
+    if (t.type === 'PAYMENT') {
+      const po = caps(t.outlet || '').trim();
+      return po ? po === state.outlet : false;
+    }
+    const tOut = caps(t.outlet || '').trim();
+    return (tOut || getDefaultOutlet()) === state.outlet;
+  }
+  function matchesEntryOutlet(e) {
+    if (state.outlet === 'ALL') return true;
+    if (!e) return false;
+    const eo = caps(e.outlet || '').trim();
+    return (eo || getDefaultOutlet()) === state.outlet;
+  }
+  function getEntryRecPcs(e) {
+    if (!e) return 0;
+    const tot = Math.max(0, round2(Number(e.pcs || 0)));
+    if (typeof e.receivedPcs === 'number' && Number.isFinite(e.receivedPcs)) {
+      return Math.max(0, Math.min(tot, round2(e.receivedPcs)));
+    }
+    return e.checkedBack ? tot : 0;
+  }
+
   function applyPreset(preset) {
     const now = new Date();
     const y = now.getFullYear();
@@ -183,10 +224,13 @@
         : (state.custType === 'ITEMS_BOUGHT' ? 'Items_Summary' : 'Party_Statement');
       return `${pName}_${kind}_${rangeSlug}`;
     }
-    const shopKind = state.shopType === 'ITEMS'
-      ? 'Most_Sold_Items'
-      : (state.shopType === 'PARTY_WISE' ? 'Party_Wise_Report' : 'Shop_Sales_Report');
-    return `${shopKind}_${rangeSlug}`;
+    let shopKind = 'Shop_Sales_Report';
+    if (state.shopType === 'ITEMS') shopKind = 'Most_Sold_Items';
+    else if (state.shopType === 'PARTY_WISE') shopKind = 'Party_Wise_Report';
+    else if (state.shopType === 'DC_PARTNER') shopKind = 'DC_Partner_Settlement';
+    else if (state.saleStatus !== 'ALL') shopKind = `Shop_Sales_${state.saleStatus}`;
+    const outPart = state.outlet !== 'ALL' ? `_${slugPart(state.outlet)}` : '';
+    return `${shopKind}${outPart}_${rangeSlug}`;
   }
 
   applyPreset('THIS_MONTH');
@@ -239,6 +283,36 @@
         box-sizing: border-box;
       }
       .rep-type-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+      .rep-type-row.cols-2 { grid-template-columns: repeat(2, 1fr); }
+      .rep-out-chip {
+        border: 1.5px solid #CBD5E1; background: #fff; color: var(--brand-navy, #062C54);
+        border-radius: 999px; padding: 5px 12px; font-family: inherit;
+        font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; flex-shrink: 0;
+      }
+      .rep-out-chip.active {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54);
+        color: #fff; box-shadow: inset 0 -2px 0 var(--brand-orange, #FF5714);
+      }
+      .rep-sales-bar {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 6px; margin-bottom: 10px; padding: 8px 9px; border-radius: 11px;
+        background: #F8FCFD; border: 1px solid #E2EEF1;
+      }
+      .rep-st-pills { display: flex; gap: 5px; flex-wrap: wrap; }
+      .rep-st-pill {
+        border: 1px solid #CBD5E1; background: #fff; color: var(--brand-navy, #062C54);
+        border-radius: 999px; padding: 4px 10px; font-family: inherit;
+        font-size: 11px; font-weight: 700; cursor: pointer;
+      }
+      .rep-st-pill.active { background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff; }
+      .rep-st-pill.active.PAID { background: #15803D; border-color: #15803D; }
+      .rep-st-pill.active.UNPAID { background: #BE123C; border-color: #BE123C; }
+      .rep-st-pill.active.PARTIAL { background: #0369A1; border-color: #0369A1; }
+      .rep-sort-sel {
+        height: 29px; padding: 0 8px; border-radius: 8px;
+        border: 1px solid #CBD5E1; background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+      }
       .rep-type-btn {
         padding: 8px 6px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
         background: #F8FCFD; color: var(--brand-navy, #062C54);
@@ -327,6 +401,45 @@
         background: #fff; border-radius: 18px; padding: 15px;
         box-shadow: 0 20px 44px rgba(6,44,84,0.28);
       }
+      .rep-prev-modal {
+        width: 100%; max-width: 460px; max-height: 94vh;
+        background: #fff; border-radius: 18px; overflow: hidden;
+        display: flex; flex-direction: column;
+        box-shadow: 0 24px 54px rgba(6,44,84,0.34);
+      }
+      .rep-prev-head {
+        display: flex; justify-content: space-between; align-items: center; gap: 8px;
+        padding: 12px 15px; border-bottom: 1px solid var(--brand-border, #DCECEF);
+      }
+      .rep-prev-head h4 {
+        margin: 0; font-size: 14.5px; color: var(--brand-navy, #062C54); font-weight: 700;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .rep-prev-body {
+        padding: 10px; overflow-y: auto; flex: 1; background: #EEF3F5;
+        display: flex; flex-direction: column; align-items: center;
+      }
+      .rep-prev-img {
+        width: 100%; height: auto; display: block; border-radius: 8px;
+        background: #fff; box-shadow: 0 6px 20px rgba(6,44,84,0.14);
+      }
+      .rep-pager {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        margin-top: 10px;
+      }
+      .rep-pg-btn {
+        height: 32px; padding: 0 13px; border-radius: 9px;
+        border: 1.5px solid #CBD5E1; background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+      }
+      .rep-pg-btn:disabled { opacity: 0.42; cursor: default; }
+      .rep-prev-foot {
+        padding: 11px 14px 13px; border-top: 1px solid var(--brand-border, #DCECEF);
+        background: #fff; display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      }
+      .rep-btn.teal {
+        background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); color: #fff;
+      }
     `;
     document.head.appendChild(s);
   }
@@ -334,15 +447,17 @@
   // --- Data Aggregation ---
   function buildShopData() {
     const { from, to } = getPeriodRange();
-    const txns = window.AppTxns || [];
+    const allTxns = window.AppTxns || [];
     const parties = window.AppParties || [];
-    const billLinkedUsed = computeBillLinkedMap(txns);
+    const billLinkedUsed = computeBillLinkedMap(allTxns);
+    const txns = allTxns.filter(matchesOutlet);
 
     const periodTxns = [];
     let totalSales = 0;
     let totalCollected = 0;
     let totalUnpaid = 0;
     let billCount = 0;
+    const statusCounts = { ALL: 0, PAID: 0, UNPAID: 0, PARTIAL: 0 };
     const modes = { UPI: 0, CASH: 0, BANK: 0, OTHER: 0 };
     const itemMap = new Map();
     const partyMap = new Map();
@@ -373,6 +488,8 @@
       return partyMap.get(key);
     };
 
+    const applySaleStatusFilter = state.shopType === 'SALES' && state.saleStatus !== 'ALL';
+
     txns.forEach(t => {
       const ymd = toYmd(t.date || t.createdAt);
       if (ymd < from || ymd > to) return;
@@ -380,16 +497,24 @@
       if (t.type === 'PAYMENT') {
         const amt = round2(t.amount || 0);
         if (amt > 0.01) {
+          statusCounts.ALL++;
+          if (applySaleStatusFilter) return;
           totalCollected += amt;
           modes[normMode(t.paymentMode)] += amt;
           const pr = ensurePartyRow(t.partyId, t.partyName, t.partyPhone);
           pr.paid = round2(pr.paid + amt);
-          periodTxns.push({ ...t, ymd });
+          periodTxns.push({ ...t, ymd, _st: 'PAYMENT' });
         }
       } else {
         const tot = round2(t.total || 0);
         const paid = round2(t.paid || 0);
         const bal = Math.max(0, round2(tot - paid));
+        const st = t.status || deriveStatus(tot, paid);
+
+        statusCounts.ALL++;
+        if (statusCounts[st] != null) statusCounts[st]++;
+        if (applySaleStatusFilter && st !== state.saleStatus) return;
+
         const directPaid = Math.max(0, round2(paid - Number(billLinkedUsed[t.id] || 0)));
 
         totalSales += tot;
@@ -419,13 +544,31 @@
             itemMap.set(nm, cur);
           });
         }
-        periodTxns.push({ ...t, ymd });
+        periodTxns.push({ ...t, ymd, _st: st });
       }
     });
 
+    const rankUnpaid = { UNPAID: 0, PARTIAL: 1, PAID: 2, PAYMENT: 3 };
+    const rankPaid = { PAID: 0, PARTIAL: 1, UNPAID: 2, PAYMENT: 3 };
+
     periodTxns.sort((a, b) => {
-      if (a.ymd !== b.ymd) return a.ymd.localeCompare(b.ymd);
-      return tsMs(a) - tsMs(b);
+      if (state.shopType === 'SALES') {
+        if (state.saleSort === 'UNPAID_FIRST') {
+          const ra = rankUnpaid[a._st] != null ? rankUnpaid[a._st] : 9;
+          const rb = rankUnpaid[b._st] != null ? rankUnpaid[b._st] : 9;
+          if (ra !== rb) return ra - rb;
+        } else if (state.saleSort === 'PAID_FIRST') {
+          const ra = rankPaid[a._st] != null ? rankPaid[a._st] : 9;
+          const rb = rankPaid[b._st] != null ? rankPaid[b._st] : 9;
+          if (ra !== rb) return ra - rb;
+        } else if (state.saleSort === 'AMT_DESC') {
+          const aa = a.type === 'PAYMENT' ? round2(a.amount || 0) : round2(a.total || 0);
+          const ab = b.type === 'PAYMENT' ? round2(b.amount || 0) : round2(b.total || 0);
+          if (ab !== aa) return ab - aa;
+        }
+      }
+      if (a.ymd !== b.ymd) return b.ymd.localeCompare(a.ymd);
+      return tsMs(b) - tsMs(a);
     });
 
     const topItems = Array.from(itemMap.values()).sort((a, b) => b.qty - a.qty || b.rev - a.rev);
@@ -436,10 +579,97 @@
       totalCollected: round2(totalCollected),
       totalUnpaid: round2(totalUnpaid),
       billCount,
+      statusCounts,
       modes,
       periodTxns,
       topItems,
       partyRows
+    };
+  }
+
+  function buildDcPartnerData() {
+    const { from, to } = getPeriodRange();
+    const lots = window.AppDcLots || [];
+    const partnerMap = new Map();
+    const lotRows = [];
+    let totalLots = 0;
+    let totalSentPcs = 0;
+    let totalRecPcs = 0;
+    let totalStillOutPcs = 0;
+    let totalReturnPcs = 0;
+
+    lots.forEach(lot => {
+      if (!lot) return;
+      const ymd = toYmd(lot.date || lot.createdAt);
+      if (ymd < from || ymd > to) return;
+
+      const rawEntries = Array.isArray(lot.entries) ? lot.entries : [];
+      const entries = state.outlet === 'ALL' ? rawEntries : rawEntries.filter(matchesEntryOutlet);
+      if (!entries.length) return;
+
+      let lotSent = 0;
+      let lotRec = 0;
+      let lotRet = 0;
+      entries.forEach(e => {
+        const pcs = Math.max(0, round2(Number((e && e.pcs) || 0)));
+        const rec = getEntryRecPcs(e);
+        lotSent = round2(lotSent + pcs);
+        lotRec = round2(lotRec + rec);
+        if (e && e.isReturn) lotRet = round2(lotRet + pcs);
+      });
+      const lotOut = Math.max(0, round2(lotSent - lotRec));
+      const allRec = lotSent > 0 && lotOut <= 0.01;
+      const pName = caps(lot.partnerName || 'DRYCLEAN PARTNER').trim() || 'DRYCLEAN PARTNER';
+
+      if (!partnerMap.has(pName)) {
+        partnerMap.set(pName, {
+          name: pName,
+          lots: 0,
+          pendingLots: 0,
+          sentPcs: 0,
+          recPcs: 0,
+          stillOutPcs: 0,
+          returnPcs: 0
+        });
+      }
+      const pr = partnerMap.get(pName);
+      pr.lots++;
+      if (!allRec) pr.pendingLots++;
+      pr.sentPcs = round2(pr.sentPcs + lotSent);
+      pr.recPcs = round2(pr.recPcs + lotRec);
+      pr.stillOutPcs = round2(pr.stillOutPcs + lotOut);
+      pr.returnPcs = round2(pr.returnPcs + lotRet);
+
+      totalLots++;
+      totalSentPcs = round2(totalSentPcs + lotSent);
+      totalRecPcs = round2(totalRecPcs + lotRec);
+      totalStillOutPcs = round2(totalStillOutPcs + lotOut);
+      totalReturnPcs = round2(totalReturnPcs + lotRet);
+
+      lotRows.push({
+        id: lot.id || '',
+        lotNo: caps(lot.lotNo || 'DC'),
+        partnerName: pName,
+        ymd,
+        sentPcs: lotSent,
+        recPcs: lotRec,
+        stillOutPcs: lotOut,
+        returnPcs: lotRet,
+        status: allRec ? 'RECEIVED' : (lotRec > 0.01 ? 'PARTIAL' : 'PENDING')
+      });
+    });
+
+    lotRows.sort((a, b) => b.ymd.localeCompare(a.ymd) || b.lotNo.localeCompare(a.lotNo));
+    const partners = Array.from(partnerMap.values()).sort((a, b) => b.stillOutPcs - a.stillOutPcs || b.sentPcs - a.sentPcs);
+
+    return {
+      totalLots,
+      totalSentPcs,
+      totalRecPcs,
+      totalStillOutPcs,
+      totalReturnPcs,
+      partners,
+      lotRows
     };
   }
 
@@ -741,9 +971,14 @@
         ctx.fillText(titleText, A4_W / 2, y);
         y += 44;
 
+        const subMetaParts = [`Period: ${periodLabel}`];
+        if (state.section === 'SHOP' && state.outlet !== 'ALL') subMetaParts.push(`Shop: ${state.outlet}`);
+        if (state.section === 'SHOP' && state.shopType === 'SALES' && state.saleStatus !== 'ALL') subMetaParts.push(`Status: ${state.saleStatus} ONLY`);
+        const subMetaStr = subMetaParts.join('   •   ');
+
         ctx.fillStyle = '#475569';
         ctx.font = `500 20px ${FONT}`;
-        ctx.fillText(`Period: ${periodLabel}`, A4_W / 2, y);
+        ctx.fillText(subMetaStr, A4_W / 2, y);
         y += 38;
       } else {
         // Compact continuation header on page 2+
@@ -754,7 +989,8 @@
         ctx.textAlign = 'right';
         ctx.fillStyle = '#64748B';
         ctx.font = `400 18px ${FONT}`;
-        ctx.fillText(`Period: ${periodLabel}`, A4_W - M_X, y + 3);
+        const contMeta = state.section === 'SHOP' && state.outlet !== 'ALL' ? `${state.outlet}  •  ${periodLabel}` : `Period: ${periodLabel}`;
+        ctx.fillText(contMeta, A4_W - M_X, y + 3);
         y += 38;
         ctx.strokeStyle = '#DCECEF';
         ctx.lineWidth = 1.4;
@@ -1046,6 +1282,96 @@
       y += boxH + 16;
 
     // ==================== SHOP REPORTS ====================
+    } else if (state.shopType === 'DC_PARTNER') {
+      const dc = buildDcPartnerData();
+      const titleText = 'DC Partner Settlement Report';
+      createPage(true, titleText);
+
+      drawKpiStrip([
+        { label: `GARMENTS SENT (${dc.totalLots} LOTS)`, value: `${dc.totalSentPcs} pcs`, bg: '#062C54', border: '#062C54', lblColor: '#CBD5E1', valColor: '#FFFFFF' },
+        { label: 'STILL OUT (PENDING)', value: `${dc.totalStillOutPcs} pcs`, bg: dc.totalStillOutPcs > 0.01 ? '#FFF5F6' : '#F0FDF4', border: dc.totalStillOutPcs > 0.01 ? '#FECDD3' : '#86EFAC', lblColor: dc.totalStillOutPcs > 0.01 ? '#BE123C' : '#15803D', valColor: dc.totalStillOutPcs > 0.01 ? '#BE123C' : '#15803D' },
+        { label: 'RETURN / RE-WASH', value: `${dc.totalReturnPcs} pcs`, bg: '#FFF7ED', border: '#FDBA74', lblColor: '#C2410C', valColor: '#C2410C' }
+      ]);
+
+      // Table 1: Partner-Wise Summary
+      ctx.textAlign = 'left'; ctx.fillStyle = '#062C54'; ctx.font = `700 22px ${FONT}`;
+      ctx.fillText('Partner-Wise Settlement Summary', M_X, y);
+      y += 34;
+
+      const pCols = [
+        { label: 'DC Partner', x: M_X + 14, align: 'left' },
+        { label: 'Lots', x: A4_W - M_X - 520, align: 'right' },
+        { label: 'Sent', x: A4_W - M_X - 395, align: 'right' },
+        { label: 'Received', x: A4_W - M_X - 265, align: 'right' },
+        { label: 'Still Out', x: A4_W - M_X - 135, align: 'right' },
+        { label: 'Returns', x: A4_W - M_X - 16, align: 'right' }
+      ];
+      drawTableHeader(pCols);
+      if (!dc.partners.length) {
+        ctx.textAlign = 'center'; ctx.fillStyle = '#64748B'; ctx.font = `500 22px ${FONT}`;
+        ctx.fillText('No dryclean lots recorded in this period', A4_W / 2, y + 24);
+        y += 66;
+      } else {
+        dc.partners.forEach((pr, idx) => {
+          ensureSpace(50, titleText, () => drawTableHeader(pCols));
+          if (idx % 2 === 1) { ctx.fillStyle = '#F8FCFD'; ctx.fillRect(M_X, y, CONTENT_W, 46); }
+          ctx.textAlign = 'left'; ctx.fillStyle = '#062C54'; ctx.font = `700 19.5px ${FONT}`;
+          ctx.fillText(pr.name, M_X + 14, y + 12, 470);
+          ctx.textAlign = 'right'; ctx.font = `600 19.5px ${FONT}`;
+          ctx.fillStyle = '#475569'; ctx.fillText(String(pr.lots), A4_W - M_X - 520, y + 12);
+          ctx.fillStyle = '#062C54'; ctx.fillText(`${pr.sentPcs} pcs`, A4_W - M_X - 395, y + 12);
+          ctx.fillStyle = '#15803D'; ctx.fillText(`${pr.recPcs} pcs`, A4_W - M_X - 265, y + 12);
+          ctx.fillStyle = pr.stillOutPcs > 0.01 ? '#BE123C' : '#15803D';
+          ctx.fillText(`${pr.stillOutPcs} pcs`, A4_W - M_X - 135, y + 12);
+          ctx.fillStyle = pr.returnPcs > 0.01 ? '#C2410C' : '#94A3B8';
+          ctx.fillText(`${pr.returnPcs} pcs`, A4_W - M_X - 16, y + 12);
+          y += 46;
+          ctx.strokeStyle = '#E5E7EB'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(M_X, y); ctx.lineTo(A4_W - M_X, y); ctx.stroke();
+        });
+      }
+
+      // Table 2: Lot-Wise Breakdown
+      if (dc.lotRows.length) {
+        y += 28;
+        ensureSpace(120, titleText, null);
+        ctx.textAlign = 'left'; ctx.fillStyle = '#062C54'; ctx.font = `700 22px ${FONT}`;
+        ctx.fillText('Lot-Wise Dispatch & Return Log', M_X, y);
+        y += 34;
+
+        const lCols = [
+          { label: 'Date', x: M_X + 14, align: 'left' },
+          { label: 'Lot No', x: M_X + 150, align: 'left' },
+          { label: 'Partner', x: M_X + 275, align: 'left' },
+          { label: 'Sent', x: A4_W - M_X - 365, align: 'right' },
+          { label: 'Still Out', x: A4_W - M_X - 245, align: 'right' },
+          { label: 'Returns', x: A4_W - M_X - 130, align: 'right' },
+          { label: 'Status', x: A4_W - M_X - 16, align: 'right' }
+        ];
+        drawTableHeader(lCols);
+        dc.lotRows.forEach((lr, idx) => {
+          ensureSpace(48, titleText, () => drawTableHeader(lCols));
+          if (idx % 2 === 1) { ctx.fillStyle = '#F8FCFD'; ctx.fillRect(M_X, y, CONTENT_W, 44); }
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#334155'; ctx.font = `500 18px ${FONT}`;
+          ctx.fillText(fmtDateShort(lr.ymd), M_X + 14, y + 11);
+          ctx.fillStyle = '#062C54'; ctx.font = `700 18px ${FONT}`;
+          ctx.fillText(lr.lotNo, M_X + 150, y + 11, 115);
+          ctx.fillText(lr.partnerName, M_X + 275, y + 11, 340);
+          ctx.textAlign = 'right'; ctx.font = `600 18px ${FONT}`;
+          ctx.fillStyle = '#062C54'; ctx.fillText(String(lr.sentPcs), A4_W - M_X - 365, y + 11);
+          ctx.fillStyle = lr.stillOutPcs > 0.01 ? '#BE123C' : '#15803D';
+          ctx.fillText(String(lr.stillOutPcs), A4_W - M_X - 245, y + 11);
+          ctx.fillStyle = lr.returnPcs > 0.01 ? '#C2410C' : '#94A3B8';
+          ctx.fillText(String(lr.returnPcs), A4_W - M_X - 130, y + 11);
+          ctx.fillStyle = lr.status === 'RECEIVED' ? '#15803D' : (lr.status === 'PARTIAL' ? '#C2410C' : '#BE123C');
+          ctx.fillText(lr.status, A4_W - M_X - 16, y + 11);
+          y += 44;
+          ctx.strokeStyle = '#E5E7EB'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(M_X, y); ctx.lineTo(A4_W - M_X, y); ctx.stroke();
+        });
+      }
+
     } else {
       const shop = buildShopData();
       const titleText = state.shopType === 'ITEMS'
@@ -1209,13 +1535,123 @@
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 300);
   }
 
+  function getSanitizedPdfName() {
+    let rawName = (document.getElementById('rep-filename')?.value || state.customFileName || buildDefaultFileName()).trim();
+    rawName = rawName.replace(/[\\/:*?"<>|]+/g, '_').replace(/\.pdf$/i, '');
+    return (rawName || 'AVM_Report') + '.pdf';
+  }
+
+  async function deliverPdfBlob(pdfBlob, finalName, shareMode) {
+    if (shareMode && typeof File === 'function' && navigator.share) {
+      const file = new File([pdfBlob], finalName, { type: 'application/pdf' });
+      const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+      if (canFiles) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: finalName.replace(/\.pdf$/i, ''),
+            text: `${getBranding().shopName} — ${finalName.replace(/_/g, ' ').replace(/\.pdf$/i, '')}`
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+    }
+    downloadBlob(pdfBlob, finalName);
+    toast(`Downloaded ${finalName}`);
+  }
+
+  async function openPdfPreviewModal() {
+    if (state.section === 'CUSTOMER' && !state.partyId) {
+      toast('Please select a customer first');
+      return;
+    }
+    const pvBtn = document.getElementById('rep-pv-pdf');
+    const dlBtn = document.getElementById('rep-dl-pdf');
+    const shBtn = document.getElementById('rep-sh-pdf');
+    if (pvBtn) pvBtn.disabled = true;
+    if (dlBtn) dlBtn.disabled = true;
+    if (shBtn) shBtn.disabled = true;
+
+    const finalName = getSanitizedPdfName();
+    const bg = document.createElement('div');
+    bg.className = 'rep-modal-bg';
+    bg.style.zIndex = '10060';
+    bg.innerHTML = `
+      <div class="rep-prev-modal">
+        <div class="rep-prev-head">
+          <h4>PDF Preview • ${esc(finalName)}</h4>
+          <button type="button" id="rpv-x" style="border:none;background:none;font-size:20px;color:#64748b;cursor:pointer;line-height:1;">✕</button>
+        </div>
+        <div class="rep-prev-body">
+          <div id="rpv-loading" style="padding:40px 12px;color:#475569;font-size:13px;font-weight:600;">Rendering A4 PDF preview...</div>
+          <img id="rpv-img" class="rep-prev-img" alt="Report PDF Preview" style="display:none;" />
+          <div id="rpv-pager"></div>
+        </div>
+        <div class="rep-prev-foot">
+          <button type="button" class="rep-btn navy" id="rpv-dl" disabled>↓ Download PDF</button>
+          <button type="button" class="rep-btn primary" id="rpv-sh" disabled>Share PDF</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.querySelector('#rpv-x').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    try {
+      const canvases = await renderReportCanvases();
+      const pdfBlob = buildPdfFromCanvases(canvases);
+      const pageUrls = canvases.map(c => c.toDataURL('image/jpeg', 0.85));
+      if (!bg.isConnected) return;
+
+      let curPg = 0;
+      const imgEl = bg.querySelector('#rpv-img');
+      const loadEl = bg.querySelector('#rpv-loading');
+      const pagerEl = bg.querySelector('#rpv-pager');
+      const mDl = bg.querySelector('#rpv-dl');
+      const mSh = bg.querySelector('#rpv-sh');
+
+      function showPage() {
+        imgEl.src = pageUrls[curPg];
+        pagerEl.innerHTML = `
+          <div class="rep-pager">
+            <button type="button" class="rep-pg-btn" id="rpv-prev" ${curPg === 0 ? 'disabled' : ''}>‹ Prev</button>
+            <span style="font-size:12.5px;font-weight:700;color:#062C54;">Page ${curPg + 1} / ${pageUrls.length}</span>
+            <button type="button" class="rep-pg-btn" id="rpv-next" ${curPg >= pageUrls.length - 1 ? 'disabled' : ''}>Next ›</button>
+          </div>`;
+        pagerEl.querySelector('#rpv-prev').onclick = () => { if (curPg > 0) { curPg--; showPage(); } };
+        pagerEl.querySelector('#rpv-next').onclick = () => { if (curPg < pageUrls.length - 1) { curPg++; showPage(); } };
+      }
+
+      showPage();
+      loadEl.style.display = 'none';
+      imgEl.style.display = 'block';
+      mDl.disabled = false;
+      mSh.disabled = false;
+
+      mDl.onclick = () => deliverPdfBlob(pdfBlob, finalName, false);
+      mSh.onclick = () => deliverPdfBlob(pdfBlob, finalName, true);
+    } catch (err) {
+      const loadEl = bg.querySelector('#rpv-loading');
+      if (loadEl) loadEl.textContent = (err && err.message) || 'Could not generate preview';
+    } finally {
+      if (pvBtn) pvBtn.disabled = false;
+      if (dlBtn) dlBtn.disabled = false;
+      if (shBtn) shBtn.disabled = false;
+    }
+  }
+
   async function exportReportPDF(shareMode) {
     if (state.section === 'CUSTOMER' && !state.partyId) {
       toast('Please select a customer first');
       return;
     }
+    const pvBtn = document.getElementById('rep-pv-pdf');
     const dlBtn = document.getElementById('rep-dl-pdf');
     const shBtn = document.getElementById('rep-sh-pdf');
+    if (pvBtn) pvBtn.disabled = true;
     if (dlBtn) dlBtn.disabled = true;
     if (shBtn) shBtn.disabled = true;
     toast('Generating PDF...');
@@ -1223,32 +1659,12 @@
     try {
       const canvases = await renderReportCanvases();
       const pdfBlob = buildPdfFromCanvases(canvases);
-      let rawName = (document.getElementById('rep-filename')?.value || state.customFileName || buildDefaultFileName()).trim();
-      rawName = rawName.replace(/[\\/:*?"<>|]+/g, '_').replace(/\.pdf$/i, '');
-      const finalName = (rawName || 'AVM_Report') + '.pdf';
-
-      if (shareMode && typeof File === 'function' && navigator.share) {
-        const file = new File([pdfBlob], finalName, { type: 'application/pdf' });
-        const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
-        if (canFiles) {
-          try {
-            await navigator.share({
-              files: [file],
-              title: finalName.replace(/\.pdf$/i, ''),
-              text: `${getBranding().shopName} — ${finalName.replace(/_/g, ' ').replace(/\.pdf$/i, '')}`
-            });
-            return;
-          } catch (err) {
-            if (err && err.name === 'AbortError') return;
-          }
-        }
-      }
-
-      downloadBlob(pdfBlob, finalName);
-      toast(`Downloaded ${finalName}`);
+      const finalName = getSanitizedPdfName();
+      await deliverPdfBlob(pdfBlob, finalName, shareMode);
     } catch (err) {
       toast((err && err.message) || 'Could not generate PDF');
     } finally {
+      if (pvBtn) pvBtn.disabled = false;
       if (dlBtn) dlBtn.disabled = false;
       if (shBtn) shBtn.disabled = false;
     }
@@ -1387,62 +1803,123 @@
 
     let middleHtml = '';
     if (state.section === 'SHOP') {
-      const shop = buildShopData();
+      const outlets = getOutletsList();
+      if (outlets.length <= 1 || (state.outlet !== 'ALL' && !outlets.includes(state.outlet))) {
+        state.outlet = 'ALL';
+      }
+      const outletStripHtml = outlets.length > 1
+        ? `<div class="rep-chips" id="rep-outlets" style="margin-bottom:10px;">
+            <button type="button" class="rep-out-chip ${state.outlet === 'ALL' ? 'active' : ''}" data-ro="ALL">All Shops</button>
+            ${outlets.map(o => `<button type="button" class="rep-out-chip ${state.outlet === o ? 'active' : ''}" data-ro="${esc(o)}">${esc(o)}</button>`).join('')}
+          </div>`
+        : '';
+
+      let kpisHtml = '';
+      let salesBarHtml = '';
       let listHtml = '';
-      if (state.shopType === 'ITEMS') {
-        listHtml = shop.topItems.length
-          ? shop.topItems.map((it, i) => `
-              <div class="rep-row">
-                <div>
-                  <div class="rep-row-main">${i + 1}. ${esc(it.name)}</div>
-                  <div class="rep-row-sub">${esc(it.category || 'SERVICE')} • <strong>${it.qty} pcs</strong> sold</div>
-                </div>
-                <div class="rep-row-amt">${fmtRs(it.rev)}</div>
-              </div>`).join('')
-          : '<div style="text-align:center;color:#64748b;font-size:12px;padding:18px;">No items sold in this period</div>';
-      } else if (state.shopType === 'PARTY_WISE') {
-        listHtml = shop.partyRows.length
-          ? shop.partyRows.map(pr => `
+
+      if (state.shopType === 'DC_PARTNER') {
+        const dc = buildDcPartnerData();
+        kpisHtml = `
+          <div class="rep-kpis">
+            <div class="rep-kpi"><small>Sent (${dc.totalLots} Lots)</small><strong>${dc.totalSentPcs} pcs</strong></div>
+            <div class="rep-kpi"><small>Still Out</small><strong style="color:${dc.totalStillOutPcs > 0.01 ? '#BE123C' : '#15803D'};">${dc.totalStillOutPcs} pcs</strong></div>
+            <div class="rep-kpi"><small>Returns</small><strong style="color:#C2410C;">${dc.totalReturnPcs} pcs</strong></div>
+          </div>`;
+        listHtml = dc.partners.length
+          ? dc.partners.map(pr => `
               <div class="rep-row">
                 <div>
                   <div class="rep-row-main">${esc(pr.name)}</div>
-                  <div class="rep-row-sub">${pr.bills} bill(s) • Paid ${fmtRs(pr.paid)}</div>
+                  <div class="rep-row-sub">${pr.lots} lot(s) • Sent <strong>${pr.sentPcs}</strong> • Rec <strong>${pr.recPcs}</strong>${pr.returnPcs > 0.01 ? ` • <span style="color:#C2410C;font-weight:700;">Ret ${pr.returnPcs}</span>` : ''}</div>
                 </div>
                 <div class="rep-row-amt">
-                  ${fmtRs(pr.billed)}
-                  ${pr.unpaid > 0.01 ? `<div style="font-size:10.5px;color:#BE123C;">Unpaid ${fmtRs(pr.unpaid)}</div>` : '<div style="font-size:10.5px;color:#15803D;">Settled</div>'}
+                  <span style="color:${pr.stillOutPcs > 0.01 ? '#BE123C' : '#15803D'};">${pr.stillOutPcs > 0.01 ? `${pr.stillOutPcs} Out` : 'All Rec ✓'}</span>
+                  ${pr.pendingLots > 0 ? `<div style="font-size:10px;color:#BE123C;">${pr.pendingLots} pending lot(s)</div>` : ''}
                 </div>
               </div>`).join('')
-          : '<div style="text-align:center;color:#64748b;font-size:12px;padding:18px;">No party sales in this period</div>';
+          : '<div style="text-align:center;color:#64748b;font-size:12px;padding:18px;">No dryclean lots in this period</div>';
       } else {
-        listHtml = shop.periodTxns.length
-          ? shop.periodTxns.slice().reverse().map(t => {
-              const isPay = t.type === 'PAYMENT';
-              return `
+        const shop = buildShopData();
+        kpisHtml = `
+          <div class="rep-kpis">
+            <div class="rep-kpi"><small>Total Sales</small><strong>${fmtRs(shop.totalSales)}</strong></div>
+            <div class="rep-kpi"><small>Collected</small><strong style="color:#047857;">${fmtRs(shop.totalCollected)}</strong></div>
+            <div class="rep-kpi"><small>Unpaid</small><strong style="color:#BE123C;">${fmtRs(shop.totalUnpaid)}</strong></div>
+          </div>`;
+
+        if (state.shopType === 'ITEMS') {
+          listHtml = shop.topItems.length
+            ? shop.topItems.map((it, i) => `
                 <div class="rep-row">
                   <div>
-                    <div class="rep-row-main">${esc(caps(t.partyName || 'CUSTOMER'))} ${!isPay && t.tokenNo ? `• #${esc(caps(t.tokenNo))}` : ''}</div>
-                    <div class="rep-row-sub">${fmtDateShort(t.ymd)} • ${isPay ? 'Payment (' + esc(caps(t.paymentMode || 'CASH')) + ')' : esc(t.status || deriveStatus(t.total, t.paid))}</div>
+                    <div class="rep-row-main">${i + 1}. ${esc(it.name)}</div>
+                    <div class="rep-row-sub">${esc(it.category || 'SERVICE')} • <strong>${it.qty} pcs</strong> sold</div>
                   </div>
-                  <div class="rep-row-amt" style="color:${isPay ? '#047857' : '#062C54'};">${isPay ? '+ ' + fmtRs(t.amount) : fmtRs(t.total)}</div>
-                </div>`;
-            }).join('')
-          : '<div style="text-align:center;color:#64748b;font-size:12px;padding:18px;">No transactions in this period</div>';
+                  <div class="rep-row-amt">${fmtRs(it.rev)}</div>
+                </div>`).join('')
+            : '<div style="text-align:center;color:#64748b;font-size:12px;padding:18px;">No items sold in this period</div>';
+        } else if (state.shopType === 'PARTY_WISE') {
+          listHtml = shop.partyRows.length
+            ? shop.partyRows.map(pr => `
+                <div class="rep-row">
+                  <div>
+                    <div class="rep-row-main">${esc(pr.name)}</div>
+                    <div class="rep-row-sub">${pr.bills} bill(s) • Paid ${fmtRs(pr.paid)}</div>
+                  </div>
+                  <div class="rep-row-amt">
+                    ${fmtRs(pr.billed)}
+                    ${pr.unpaid > 0.01 ? `<div style="font-size:10.5px;color:#BE123C;">Unpaid ${fmtRs(pr.unpaid)}</div>` : '<div style="font-size:10.5px;color:#15803D;">Settled</div>'}
+                  </div>
+                </div>`).join('')
+            : '<div style="text-align:center;color:#64748b;font-size:12px;padding:18px;">No party sales in this period</div>';
+        } else {
+          const sc = shop.statusCounts || { ALL: 0, PAID: 0, UNPAID: 0, PARTIAL: 0 };
+          salesBarHtml = `
+            <div class="rep-sales-bar">
+              <div class="rep-st-pills" id="rep-sale-status">
+                <button type="button" class="rep-st-pill ${state.saleStatus === 'ALL' ? 'active' : ''}" data-ss="ALL">All (${sc.ALL})</button>
+                <button type="button" class="rep-st-pill UNPAID ${state.saleStatus === 'UNPAID' ? 'active' : ''}" data-ss="UNPAID">Unpaid (${sc.UNPAID})</button>
+                <button type="button" class="rep-st-pill PARTIAL ${state.saleStatus === 'PARTIAL' ? 'active' : ''}" data-ss="PARTIAL">Partial (${sc.PARTIAL})</button>
+                <button type="button" class="rep-st-pill PAID ${state.saleStatus === 'PAID' ? 'active' : ''}" data-ss="PAID">Paid (${sc.PAID})</button>
+              </div>
+              <select id="rep-sale-sort" class="rep-sort-sel" aria-label="Sort sales">
+                <option value="DATE_DESC" ${state.saleSort === 'DATE_DESC' ? 'selected' : ''}>Sort: Latest</option>
+                <option value="UNPAID_FIRST" ${state.saleSort === 'UNPAID_FIRST' ? 'selected' : ''}>Sort: Unpaid First</option>
+                <option value="PAID_FIRST" ${state.saleSort === 'PAID_FIRST' ? 'selected' : ''}>Sort: Paid First</option>
+                <option value="AMT_DESC" ${state.saleSort === 'AMT_DESC' ? 'selected' : ''}>Sort: Highest ₹</option>
+              </select>
+            </div>`;
+          listHtml = shop.periodTxns.length
+            ? shop.periodTxns.map(t => {
+                const isPay = t.type === 'PAYMENT';
+                const st = isPay ? 'PAYMENT' : (t._st || t.status || deriveStatus(t.total, t.paid));
+                const stCol = st === 'PAID' ? '#15803D' : (st === 'PARTIAL' ? '#0369A1' : (st === 'PAYMENT' ? '#006978' : '#BE123C'));
+                return `
+                  <div class="rep-row">
+                    <div>
+                      <div class="rep-row-main">${esc(caps(t.partyName || 'CUSTOMER'))} ${!isPay && t.tokenNo ? `• #${esc(caps(t.tokenNo))}` : ''}</div>
+                      <div class="rep-row-sub">${fmtDateShort(t.ymd)} • <strong style="color:${stCol};">${isPay ? 'PAYMENT (' + esc(caps(t.paymentMode || 'CASH')) + ')' : esc(st)}</strong></div>
+                    </div>
+                    <div class="rep-row-amt" style="color:${isPay ? '#047857' : '#062C54'};">${isPay ? '+ ' + fmtRs(t.amount) : fmtRs(t.total)}</div>
+                  </div>`;
+              }).join('')
+            : '<div style="text-align:center;color:#64748b;font-size:12px;padding:18px;">No matching transactions in this period</div>';
+        }
       }
 
       middleHtml = `
         <div class="rep-card">
           <h4>Shop Report Type</h4>
-          <div class="rep-type-row" id="rep-shop-types">
+          ${outletStripHtml}
+          <div class="rep-type-row cols-2" id="rep-shop-types">
             <button type="button" class="rep-type-btn ${state.shopType === 'SALES' ? 'active' : ''}" data-st="SALES">Sales &amp; Day Book</button>
             <button type="button" class="rep-type-btn ${state.shopType === 'ITEMS' ? 'active' : ''}" data-st="ITEMS">Most Sold Items</button>
             <button type="button" class="rep-type-btn ${state.shopType === 'PARTY_WISE' ? 'active' : ''}" data-st="PARTY_WISE">Party-Wise Report</button>
+            <button type="button" class="rep-type-btn ${state.shopType === 'DC_PARTNER' ? 'active' : ''}" data-st="DC_PARTNER">DC Partner Settlement</button>
           </div>
-          <div class="rep-kpis">
-            <div class="rep-kpi"><small>Total Sales</small><strong>${fmtRs(shop.totalSales)}</strong></div>
-            <div class="rep-kpi"><small>Collected</small><strong style="color:#047857;">${fmtRs(shop.totalCollected)}</strong></div>
-            <div class="rep-kpi"><small>Unpaid</small><strong style="color:#BE123C;">${fmtRs(shop.totalUnpaid)}</strong></div>
-          </div>
+          ${salesBarHtml}
+          ${kpisHtml}
           <div class="rep-list">${listHtml}</div>
         </div>`;
     } else {
@@ -1537,6 +2014,7 @@
         <h4>Export Branded PDF</h4>
         <label class="rep-lbl" for="rep-filename">PDF File Name (editable)</label>
         <input type="text" id="rep-filename" class="rep-inp" value="${esc(state.customFileName || buildDefaultFileName())}" placeholder="File name without .pdf" />
+        <button type="button" class="rep-btn teal" id="rep-pv-pdf" style="width:100%;margin-top:10px;">👁 Preview PDF (Page by Page)</button>
         <div class="rep-export-bar">
           <button type="button" class="rep-btn navy" id="rep-dl-pdf">↓ Download PDF</button>
           <button type="button" class="rep-btn primary" id="rep-sh-pdf">Share PDF</button>
@@ -1566,6 +2044,18 @@
     };
 
     // Bind Shop or Customer controls
+    const outWrap = host.querySelector('#rep-outlets');
+    if (outWrap) {
+      outWrap.onclick = (e) => {
+        const b = e.target.closest('.rep-out-chip');
+        if (!b) return;
+        state.outlet = b.dataset.ro;
+        state.fileNameEdited = false;
+        state.customFileName = buildDefaultFileName();
+        renderReportsBody();
+      };
+    }
+
     const stWrap = host.querySelector('#rep-shop-types');
     if (stWrap) {
       stWrap.onclick = (e) => {
@@ -1574,6 +2064,26 @@
         state.shopType = b.dataset.st;
         state.fileNameEdited = false;
         state.customFileName = buildDefaultFileName();
+        renderReportsBody();
+      };
+    }
+
+    const ssWrap = host.querySelector('#rep-sale-status');
+    if (ssWrap) {
+      ssWrap.onclick = (e) => {
+        const b = e.target.closest('.rep-st-pill');
+        if (!b) return;
+        state.saleStatus = b.dataset.ss;
+        state.fileNameEdited = false;
+        state.customFileName = buildDefaultFileName();
+        renderReportsBody();
+      };
+    }
+
+    const sortSel = host.querySelector('#rep-sale-sort');
+    if (sortSel) {
+      sortSel.onchange = (e) => {
+        state.saleSort = e.target.value;
         renderReportsBody();
       };
     }
@@ -1620,6 +2130,7 @@
       };
     }
 
+    host.querySelector('#rep-pv-pdf').onclick = () => openPdfPreviewModal();
     host.querySelector('#rep-dl-pdf').onclick = () => exportReportPDF(false);
     host.querySelector('#rep-sh-pdf').onclick = () => exportReportPDF(true);
   }
@@ -1650,6 +2161,20 @@
       menuTab.prepend(card);
       card.onclick = () => openReportsScreen({ section: 'SHOP' });
     }
+  }
+
+  if (AppDB.db) {
+    AppDB.db.collection('billing_dc_lots').onSnapshot((snap) => {
+      window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (state.open && state.section === 'SHOP' && state.shopType === 'DC_PARTNER') {
+        renderReportsBody();
+      }
+    }, () => {});
+  }
+  if (AppDB.collections.meta) {
+    AppDB.collections.meta.doc('outlets').onSnapshot(() => {
+      if (state.open && state.section === 'SHOP') renderReportsBody();
+    }, () => {});
   }
 
   setTimeout(injectMenuCard, 250);
