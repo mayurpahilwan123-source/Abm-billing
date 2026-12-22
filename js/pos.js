@@ -25,11 +25,80 @@
   let searchBound = false;
   const togglingIds = new Set();
 
+  if (!window.bindAutoCaps) {
+    window.bindAutoCaps = function (container) {
+      const root = container || document;
+      root.querySelectorAll('input[data-caps="1"], textarea[data-caps="1"]').forEach((el) => {
+        if (el.dataset.capsBound === '1') return;
+        el.dataset.capsBound = '1';
+        el.setAttribute('autocapitalize', 'characters');
+        el.style.textTransform = 'uppercase';
+        let composing = false;
+        const applyCaps = () => {
+          const val = el.value;
+          const up = val.toUpperCase();
+          if (val === up) return;
+          const start = el.selectionStart;
+          const end = el.selectionEnd;
+          el.value = up;
+          try {
+            if (typeof start === 'number' && typeof end === 'number') {
+              el.setSelectionRange(start, end);
+            }
+          } catch {}
+        };
+        el.addEventListener('compositionstart', () => { composing = true; });
+        el.addEventListener('compositionend', () => { composing = false; applyCaps(); });
+        el.addEventListener('input', (e) => { if (!composing && !e.isComposing) applyCaps(); });
+        el.addEventListener('blur', applyCaps);
+      });
+    };
+  }
+  function caps(str) {
+    return String(str == null ? '' : str).toUpperCase();
+  }
+  function getUnlinkedPayAmt(t) {
+    if (!t || t.type !== 'PAYMENT') return 0;
+    if (t.unlinkedAmount != null) return round2(t.unlinkedAmount);
+    return round2(Number(t.amount || 0) - Number(t.linkedAmount || 0));
+  }
+  function hasLinkedPaymentForBill(billId) {
+    return window.AppTxns.some(t =>
+      t.type === 'PAYMENT' &&
+      Array.isArray(t.linkedBills) &&
+      t.linkedBills.some(lb => lb && lb.txnId === billId && Number(lb.applied || 0) > 0.01)
+    );
+  }
+  function fallbackComputeLinkedCredits(list) {
+    if (typeof window.computeLinkedCredits === 'function') return window.computeLinkedCredits(list);
+    const billCap = {};
+    const billLinkedUsed = {};
+    list.forEach(t => {
+      if (t.type !== 'PAYMENT') {
+        billCap[t.id] = Math.max(0, round2(Number(t.paid || 0)));
+        billLinkedUsed[t.id] = 0;
+      }
+    });
+    list.filter(t => t.type === 'PAYMENT').forEach(p => {
+      if (Array.isArray(p.linkedBills)) {
+        p.linkedBills.forEach(lb => {
+          const applied = Math.max(0, round2(Number(lb.applied || 0)));
+          if (applied <= 0.01 || !Object.prototype.hasOwnProperty.call(billCap, lb.txnId)) return;
+          const take = Math.min(billCap[lb.txnId], applied);
+          billCap[lb.txnId] = round2(billCap[lb.txnId] - take);
+          billLinkedUsed[lb.txnId] = round2((billLinkedUsed[lb.txnId] || 0) + take);
+        });
+      }
+    });
+    return { billLinkedUsed };
+  }
+
   if (!document.getElementById('pos-module-css')) {
     const s = document.createElement('style');
     s.id = 'pos-module-css';
     s.textContent = `
       #pos-root { padding-bottom: 96px; }
+      input[data-caps="1"], textarea[data-caps="1"] { text-transform: uppercase; }
       .pos-summary {
         display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
         margin-bottom: 12px; padding: 12px 14px;
@@ -342,8 +411,11 @@
       if (t.partyId !== txn.partyId || t.id === txn.id) return;
       if (!isNewDraft && !isBeforeTxn(t, txn)) return;
       if (t.type === 'PAYMENT') {
-        hasPayment = true;
-        prevBal -= Number(t.amount || 0);
+        const unlinked = getUnlinkedPayAmt(t);
+        if (Math.abs(unlinked) > 0.01) {
+          hasPayment = true;
+          prevBal -= unlinked;
+        }
       } else {
         const diff = round2(Number(t.total || 0) - Number(t.paid || 0));
         prevBal += diff;
@@ -436,6 +508,9 @@
 
     let nextPaid, nextStatus, nextMode;
     if (curStatus === 'PAID') {
+      if (hasLinkedPaymentForBill(txnId)) {
+        if (!confirm('This bill is linked to a Take Payment entry. Mark it Not Received anyway? (Delete the payment entry in Party Statement to fully reopen balance.)')) return;
+      }
       nextPaid = 0;
       nextStatus = 'UNPAID';
       nextMode = 'Unpaid';
@@ -616,6 +691,7 @@
       return tsMs(b) - tsMs(a);
     });
 
+    const { billLinkedUsed } = fallbackComputeLinkedCredits(sorted);
     sorted.forEach(t => {
       const ymd = toYmd(t.date || t.createdAt);
       if (ymd !== today) return;
@@ -623,7 +699,8 @@
         todayCollected += Number(t.amount || 0);
       } else {
         todayBilled += Number(t.total || 0);
-        todayCollected += Number(t.paid || 0);
+        const directPaid = Math.max(0, round2(Number(t.paid || 0) - Number(billLinkedUsed[t.id] || 0)));
+        todayCollected += directPaid;
       }
     });
 
@@ -661,14 +738,14 @@
         return `
           <article class="card txn-card" data-action="open-txn" data-id="${esc(t.id)}">
             <div class="txn-top">
-              <div class="txn-party">${esc(t.partyName || 'Customer')}</div>
+              <div class="txn-party">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
               <div class="txn-amt pay">+ ${fmtRs(t.amount || 0)}</div>
             </div>
             <div class="txn-mid">
-              <span>${fmtDate(ymd)} • ${esc(t.paymentMode || 'Cash')}</span>
+              <span>${fmtDate(ymd)} • ${esc(caps(t.paymentMode || 'CASH'))}${Array.isArray(t.linkedBills) && t.linkedBills.length ? ` • ${esc(t.linkedBills.map(lb => caps(lb.tokenNo || '')).filter(Boolean).join(', '))}` : ''}</span>
               <span class="txn-badge PAYMENT">PAYMENT</span>
             </div>
-            ${t.note ? `<div style="font-size:11px;color:#64748b;margin-top:4px;">${esc(t.note)}</div>` : ''}
+            ${t.note ? `<div style="font-size:11px;color:#64748b;margin-top:4px;">${esc(caps(t.note))}</div>` : ''}
           </article>`;
       }
       const total = round2(t.total || 0);
@@ -679,7 +756,7 @@
         ? t.items.reduce((a, i) => a + (Number(i.qty) || 0), 0)
         : 0;
       const metaParts = [];
-      if (t.tokenNo) metaParts.push(`<span class="txn-tok-pill">${esc(t.tokenNo)}</span>`);
+      if (t.tokenNo) metaParts.push(`<span class="txn-tok-pill">${esc(caps(t.tokenNo))}</span>`);
       metaParts.push(fmtDate(ymd));
       if (itemCount) metaParts.push(`${round2(itemCount)} pcs`);
 
@@ -697,7 +774,7 @@
       return `
         <article class="card txn-card" data-action="open-txn" data-id="${esc(t.id)}">
           <div class="txn-top">
-            <div class="txn-party">${esc(t.partyName || 'Customer')}</div>
+            <div class="txn-party">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
             <div class="txn-amt">${fmtRs(total)}</div>
           </div>
           <div class="txn-mid">
@@ -715,9 +792,9 @@
     bg.innerHTML = `
       <form class="pos-modal" id="qp-form">
         <h4>New Customer <button type="button" id="qp-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
-        <div class="field"><label>Customer Name *</label><input type="text" id="qp-name" class="pos-input" placeholder="e.g. Amit Kulkarni" required /></div>
+        <div class="field"><label>Customer Name *</label><input type="text" id="qp-name" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. AMIT KULKARNI" required /></div>
         <div class="field"><label>Phone Number</label><input type="tel" id="qp-phone" class="pos-input" maxlength="13" placeholder="10-digit mobile" /></div>
-        <div class="field"><label>Flat / Wing &amp; Society</label><input type="text" id="qp-addr" class="pos-input" placeholder="Flat, wing & society" /></div>
+        <div class="field"><label>Flat / Wing &amp; Society</label><input type="text" id="qp-addr" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="FLAT, WING & SOCIETY" /></div>
         <div class="mod-actions">
           <button type="button" class="btn-danger" id="qp-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
           <button type="submit" class="btn-primary" id="qp-save">Save &amp; Select</button>
@@ -725,6 +802,7 @@
       </form>
     `;
     document.body.appendChild(bg);
+    window.bindAutoCaps(bg);
     const close = () => bg.remove();
     bg.querySelector('#qp-x').onclick = close;
     bg.querySelector('#qp-cancel').onclick = close;
@@ -733,9 +811,9 @@
     bg.querySelector('#qp-form').onsubmit = async (e) => {
       e.preventDefault();
       if (!AppDB.requireOnline()) return;
-      const name = bg.querySelector('#qp-name').value.trim();
+      const name = caps(bg.querySelector('#qp-name').value.trim());
       const phone = bg.querySelector('#qp-phone').value.trim();
-      const address = bg.querySelector('#qp-addr').value.trim();
+      const address = caps(bg.querySelector('#qp-addr').value.trim());
       if (!name) return;
 
       const btn = bg.querySelector('#qp-save');
@@ -791,11 +869,11 @@
       }
       el.innerHTML = rows.map(p => {
         const bal = window.getPartyBalance ? window.getPartyBalance(p.id) : 0;
-        const sub = [p.phone, p.address].filter(Boolean).join(' • ');
+        const sub = [p.phone, p.address ? caps(p.address) : ''].filter(Boolean).join(' • ');
         return `
           <div class="pos-plist-row" data-pid="${esc(p.id)}">
             <div style="display:flex;justify-content:space-between;gap:8px;">
-              <strong style="font-size:13.5px;color:var(--brand-navy,#062C54);">${esc(p.name)}</strong>
+              <strong style="font-size:13.5px;color:var(--brand-navy,#062C54);">${esc(caps(p.name))}</strong>
               ${bal > 0.01 ? `<span style="font-size:11.5px;color:#be123c;font-weight:700;">Due ${fmtRs(bal)}</span>` : ''}
             </div>
             ${sub ? `<div style="font-size:11px;color:#64748b;margin-top:2px;">${esc(sub)}</div>` : ''}
@@ -823,7 +901,7 @@
     bg.innerHTML = `
       <form class="pos-modal" id="ci-form">
         <h4>Add Custom Item <button type="button" id="ci-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
-        <div class="field"><label>Item Description *</label><input type="text" id="ci-name" class="pos-input" placeholder="e.g. Heavy Blanket / Stain Removal" required /></div>
+        <div class="field"><label>Item Description *</label><input type="text" id="ci-name" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. HEAVY BLANKET / STAIN REMOVAL" required /></div>
         <div class="pos-row2">
           <div><label class="pos-field-label">Rate (₹) *</label><input type="number" id="ci-rate" class="pos-input" min="0" step="any" placeholder="0" required /></div>
           <div><label class="pos-field-label">Qty *</label><input type="number" id="ci-qty" class="pos-input" min="0.1" step="any" value="1" required /></div>
@@ -835,6 +913,7 @@
       </form>
     `;
     document.body.appendChild(bg);
+    window.bindAutoCaps(bg);
     const close = () => bg.remove();
     bg.querySelector('#ci-x').onclick = close;
     bg.querySelector('#ci-cancel').onclick = close;
@@ -842,7 +921,7 @@
 
     bg.querySelector('#ci-form').onsubmit = (e) => {
       e.preventDefault();
-      const name = bg.querySelector('#ci-name').value.trim();
+      const name = caps(bg.querySelector('#ci-name').value.trim());
       const rate = round2(bg.querySelector('#ci-rate').value);
       const qty = Number(bg.querySelector('#ci-qty').value) || 1;
       if (!name) return;
@@ -863,14 +942,14 @@
     if (b.address) lines.push(b.address);
     if (b.phone) lines.push(`Ph: ${b.phone}`);
     lines.push(``);
-    if (txn.tokenNo) lines.push(`*${txn.tokenNo}*`);
+    if (txn.tokenNo) lines.push(`*${caps(txn.tokenNo)}*`);
     lines.push(`Date: ${fmtDate(toYmd(txn.date || txn.createdAt))}`);
-    lines.push(`Customer: ${txn.partyName || 'Customer'}`);
+    lines.push(`Customer: ${caps(txn.partyName || 'CUSTOMER')}`);
     lines.push(`----------------------------`);
     if (Array.isArray(txn.items)) {
       txn.items.forEach(i => {
         const lineAmt = round2(i.amount != null ? i.amount : i.qty * i.rate);
-        lines.push(`${i.name} (${round2(i.qty)} × ₹${round2(i.rate)}) = ₹${lineAmt}`);
+        lines.push(`${caps(i.name)} (${round2(i.qty)} × ₹${round2(i.rate)}) = ₹${lineAmt}`);
       });
     }
     lines.push(`----------------------------`);
@@ -912,7 +991,7 @@
 
     const state = {
       partyId: txn ? (txn.partyId || '') : '',
-      partyName: txn ? (txn.partyName || '') : '',
+      partyName: txn ? caps(txn.partyName || '') : '',
       partyPhone: txn ? (txn.partyPhone || '') : '',
       tokenNo: initialToken,
       tokenManuallyEdited: false,
@@ -948,7 +1027,7 @@
           </div>
           <div>
             <label class="pos-field-label" for="pos-token">Token No. ${suggestedNum ? '(Auto +1)' : '(Set once)'}</label>
-            <input type="text" inputmode="numeric" id="pos-token" class="pos-input" placeholder="${suggestedNum ? String(suggestedNum) : 'e.g. 1634'}" value="${esc(state.tokenNo)}" style="font-weight:700;" />
+            <input type="text" inputmode="numeric" id="pos-token" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="${suggestedNum ? String(suggestedNum) : 'E.G. 1634'}" value="${esc(caps(state.tokenNo))}" style="font-weight:700;" />
           </div>
         </div>
 
@@ -1004,7 +1083,7 @@
 
           <div style="margin-top:10px;">
             <label class="pos-field-label" for="pos-note">Note / Tag Info (Optional)</label>
-            <input type="text" id="pos-note" class="pos-input" placeholder="e.g. Delivery Fri, starch collars" value="${esc(state.note)}" />
+            <input type="text" id="pos-note" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. DELIVERY FRI, STARCH COLLARS" value="${esc(caps(state.note))}" />
           </div>
         </div>
       </div>
@@ -1022,7 +1101,7 @@
     `);
 
     const modScreen = document.getElementById('module-screen');
-    if (modScreen) modScreen.scrollTop = 0;
+    if (modScreen) { modScreen.scrollTop = 0; window.bindAutoCaps(modScreen); }
 
     const getSubtotal = () => round2(state.items.reduce((s, it) => s + round2(it.qty * it.rate), 0));
     const getTotal = () => {
@@ -1048,7 +1127,7 @@
       if (state.partyId || state.partyName) {
         const live = window.AppParties.find(p => p.id === state.partyId);
         const nm = (live && live.name) || state.partyName;
-        const sub = live ? [live.phone, live.address].filter(Boolean).join(' • ') : state.partyPhone;
+        const sub = live ? [live.phone, live.address ? caps(live.address) : ''].filter(Boolean).join(' • ') : state.partyPhone;
         const pBal = getFormPrevBal();
         const prevBadge = pBal > 0.01
           ? `<div class="pos-prev-pill due"><span>Previous Unpaid Balance</span><span>${fmtRs(pBal)}</span></div>`
@@ -1056,7 +1135,7 @@
         box.innerHTML = `
           <button type="button" class="pos-party-pick selected" id="pos-pick-party-btn">
             <div>
-              <div style="font-size:14px;font-weight:700;color:var(--brand-navy,#062C54);">${esc(nm)}</div>
+              <div style="font-size:14px;font-weight:700;color:var(--brand-navy,#062C54);">${esc(caps(nm))}</div>
               ${sub ? `<div style="font-size:11px;color:#64748b;margin-top:2px;">${esc(sub)}</div>` : ''}
             </div>
             <span style="font-size:11.5px;color:var(--brand-teal,#0097A7);font-weight:700;">Change</span>
@@ -1100,8 +1179,8 @@
         return `
           <button type="button" class="pos-pick-tile ${inCart ? 'in-cart' : ''}" data-iid="${esc(it.id)}">
             ${inCart ? `<span class="pos-pick-badge">${round2(inCart.qty)}</span>` : ''}
-            <div class="pos-pick-name">${esc(it.name)}</div>
-            <div class="pos-pick-price">₹ ${Number(it.price || 0)}${it.code ? ` · ${esc(it.code)}` : ''}</div>
+            <div class="pos-pick-name">${esc(caps(it.name))}</div>
+            <div class="pos-pick-price">₹ ${Number(it.price || 0)}${it.code ? ` · ${esc(caps(it.code))}` : ''}</div>
           </button>`;
       }).join('');
       grid.querySelectorAll('.pos-pick-tile').forEach(btn => {
@@ -1131,7 +1210,7 @@
       box.innerHTML = state.items.map((it, idx) => `
         <div class="pos-cart-row" data-idx="${idx}">
           <div>
-            <div class="pos-cart-name">${esc(it.name)}</div>
+            <div class="pos-cart-name">${esc(caps(it.name))}</div>
             <div class="pos-cart-rate-wrap">₹ <input type="number" class="pos-mini-rate" min="0" step="any" value="${it.rate}" data-act="rate" /> each</div>
           </div>
           <div class="pos-qty-ctrl">
@@ -1281,16 +1360,16 @@
         const liveParty = window.AppParties.find(p => p.id === state.partyId);
         const payload = {
           type: 'SALE',
-          tokenNo: tokenNo || '',
+          tokenNo: caps(tokenNo || ''),
           date: state.date || todayLocal(),
           partyId: state.partyId,
-          partyName: (liveParty && liveParty.name) || state.partyName,
+          partyName: caps((liveParty && liveParty.name) || state.partyName),
           partyPhone: (liveParty && liveParty.phone) || state.partyPhone || '',
           items: state.items.map(i => ({
             itemId: i.itemId || '',
-            name: i.name,
-            category: i.category || '',
-            code: i.code || '',
+            name: caps(i.name),
+            category: caps(i.category || ''),
+            code: caps(i.code || ''),
             qty: round2(i.qty),
             rate: round2(i.rate),
             amount: round2(i.qty * i.rate)
@@ -1302,7 +1381,7 @@
           balance,
           paymentMode,
           status,
-          note: state.note.trim(),
+          note: caps(state.note.trim()),
           expireAt: safeExpireAt(total, paid, status),
           updatedBy: role,
           updatedAt: AppDB.serverTimestamp()
@@ -1360,7 +1439,7 @@
         const draftTxn = {
           id: isEdit ? txn.id : '__draft__',
           type: 'SALE',
-          tokenNo: state.tokenNo || '',
+          tokenNo: caps(state.tokenNo || ''),
           date: state.date || todayLocal(),
           partyId: state.partyId,
           partyName: (liveParty && liveParty.name) || state.partyName,
@@ -1380,10 +1459,10 @@
 
     document.getElementById('pos-date').onchange = (e) => { state.date = e.target.value || todayLocal(); };
     document.getElementById('pos-token').oninput = (e) => {
-      state.tokenNo = e.target.value.trim();
+      state.tokenNo = caps(e.target.value.trim());
       state.tokenManuallyEdited = (state.tokenNo !== initialToken);
     };
-    document.getElementById('pos-note').oninput = (e) => { state.note = e.target.value; };
+    document.getElementById('pos-note').oninput = (e) => { state.note = caps(e.target.value); };
     document.getElementById('pos-disc').oninput = (e) => { state.discount = Math.max(0, round2(e.target.value || 0)); renderTotals(); };
     document.getElementById('pos-item-search').oninput = (e) => { state.itemQ = e.target.value; renderItemResults(); };
     document.getElementById('pos-cat-bar').onclick = (e) => {
@@ -1527,10 +1606,12 @@
               ${b.address || b.phone ? `<div class="pos-rcpt-shopmeta">${b.address ? esc(b.address) : ''}${b.address && b.phone ? '<br>' : ''}${b.phone ? 'Ph: ' + esc(b.phone) : ''}</div>` : ''}
               <div style="font-size:12px;color:#64748b;margin-top:5px;">Payment Received • ${fmtDate(ymd)}</div>
             </div>
-            <div class="pos-tot-line"><span>Customer</span><strong>${esc(txn.partyName || 'Customer')}</strong></div>
+            <div class="pos-tot-line"><span>Customer</span><strong>${esc(caps(txn.partyName || 'CUSTOMER'))}</strong></div>
             <div class="pos-tot-line"><span>Amount</span><strong style="color:#047857;">${fmtRs(txn.amount || 0)}</strong></div>
-            <div class="pos-tot-line"><span>Mode</span><strong>${esc(txn.paymentMode || 'Cash')}</strong></div>
-            ${txn.note ? `<div class="pos-tot-line"><span>Note</span><span>${esc(txn.note)}</span></div>` : ''}
+            <div class="pos-tot-line"><span>Mode</span><strong>${esc(caps(txn.paymentMode || 'CASH'))}</strong></div>
+            ${Array.isArray(txn.linkedBills) && txn.linkedBills.length ? `<div class="pos-tot-line" style="align-items:flex-start;"><span>Linked Bills</span><strong style="text-align:right;">${txn.linkedBills.map(lb => `${esc(caps(lb.tokenNo || 'BILL'))} (${fmtRs(lb.applied)})`).join('<br>')}</strong></div>` : ''}
+            ${getUnlinkedPayAmt(txn) > 0.01 && Array.isArray(txn.linkedBills) && txn.linkedBills.length ? `<div class="pos-tot-line"><span>Advance / Unlinked</span><span>${fmtRs(getUnlinkedPayAmt(txn))}</span></div>` : ''}
+            ${txn.note ? `<div class="pos-tot-line"><span>Note</span><span>${esc(caps(txn.note))}</span></div>` : ''}
             ${txn.createdBy ? `<div class="pos-tot-line"><span>Recorded By</span><span>${esc(txn.createdBy)}</span></div>` : ''}
           </div>
           <div class="pos-det-actions">
@@ -1545,12 +1626,17 @@
       const dBtn = document.getElementById('td-del-btn');
       if (dBtn) {
         dBtn.onclick = async () => {
-          if (!AppDB.requireOnline()) return;
-          if (!confirm('Delete this payment entry?')) return;
-          await AppDB.collections.txns.doc(txn.id).delete();
-          activeTxnId = null;
-          AppActions.closeScreen();
-          showToast('Payment deleted');
+          if (typeof window.deletePaymentEntry === 'function') {
+            const ok = await window.deletePaymentEntry(txn.id);
+            if (ok) { activeTxnId = null; AppActions.closeScreen(); }
+          } else {
+            if (!AppDB.requireOnline()) return;
+            if (!confirm('Delete this payment entry?')) return;
+            await AppDB.collections.txns.doc(txn.id).delete();
+            activeTxnId = null;
+            AppActions.closeScreen();
+            showToast('Payment deleted');
+          }
         };
       }
       return;
@@ -1580,7 +1666,7 @@
             ${b.address || b.phone ? `<div class="pos-rcpt-shopmeta">${b.address ? esc(b.address) : ''}${b.address && b.phone ? '<br>' : ''}${b.phone ? 'Ph: ' + esc(b.phone) : ''}</div>` : ''}
             ${allowShopEdit ? `<button type="button" class="pos-shop-edit-link" id="td-shop-edit">${b.address || b.phone ? 'Edit Shop Info' : '+ Add Shop Address & Phone'}</button>` : ''}
             <div style="margin-top:6px;">
-              ${txn.tokenNo ? `<span class="pos-rcpt-tok">${esc(txn.tokenNo)}</span>` : ''}
+              ${txn.tokenNo ? `<span class="pos-rcpt-tok">${esc(caps(txn.tokenNo))}</span>` : ''}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:5px;">
               ${fmtDate(ymd)} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'RECEIVED' : (status === 'UNPAID' ? 'NOT RECEIVED' : 'PARTIAL')}</span>
@@ -1588,8 +1674,8 @@
           </div>
 
           <div style="margin-bottom:8px;">
-            <strong style="font-size:14.5px;color:var(--brand-navy,#062C54);">${esc(txn.partyName || 'Customer')}</strong>
-            ${phone || addr ? `<div style="font-size:11.5px;color:#64748b;">${esc([phone, addr].filter(Boolean).join(' • '))}</div>` : ''}
+            <strong style="font-size:14.5px;color:var(--brand-navy,#062C54);">${esc(caps(txn.partyName || 'CUSTOMER'))}</strong>
+            ${phone || addr ? `<div style="font-size:11.5px;color:#64748b;">${esc([phone, addr ? caps(addr) : ''].filter(Boolean).join(' • '))}</div>` : ''}
           </div>
 
           <table class="pos-rcpt-table">
@@ -1600,7 +1686,7 @@
               ${Array.isArray(txn.items) && txn.items.length
                 ? txn.items.map(i => `
                   <tr>
-                    <td>${esc(i.name)}</td>
+                    <td>${esc(caps(i.name))}</td>
                     <td class="pos-num">${round2(i.qty)} × ₹${round2(i.rate)}</td>
                     <td class="pos-num">${fmtRs(round2(i.amount != null ? i.amount : i.qty * i.rate))}</td>
                   </tr>`).join('')
@@ -1631,7 +1717,7 @@
               <strong style="color:${overallBal > 0.01 ? '#be123c' : '#047857'};">${overallBal < 0 ? '-' : ''}${fmtRs(overallBal)}</strong>
             </div>` : ''}
 
-          ${txn.note ? `<div style="font-size:11.5px;color:#475569;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;"><strong>Note:</strong> ${esc(txn.note)}</div>` : ''}
+          ${txn.note ? `<div style="font-size:11.5px;color:#475569;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;"><strong>Note:</strong> ${esc(caps(txn.note))}</div>` : ''}
           ${txn.createdBy ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:6px;">Added by ${esc(txn.createdBy)}${txn.updatedBy ? ` • Updated by ${esc(txn.updatedBy)}` : ''}</div>` : ''}
         </div>
 
