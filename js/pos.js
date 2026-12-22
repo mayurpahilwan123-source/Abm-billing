@@ -893,6 +893,92 @@
         font-family: inherit; font-size: 12.5px; color: var(--brand-navy, #062C54);
         box-sizing: border-box; resize: vertical; line-height: 1.4;
       }
+      /* Dryclean Lots (DC Dispatch Tracking) */
+      .dc-home-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 9px 12px; margin-bottom: 10px; border-radius: 13px;
+        background: linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%);
+        border: 1.5px solid #FDBA74; cursor: pointer;
+        box-shadow: 0 3px 10px rgba(255, 87, 20, 0.08);
+      }
+      .dc-home-bar:active { transform: scale(0.99); background: #FFEDD5; }
+      .dc-home-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+      .dc-home-ico {
+        width: 34px; height: 34px; border-radius: 10px;
+        background: linear-gradient(135deg, #FF5714 0%, #E04306 100%);
+        color: #fff; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+      }
+      .dc-home-ico svg { width: 18px; height: 18px; stroke: #fff; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+      .dc-home-title { font-size: 13px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .dc-home-sub { font-size: 11px; color: #9A3412; font-weight: 600; margin-top: 1px; }
+      .dc-home-pill {
+        font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+        background: #FF5714; color: #fff; white-space: nowrap; flex-shrink: 0;
+      }
+      .dc-home-pill.zero { background: #E0F7FA; color: #006064; }
+
+      .dc-card {
+        background: #fff; border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 14px; padding: 13px; margin-bottom: 10px;
+      }
+      .dc-lot-card {
+        background: #fff; border: 1px solid #FDBA74; border-top: 2.5px solid #FF5714;
+        border-radius: 14px; padding: 12px 13px; margin-bottom: 9px; cursor: pointer;
+        box-shadow: 0 3px 10px rgba(6,44,84,0.05);
+      }
+      .dc-lot-card.is-rec {
+        border-color: #BBE7C9; border-top-color: #22C55E;
+        background: linear-gradient(180deg, #F3FCF6 0%, #FFFFFF 100%);
+      }
+      .dc-lot-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      .dc-lot-no { font-size: 14px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .dc-lot-badge {
+        font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+      }
+      .dc-lot-badge.SENT { background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74; }
+      .dc-lot-badge.RECEIVED { background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; }
+      .dc-lot-meta { font-size: 11.5px; color: #64748b; margin-top: 5px; }
+      .dc-lot-tokens { font-size: 11.5px; color: #334155; font-weight: 600; margin-top: 6px; line-height: 1.4; }
+
+      .dc-partner-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 6px; }
+      .dc-pchip {
+        height: 36px; padding: 0 13px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #F8FCFD;
+        color: var(--brand-navy, #062C54); font-family: inherit; font-size: 12.5px; font-weight: 700;
+        cursor: pointer;
+      }
+      .dc-pchip.active {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+        box-shadow: inset 0 -2.5px 0 var(--brand-orange, #FF5714);
+      }
+      .dc-bill-row {
+        display: grid; grid-template-columns: 26px 1fr 72px; gap: 8px; align-items: center;
+        padding: 9px 10px; border-radius: 11px; border: 1.5px solid #E2EEF1;
+        background: #F9FCFD; margin-bottom: 7px;
+      }
+      .dc-bill-row.checked {
+        border-color: var(--brand-teal, #0097A7); background: #EBF9FB;
+      }
+      .dc-bill-row input[type="checkbox"] {
+        width: 19px; height: 19px; accent-color: #0097A7; cursor: pointer;
+      }
+      .dc-pcs-inp {
+        width: 100%; height: 34px; border-radius: 8px; text-align: center;
+        border: 1.5px solid #CBD5E1; background: #fff; font-family: inherit;
+        font-size: 13.5px; font-weight: 700; color: var(--brand-navy, #062C54);
+        box-sizing: border-box;
+      }
+      .dc-ret-tag {
+        display: inline-block; font-size: 9.5px; font-weight: 700; padding: 1px 6px;
+        border-radius: 999px; background: #FFE4E6; color: #BE123C; margin-left: 5px;
+      }
+      .dc-recheck-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 10px 10px; border-bottom: 1px solid #EEF4F6; cursor: pointer;
+      }
+      .dc-recheck-row:last-child { border-bottom: none; }
+      .dc-recheck-row.done { background: #F0FDF4; }
+      .dc-recheck-row.done .dc-rc-name { text-decoration: line-through; color: #64748b; }
     `;
     document.head.appendChild(s);
   }
@@ -3159,6 +3245,18 @@
           <div class="pos-sum-val" id="pos-sum-collected">₹ 0</div>
         </div>
       </div>
+      <div class="dc-home-bar" id="dc-home-bar" role="button" tabindex="0">
+        <div class="dc-home-left">
+          <div class="dc-home-ico">
+            <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          </div>
+          <div style="min-width:0;">
+            <div class="dc-home-title">Dryclean Lots (Partner Tracking)</div>
+            <div class="dc-home-sub" id="dc-home-sub">Track clothes sent &amp; received</div>
+          </div>
+        </div>
+        <span class="dc-home-pill zero" id="dc-home-pill">Open ›</span>
+      </div>
       <div class="pos-filters" id="pos-txn-filters">
         <button type="button" class="f-chip active" data-tf="ALL">All</button>
         <button type="button" class="f-chip" data-tf="UNPAID">Unpaid</button>
@@ -3188,6 +3286,10 @@
       chip.classList.add('active');
       renderTransactions();
     });
+
+    const dcBar = document.getElementById('dc-home-bar');
+    if (dcBar) dcBar.onclick = () => openDcLotsScreen();
+    updateDcHomeBadge();
 
     bindSearch();
     return true;
@@ -4780,6 +4882,737 @@
     }
   }
 
+  // =========================================================
+  // DRYCLEAN PARTNER TRACKING (DC LOTS) — Owner & Staff
+  // =========================================================
+  const DC_PARTNERS_CACHE = 'avm_dc_partners_v1';
+  const DEFAULT_DC_PARTNERS = ['DRYCLEAN PARTNER 1', 'DRYCLEAN PARTNER 2'];
+  window.AppDcLots = window.AppDcLots || [];
+  let dcPartners = (() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(DC_PARTNERS_CACHE) || 'null');
+      if (Array.isArray(arr) && arr.length) return arr.map(x => caps(x).trim()).filter(Boolean);
+    } catch {}
+    return DEFAULT_DC_PARTNERS.slice();
+  })();
+  let dcListFilter = 'SENT'; // SENT | RECEIVED | ALL
+  let activeDcLotId = null;
+
+  function dcLotsCol() {
+    return AppDB.db.collection('billing_dc_lots');
+  }
+
+  async function saveDcPartners(nextList) {
+    const cleaned = Array.from(new Set((nextList || []).map(x => caps(x).trim()).filter(Boolean)));
+    if (!cleaned.length) cleaned.push('DRYCLEAN PARTNER 1');
+    dcPartners = cleaned;
+    try { localStorage.setItem(DC_PARTNERS_CACHE, JSON.stringify(cleaned)); } catch {}
+    if (navigator.onLine) {
+      await AppDB.collections.meta.doc('dc_partners').set(
+        { list: cleaned, updatedAt: AppDB.serverTimestamp() },
+        { merge: true }
+      );
+    }
+  }
+
+  function updateDcHomeBadge() {
+    const sub = document.getElementById('dc-home-sub');
+    const pill = document.getElementById('dc-home-pill');
+    const outLots = window.AppDcLots.filter(l => caps(l.status || '') !== 'RECEIVED');
+    const outPcs = round2(outLots.reduce((s, l) => s + Number(l.totalPcs || 0), 0));
+    if (sub) {
+      sub.textContent = outLots.length
+        ? `${outLots.length} ${outLots.length === 1 ? 'lot' : 'lots'} out • ${outPcs} clothes with DC`
+        : 'All dryclean lots received • Tap to send';
+    }
+    if (pill) {
+      pill.textContent = outLots.length ? `${outLots.length} Out` : 'Open ›';
+      pill.classList.toggle('zero', outLots.length === 0);
+    }
+  }
+
+  // Relabel Quick Links "Add Txn" button to "DC Lots" cleanly
+  function relabelAddTxnButton() {
+    document.querySelectorAll('[data-action="add-txn"]').forEach(btn => {
+      if (btn.dataset.dcRelabeled === '1') return;
+      btn.dataset.dcRelabeled = '1';
+      const lbl = btn.querySelector('span, .ql-label, .label, p, small');
+      if (lbl && lbl.textContent.toLowerCase().includes('add txn')) {
+        lbl.textContent = 'DC Lots';
+      } else {
+        Array.from(btn.childNodes).forEach(nd => {
+          if (nd.nodeType === 3 && nd.textContent.toLowerCase().includes('add txn')) {
+            nd.textContent = nd.textContent.replace(/add\s*txn/i, 'DC Lots');
+          }
+        });
+      }
+      btn.setAttribute('title', 'Dryclean Lots');
+    });
+  }
+
+  function isDryCleanItem(it) {
+    if (!it) return false;
+    const cat = caps(it.category || '');
+    const nm = caps(it.name || '');
+    if (cat.includes('DRY') || cat.includes('DC')) return true;
+    if (nm.includes('DRYCLEAN') || nm.includes('DRY CLEAN') || nm.includes('DRY-CLEAN') || /\bDC\b/.test(nm)) return true;
+    return false;
+  }
+
+  function getDryCleanQtyForTxn(txn) {
+    if (!txn || txn.type === 'PAYMENT' || !Array.isArray(txn.items)) return 0;
+    let qty = 0;
+    txn.items.forEach(it => {
+      if (isDryCleanItem(it)) qty += Number(it.qty || 0);
+    });
+    return round2(qty);
+  }
+
+  function getAlreadySentTxnIds() {
+    const sent = new Set();
+    window.AppDcLots.forEach(lot => {
+      if (!lot || !Array.isArray(lot.entries)) return;
+      lot.entries.forEach(e => {
+        if (e && !e.isReturn && e.txnId) sent.add(String(e.txnId));
+      });
+    });
+    return sent;
+  }
+
+  function getUnsentDryCleanBills(refYmd, daysBack = 3) {
+    const p = String(refYmd || todayLocal()).split('-').map(Number);
+    const endDate = (p.length === 3 && p[0]) ? new Date(p[0], p[1] - 1, p[2]) : new Date();
+    const startDate = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate() - (daysBack - 1));
+    const fromYmd = dateToYmd(startDate);
+    const toYmdStr = dateToYmd(endDate);
+    const sentIds = getAlreadySentTxnIds();
+
+    return window.AppTxns
+      .filter(t => {
+        if (!t || t.type === 'PAYMENT') return false;
+        if (sentIds.has(String(t.id))) return false;
+        const ymd = toYmd(t.date || t.createdAt);
+        if (ymd < fromYmd || ymd > toYmdStr) return false;
+        return getDryCleanQtyForTxn(t) > 0;
+      })
+      .map(t => ({
+        txnId: t.id,
+        tokenNo: caps(t.tokenNo || ''),
+        outlet: caps(t.outlet || ''),
+        partyName: caps(t.partyName || 'CUSTOMER'),
+        date: toYmd(t.date || t.createdAt),
+        dcQty: getDryCleanQtyForTxn(t)
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date) || (parseTokenNum(b.tokenNo) || 0) - (parseTokenNum(a.tokenNo) || 0));
+  }
+
+  async function allocateDcLotNo() {
+    const ref = AppDB.collections.meta.doc('counters');
+    let localMax = 0;
+    window.AppDcLots.forEach(l => {
+      const m = String(l.lotNo || '').match(/(\d+)$/);
+      if (m) localMax = Math.max(localMax, parseInt(m[1], 10) || 0);
+    });
+    try {
+      const next = await AppDB.db.runTransaction(async (tx) => {
+        const doc = await tx.get(ref);
+        const dbLast = doc.exists ? (Number(doc.data().lastDcLotNo) || 0) : 0;
+        const n = Math.max(dbLast, localMax) + 1;
+        tx.set(ref, { lastDcLotNo: n, updatedAt: AppDB.serverTimestamp() }, { merge: true });
+        return n;
+      });
+      return `DC-${next}`;
+    } catch {
+      return `DC-${localMax + 1}`;
+    }
+  }
+
+  function openManageDcPartnersModal(onDone) {
+    const bg = document.createElement('div');
+    bg.className = 'pos-modal-bg';
+    bg.innerHTML = `
+      <div class="pos-modal">
+        <h4>Dryclean Partners <button type="button" id="dcp-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
+        <div style="display:flex;gap:7px;margin-bottom:10px;">
+          <input type="text" id="dcp-inp" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. SHREE DRYCLEANERS" style="flex:1;" />
+          <button type="button" class="pos-link-btn" id="dcp-add" style="background:#FF5714;color:#fff;white-space:nowrap;">+ Add</button>
+        </div>
+        <div id="dcp-list"></div>
+      </div>
+    `;
+    document.body.appendChild(bg);
+    window.bindAutoCaps(bg);
+    const close = () => { bg.remove(); if (onDone) onDone(); };
+    bg.querySelector('#dcp-x').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    function draw() {
+      const el = bg.querySelector('#dcp-list');
+      el.innerHTML = dcPartners.map((p, idx) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 8px;border-bottom:1px solid #EEF4F6;">
+          <strong style="font-size:13px;color:var(--brand-navy,#062C54);">${esc(p)}</strong>
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="pos-link-btn" data-pe="${idx}">Edit</button>
+            <button type="button" class="pos-link-btn" style="background:#FEF2F2;color:#DC2626;" data-pd="${idx}">✕</button>
+          </div>
+        </div>`).join('');
+
+      el.querySelectorAll('[data-pe]').forEach(b => {
+        b.onclick = async () => {
+          const i = Number(b.dataset.pe);
+          const raw = prompt('Rename Dryclean Partner:', dcPartners[i]);
+          if (!raw) return;
+          const nm = caps(raw.trim());
+          if (!nm) return;
+          const next = dcPartners.slice();
+          next[i] = nm;
+          await saveDcPartners(next);
+          showToast('Partner renamed');
+          draw();
+        };
+      });
+      el.querySelectorAll('[data-pd]').forEach(b => {
+        b.onclick = async () => {
+          if (dcPartners.length <= 1) { showToast('At least 1 partner required'); return; }
+          const i = Number(b.dataset.pd);
+          if (!confirm(`Remove "${dcPartners[i]}"?`)) return;
+          const next = dcPartners.filter((_, idx) => idx !== i);
+          await saveDcPartners(next);
+          showToast('Partner removed');
+          draw();
+        };
+      });
+    }
+
+    bg.querySelector('#dcp-add').onclick = async () => {
+      const inp = bg.querySelector('#dcp-inp');
+      const nm = caps(inp.value.trim());
+      if (!nm) return;
+      if (dcPartners.includes(nm)) { showToast('Partner already exists'); return; }
+      await saveDcPartners([...dcPartners, nm]);
+      inp.value = '';
+      showToast(`Added ${nm}`);
+      draw();
+    };
+    draw();
+  }
+
+  function openNewDcLotForm() {
+    const fState = {
+      partner: dcPartners[0] || 'DRYCLEAN PARTNER 1',
+      date: todayLocal(),
+      daysBack: 3,
+      selectedMap: {}, // txnId -> { checked, pcs }
+      returns: [],     // { id, tokenNo, partyName, pcs, note }
+      note: ''
+    };
+
+    AppActions.openScreen(`
+      <div class="mod-header">
+        <button class="mod-back" id="dcf-back">←</button>
+        <div class="mod-title">SEND TO DRYCLEANER</div>
+      </div>
+      <div class="pos-form-body" id="dc-form-body">
+        <div class="dc-card">
+          <div class="pos-sec-head" style="margin-bottom:6px;">
+            <span class="pos-sec-title">Dryclean Partner *</span>
+            <button type="button" class="pos-link-btn" id="dcf-manage-partners">⚙ Manage</button>
+          </div>
+          <div class="dc-partner-chips" id="dcf-partners"></div>
+          <div style="margin-top:10px;">
+            <label class="pos-field-label" for="dcf-date">Dispatch Date (Time auto-noted: ${esc(nowTimeStr())})</label>
+            <input type="date" id="dcf-date" class="pos-input" value="${fState.date}" />
+          </div>
+        </div>
+
+        <div class="dc-card">
+          <div class="pos-sec-head">
+            <span class="pos-sec-title">Unsent Dryclean Bills</span>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="f-chip active" id="dcf-d3">Last 3 Days</button>
+              <button type="button" class="f-chip" id="dcf-d7">7 Days</button>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-size:11px;color:#64748b;">Already sent bills are hidden automatically</span>
+            <button type="button" id="dcf-selall" style="background:none;border:none;color:#0097A7;font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;padding:0;">Select All</button>
+          </div>
+          <div id="dcf-bills-list"></div>
+        </div>
+
+        <div class="dc-card">
+          <div class="pos-sec-head">
+            <span class="pos-sec-title">Return / Re-Wash Clothes</span>
+            <span style="font-size:10.5px;color:#64748b;">No new bill needed</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 78px auto;gap:6px;margin-bottom:8px;">
+            <input type="text" id="dcf-ret-tok" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="TOKEN NO." style="height:38px;" />
+            <input type="number" id="dcf-ret-pcs" class="pos-input" min="1" step="1" placeholder="PCS" style="height:38px;text-align:center;" />
+            <button type="button" id="dcf-ret-add" style="height:38px;padding:0 12px;border:none;border-radius:10px;background:#BE123C;color:#fff;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;">+ Return</button>
+          </div>
+          <div id="dcf-ret-list"></div>
+        </div>
+
+        <div class="dc-card">
+          <label class="pos-field-label" for="dcf-note">Lot Note (Optional)</label>
+          <input type="text" id="dcf-note" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. URGENT SAREE, STAIN CARE" />
+        </div>
+      </div>
+
+      <div class="pos-sticky-bar">
+        <div class="pos-sticky-top">
+          <span style="font-size:11.5px;font-weight:600;color:#64748b;" id="dcf-sum-lbl">0 bills selected</span>
+          <span style="font-size:17px;font-weight:700;color:var(--brand-navy,#062C54);" id="dcf-sum-pcs">0 Clothes</span>
+        </div>
+        <button type="button" class="pos-save-btn" id="dcf-save-btn" style="width:100%;">Save Dryclean Lot</button>
+      </div>
+    `);
+
+    const modScreen = document.getElementById('module-screen');
+    if (modScreen) { modScreen.scrollTop = 0; window.bindAutoCaps(modScreen); }
+
+    let currentCandidates = [];
+
+    function renderPartners() {
+      const box = document.getElementById('dcf-partners');
+      if (!box) return;
+      if (!dcPartners.includes(fState.partner)) fState.partner = dcPartners[0] || 'DRYCLEAN PARTNER 1';
+      box.innerHTML = dcPartners.map(p => `
+        <button type="button" class="dc-pchip ${p === fState.partner ? 'active' : ''}" data-dcp="${esc(p)}">${esc(p)}</button>
+      `).join('');
+      box.querySelectorAll('.dc-pchip').forEach(b => {
+        b.onclick = () => { fState.partner = b.dataset.dcp; renderPartners(); };
+      });
+    }
+
+    function updateSummary() {
+      let billCnt = 0;
+      let totalPcs = 0;
+      currentCandidates.forEach(c => {
+        const st = fState.selectedMap[c.txnId];
+        if (st && st.checked) {
+          billCnt++;
+          totalPcs += Math.max(0, Number(st.pcs) || 0);
+        }
+      });
+      fState.returns.forEach(r => {
+        billCnt++;
+        totalPcs += Math.max(0, Number(r.pcs) || 0);
+      });
+      const lbl = document.getElementById('dcf-sum-lbl');
+      const pcs = document.getElementById('dcf-sum-pcs');
+      if (lbl) lbl.textContent = `${billCnt} ${billCnt === 1 ? 'entry' : 'entries'} selected`;
+      if (pcs) pcs.textContent = `${round2(totalPcs)} Clothes`;
+    }
+
+    function renderBills() {
+      currentCandidates = getUnsentDryCleanBills(fState.date, fState.daysBack);
+      const box = document.getElementById('dcf-bills-list');
+      if (!box) return;
+
+      if (!currentCandidates.length) {
+        box.innerHTML = `<div style="text-align:center;color:#64748b;font-size:12px;padding:14px 4px;">No unsent dryclean bills in the last ${fState.daysBack} days.</div>`;
+        updateSummary();
+        return;
+      }
+
+      box.innerHTML = currentCandidates.map(c => {
+        if (!fState.selectedMap[c.txnId]) {
+          fState.selectedMap[c.txnId] = { checked: false, pcs: c.dcQty };
+        }
+        const st = fState.selectedMap[c.txnId];
+        const tokStr = formatTokenWithOutlet(c.tokenNo, c.outlet) || 'NO TOKEN';
+        return `
+          <div class="dc-bill-row ${st.checked ? 'checked' : ''}" data-tid="${esc(c.txnId)}">
+            <input type="checkbox" data-chk="1" ${st.checked ? 'checked' : ''} />
+            <div style="min-width:0;cursor:pointer;" data-toggle="1">
+              <div style="font-size:13px;font-weight:700;color:var(--brand-navy,#062C54);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.partyName)}</div>
+              <div style="font-size:11px;color:#475569;margin-top:1px;"><strong>${esc(tokStr)}</strong> • ${fmtDate(c.date)}</div>
+            </div>
+            <div>
+              <input type="number" class="dc-pcs-inp" min="1" step="any" value="${st.pcs}" data-pcs="1" title="DC Clothes Count" />
+            </div>
+          </div>`;
+      }).join('');
+
+      box.querySelectorAll('.dc-bill-row').forEach(row => {
+        const tid = row.dataset.tid;
+        const st = fState.selectedMap[tid];
+        const chk = row.querySelector('[data-chk]');
+        const pcsInp = row.querySelector('[data-pcs]');
+
+        const syncRow = () => {
+          row.classList.toggle('checked', st.checked);
+          chk.checked = st.checked;
+          updateSummary();
+        };
+
+        chk.onchange = () => { st.checked = chk.checked; syncRow(); };
+        row.querySelector('[data-toggle]').onclick = () => { st.checked = !st.checked; syncRow(); };
+        pcsInp.oninput = () => {
+          st.pcs = Math.max(0, round2(pcsInp.value || 0));
+          if (st.pcs > 0 && !st.checked) { st.checked = true; syncRow(); }
+          else updateSummary();
+        };
+      });
+      updateSummary();
+    }
+
+    function renderReturns() {
+      const box = document.getElementById('dcf-ret-list');
+      if (!box) return;
+      if (!fState.returns.length) {
+        box.innerHTML = '<div style="font-size:11.5px;color:#64748b;text-align:center;padding:4px 0;">No return clothes added</div>';
+        updateSummary();
+        return;
+      }
+      box.innerHTML = fState.returns.map((r, idx) => `
+        <div class="dc-bill-row checked" style="grid-template-columns:1fr auto auto;">
+          <div style="min-width:0;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--brand-navy,#062C54);">
+              Token ${esc(r.tokenNo)} <span class="dc-ret-tag">RETURN</span>
+            </div>
+            <div style="font-size:11px;color:#475569;">${esc(r.partyName || 'RE-WASH / RETURN')}</div>
+          </div>
+          <strong style="font-size:13px;color:#BE123C;">${r.pcs} pcs</strong>
+          <button type="button" data-rrm="${idx}" style="border:none;background:none;color:#DC2626;font-size:14px;font-weight:700;cursor:pointer;padding:2px 6px;">✕</button>
+        </div>`).join('');
+
+      box.querySelectorAll('[data-rrm]').forEach(b => {
+        b.onclick = () => {
+          fState.returns.splice(Number(b.dataset.rrm), 1);
+          renderReturns();
+        };
+      });
+      updateSummary();
+    }
+
+    document.getElementById('dcf-back').onclick = () => openDcLotsScreen();
+    document.getElementById('dcf-manage-partners').onclick = () => openManageDcPartnersModal(renderPartners);
+    document.getElementById('dcf-date').onchange = (e) => { fState.date = e.target.value || todayLocal(); renderBills(); };
+    document.getElementById('dcf-note').oninput = (e) => { fState.note = caps(e.target.value); };
+
+    document.getElementById('dcf-d3').onclick = () => {
+      fState.daysBack = 3;
+      document.getElementById('dcf-d3').classList.add('active');
+      document.getElementById('dcf-d7').classList.remove('active');
+      renderBills();
+    };
+    document.getElementById('dcf-d7').onclick = () => {
+      fState.daysBack = 7;
+      document.getElementById('dcf-d7').classList.add('active');
+      document.getElementById('dcf-d3').classList.remove('active');
+      renderBills();
+    };
+
+    document.getElementById('dcf-selall').onclick = () => {
+      const allChecked = currentCandidates.length > 0 && currentCandidates.every(c => fState.selectedMap[c.txnId]?.checked);
+      currentCandidates.forEach(c => {
+        if (!fState.selectedMap[c.txnId]) fState.selectedMap[c.txnId] = { checked: !allChecked, pcs: c.dcQty };
+        else fState.selectedMap[c.txnId].checked = !allChecked;
+      });
+      renderBills();
+    };
+
+    document.getElementById('dcf-ret-add').onclick = () => {
+      const tokEl = document.getElementById('dcf-ret-tok');
+      const pcsEl = document.getElementById('dcf-ret-pcs');
+      const tok = caps(tokEl.value.trim());
+      const pcs = round2(pcsEl.value);
+      if (!tok || !pcs || pcs <= 0) {
+        showToast('Enter return token no. & clothes count');
+        return;
+      }
+      // Auto-find customer name from existing sales if matching token exists
+      const match = window.AppTxns.find(t => t.type !== 'PAYMENT' && caps(t.tokenNo || '').trim() === tok);
+      fState.returns.push({
+        tokenNo: tok,
+        outlet: match ? caps(match.outlet || '') : '',
+        txnId: match ? match.id : '',
+        partyName: match ? caps(match.partyName || 'CUSTOMER') : 'RE-WASH / RETURN',
+        pcs
+      });
+      tokEl.value = '';
+      pcsEl.value = '';
+      renderReturns();
+    };
+
+    document.getElementById('dcf-save-btn').onclick = async () => {
+      if (!AppDB.requireOnline()) return;
+      const entries = [];
+      currentCandidates.forEach(c => {
+        const st = fState.selectedMap[c.txnId];
+        if (st && st.checked && Number(st.pcs) > 0) {
+          entries.push({
+            txnId: c.txnId,
+            tokenNo: c.tokenNo,
+            outlet: c.outlet,
+            partyName: c.partyName,
+            billDate: c.date,
+            pcs: round2(st.pcs),
+            isReturn: false,
+            checkedBack: false
+          });
+        }
+      });
+      fState.returns.forEach(r => {
+        entries.push({
+          txnId: r.txnId || '',
+          tokenNo: r.tokenNo,
+          outlet: r.outlet || '',
+          partyName: r.partyName,
+          billDate: fState.date,
+          pcs: round2(r.pcs),
+          isReturn: true,
+          checkedBack: false
+        });
+      });
+
+      if (!entries.length) {
+        showToast('Select at least one bill or add a return item');
+        return;
+      }
+
+      const btn = document.getElementById('dcf-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'Saving Lot...';
+
+      try {
+        const lotNo = await allocateDcLotNo();
+        const totalPcs = round2(entries.reduce((s, e) => s + Number(e.pcs || 0), 0));
+        const user = window.AppUser || {};
+        const createdBy = user.name ? `${user.role} (${caps(user.name)})` : (user.role || 'Staff');
+
+        const docData = {
+          lotNo,
+          partnerName: caps(fState.partner),
+          date: fState.date || todayLocal(),
+          timeStr: nowTimeStr(),
+          entries,
+          totalPcs,
+          status: 'SENT',
+          note: caps(fState.note.trim()),
+          createdBy,
+          createdAt: AppDB.serverTimestamp(),
+          updatedAt: AppDB.serverTimestamp()
+        };
+        await dcLotsCol().add(docData);
+        showToast(`${lotNo} saved (${totalPcs} clothes)`);
+        openDcLotsScreen();
+      } catch {
+        btn.disabled = false;
+        btn.textContent = 'Save Dryclean Lot';
+        showToast('Failed to save lot');
+      }
+    };
+
+    renderPartners();
+    renderBills();
+    renderReturns();
+  }
+
+  function openDcLotDetail(lotId) {
+    const lot = window.AppDcLots.find(l => l.id === lotId);
+    if (!lot) { activeDcLotId = null; openDcLotsScreen(); return; }
+    activeDcLotId = lotId;
+
+    const isRec = caps(lot.status || '') === 'RECEIVED';
+    const entries = Array.isArray(lot.entries) ? lot.entries : [];
+    const checkedCount = entries.filter(e => e.checkedBack).length;
+
+    AppActions.openScreen(`
+      <div class="mod-header">
+        <button class="mod-back" id="dcd-back">←</button>
+        <div class="mod-title">${esc(caps(lot.lotNo || 'DC LOT'))}</div>
+      </div>
+      <div class="mod-body" style="padding-bottom:36px;">
+        <div class="dc-card">
+          <div class="dc-lot-top">
+            <div>
+              <div style="font-size:15.5px;font-weight:700;color:var(--brand-navy,#062C54);">${esc(caps(lot.partnerName || 'DRYCLEANER'))}</div>
+              <div class="dc-lot-meta">${fmtDate(lot.date)}${lot.timeStr ? ' • ' + esc(lot.timeStr) : ''} • ${round2(lot.totalPcs || 0)} clothes</div>
+            </div>
+            <span class="dc-lot-badge ${isRec ? 'RECEIVED' : 'SENT'}">${isRec ? '✓ RECEIVED' : '⏳ SENT'}</span>
+          </div>
+          ${lot.note ? `<div style="font-size:11.5px;color:#475569;margin-top:7px;"><strong>Note:</strong> ${esc(caps(lot.note))}</div>` : ''}
+          ${lot.createdBy ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:5px;">Sent by ${esc(lot.createdBy)}${lot.receivedAtStr ? ` • Received ${esc(lot.receivedAtStr)}` : ''}</div>` : ''}
+        </div>
+
+        <div class="dc-card" style="padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:13px;color:var(--brand-navy,#062C54);">Recheck Clothes (${checkedCount}/${entries.length})</strong>
+            <span style="font-size:10.5px;color:#64748b;">Tap to tick returned items</span>
+          </div>
+          <div id="dcd-entries">
+            ${entries.map((e, idx) => `
+              <div class="dc-recheck-row ${e.checkedBack ? 'done' : ''}" data-eidx="${idx}">
+                <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+                  <input type="checkbox" ${e.checkedBack ? 'checked' : ''} style="width:18px;height:18px;accent-color:#16A34A;pointer-events:none;" />
+                  <div style="min-width:0;">
+                    <div class="dc-rc-name" style="font-size:13px;font-weight:700;color:var(--brand-navy,#062C54);">
+                      ${esc(caps(e.partyName || 'CUSTOMER'))} ${e.isReturn ? '<span class="dc-ret-tag">RETURN</span>' : ''}
+                    </div>
+                    <div style="font-size:11px;color:#64748b;">Token: <strong>${esc(formatTokenWithOutlet(e.tokenNo, e.outlet) || '—')}</strong></div>
+                  </div>
+                </div>
+                <strong style="font-size:13px;color:${e.isReturn ? '#BE123C' : '#062C54'};white-space:nowrap;">${round2(e.pcs)} pcs</strong>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="pos-det-actions">
+          <button type="button" id="dcd-toggle-rec" style="grid-column:1/-1;height:45px;border:none;border-radius:11px;background:${isRec ? '#64748B' : '#16A34A'};color:#fff;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;">
+            ${isRec ? 'Re-open as Sent (Not Received)' : '✓ Mark Complete Order Received'}
+          </button>
+          <button type="button" class="btn-primary" id="dcd-wa-btn">Share List on WhatsApp</button>
+          <button type="button" class="btn-danger" id="dcd-del-btn">Delete Lot</button>
+        </div>
+      </div>
+    `);
+
+    document.getElementById('dcd-back').onclick = () => { activeDcLotId = null; openDcLotsScreen(); };
+
+    document.querySelectorAll('#dcd-entries .dc-recheck-row').forEach(row => {
+      row.onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        const idx = Number(row.dataset.eidx);
+        const updated = entries.map((e, i) => i === idx ? { ...e, checkedBack: !e.checkedBack } : e);
+        try {
+          await dcLotsCol().doc(lot.id).update({ entries: updated, updatedAt: AppDB.serverTimestamp() });
+        } catch { showToast('Could not update tick'); }
+      };
+    });
+
+    document.getElementById('dcd-toggle-rec').onclick = async () => {
+      if (!AppDB.requireOnline()) return;
+      const nextSt = isRec ? 'SENT' : 'RECEIVED';
+      const updatedEntries = nextSt === 'RECEIVED'
+        ? entries.map(e => ({ ...e, checkedBack: true }))
+        : entries;
+      const recStamp = nextSt === 'RECEIVED' ? `${fmtDate(todayLocal())} ${nowTimeStr()}` : '';
+      try {
+        await dcLotsCol().doc(lot.id).update({
+          status: nextSt,
+          entries: updatedEntries,
+          receivedAtStr: recStamp,
+          updatedAt: AppDB.serverTimestamp()
+        });
+        showToast(nextSt === 'RECEIVED' ? `${lot.lotNo} marked Complete Received` : `${lot.lotNo} marked Sent`);
+      } catch { showToast('Failed to update lot status'); }
+    };
+
+    document.getElementById('dcd-wa-btn').onclick = () => {
+      const lines = [
+        `*${window.AppBranding.shopName || DEFAULT_SHOP_NAME}* — Dryclean Lot`,
+        `*${caps(lot.lotNo)}* | ${caps(lot.partnerName)}`,
+        `Date: ${fmtDate(lot.date)}${lot.timeStr ? ' • ' + lot.timeStr : ''}`,
+        `----------------------------`
+      ];
+      entries.forEach((e, i) => {
+        const tok = formatTokenWithOutlet(e.tokenNo, e.outlet) || '—';
+        lines.push(`${i + 1}. ${tok} — ${caps(e.partyName)} (${round2(e.pcs)} pcs)${e.isReturn ? ' [RETURN]' : ''}`);
+      });
+      lines.push(`----------------------------`);
+      lines.push(`*Total Clothes: ${round2(lot.totalPcs || 0)} pcs*`);
+      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener');
+    };
+
+    document.getElementById('dcd-del-btn').onclick = async () => {
+      if (!AppDB.requireOnline()) return;
+      if (!confirm(`Delete ${lot.lotNo}? (Its bills will become available to send again.)`)) return;
+      try {
+        await dcLotsCol().doc(lot.id).delete();
+        activeDcLotId = null;
+        showToast(`${lot.lotNo} deleted`);
+        openDcLotsScreen();
+      } catch { showToast('Failed to delete lot'); }
+    };
+  }
+
+  function openDcLotsScreen() {
+    activeDcLotId = null;
+    const lots = window.AppDcLots.slice().sort((a, b) => {
+      const da = toYmd(a.date || a.createdAt);
+      const db = toYmd(b.date || b.createdAt);
+      if (da !== db) return db.localeCompare(da);
+      return tsMs(b) - tsMs(a);
+    });
+
+    const sentCount = lots.filter(l => caps(l.status || '') !== 'RECEIVED').length;
+    const recCount = lots.length - sentCount;
+    const shown = lots.filter(l => {
+      if (dcListFilter === 'SENT') return caps(l.status || '') !== 'RECEIVED';
+      if (dcListFilter === 'RECEIVED') return caps(l.status || '') === 'RECEIVED';
+      return true;
+    });
+
+    AppActions.openScreen(`
+      <div class="mod-header">
+        <button class="mod-back" id="dcl-back">←</button>
+        <div class="mod-title">DRYCLEAN LOTS</div>
+        <button type="button" id="dcl-new-btn" style="margin-left:auto;height:34px;padding:0 12px;border:none;border-radius:9px;background:#FF5714;color:#fff;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;">+ Send Lot</button>
+      </div>
+      <div class="mod-body" style="padding-bottom:44px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <div style="display:flex;gap:6px;" id="dcl-filters">
+            <button type="button" class="f-chip ${dcListFilter === 'SENT' ? 'active' : ''}" data-df="SENT">Out (${sentCount})</button>
+            <button type="button" class="f-chip ${dcListFilter === 'RECEIVED' ? 'active' : ''}" data-df="RECEIVED">Received (${recCount})</button>
+            <button type="button" class="f-chip ${dcListFilter === 'ALL' ? 'active' : ''}" data-df="ALL">All (${lots.length})</button>
+          </div>
+          <button type="button" class="pos-link-btn" id="dcl-partners-btn">Partners</button>
+        </div>
+
+        <div id="dcl-list">
+          ${shown.length ? shown.map(l => {
+            const isRec = caps(l.status || '') === 'RECEIVED';
+            const entries = Array.isArray(l.entries) ? l.entries : [];
+            const retCnt = entries.filter(e => e.isReturn).length;
+            const tokPreview = entries.slice(0, 5).map(e => `${e.tokenNo || e.partyName}(${round2(e.pcs)})${e.isReturn ? '↺' : ''}`).join(', ') + (entries.length > 5 ? ` +${entries.length - 5} more` : '');
+            return `
+              <div class="dc-lot-card ${isRec ? 'is-rec' : ''}" data-lid="${esc(l.id)}">
+                <div class="dc-lot-top">
+                  <div class="dc-lot-no">${esc(caps(l.lotNo || 'DC'))} • ${esc(caps(l.partnerName || 'PARTNER'))}</div>
+                  <span class="dc-lot-badge ${isRec ? 'RECEIVED' : 'SENT'}">${isRec ? '✓ RECEIVED' : '⏳ OUT'}</span>
+                </div>
+                <div class="dc-lot-meta">${fmtDate(l.date)}${l.timeStr ? ' • ' + esc(l.timeStr) : ''} • <strong>${round2(l.totalPcs || 0)} clothes</strong> (${entries.length} ${entries.length === 1 ? 'token' : 'tokens'}${retCnt ? `, ${retCnt} return` : ''})</div>
+                ${tokPreview ? `<div class="dc-lot-tokens">${esc(tokPreview)}</div>` : ''}
+              </div>`;
+          }).join('') : `
+            <div class="card empty-state" style="padding:26px 14px;text-align:center;">
+              <p style="margin:0;font-weight:600;color:var(--brand-navy,#062C54);">${lots.length ? 'No lots in this tab' : 'No dryclean lots yet'}</p>
+              <small style="color:#64748b;">Tap "+ Send Lot" when sending clothes to your drycleaner</small>
+            </div>`}
+        </div>
+      </div>
+    `);
+
+    document.getElementById('dcl-back').onclick = () => AppActions.closeScreen();
+    document.getElementById('dcl-new-btn').onclick = () => openNewDcLotForm();
+    document.getElementById('dcl-partners-btn').onclick = () => openManageDcPartnersModal();
+    document.getElementById('dcl-filters').onclick = (e) => {
+      const b = e.target.closest('.f-chip');
+      if (!b) return;
+      dcListFilter = b.dataset.df;
+      openDcLotsScreen();
+    };
+    document.querySelectorAll('#dcl-list .dc-lot-card').forEach(c => {
+      c.onclick = () => openDcLotDetail(c.dataset.lid);
+    });
+  }
+
+  function refreshDcUI() {
+    updateDcHomeBadge();
+    relabelAddTxnButton();
+    const mod = document.getElementById('module-screen');
+    if (!mod || mod.classList.contains('hidden')) return;
+    if (activeDcLotId && document.getElementById('dcd-entries')) {
+      openDcLotDetail(activeDcLotId);
+    } else if (document.getElementById('dcl-list')) {
+      openDcLotsScreen();
+    }
+  }
+
   function refreshPosUI() {
     renderTransactions();
     if (activeTxnId && !document.getElementById('pos-form') && !document.querySelector('.pos-modal-bg') && !document.querySelector('.pb-modal-bg')) {
@@ -4788,7 +5621,8 @@
     }
   }
 
-  ['add-new-sale', 'add-txn', 'add-sale', 'new-sale'].forEach(a => AppActions.register(a, () => openPosForm(null)));
+  ['add-new-sale', 'add-sale', 'new-sale'].forEach(a => AppActions.register(a, () => openPosForm(null)));
+  ['add-txn', 'open-dc-lots', 'dc-lots'].forEach(a => AppActions.register(a, () => openDcLotsScreen()));
   AppActions.register('open-txn', ({ id }) => { if (id) openTxnDetail(id); });
   AppActions.register('toggle-paid', ({ id }) => { if (id) toggleTxnReceived(id); });
   AppActions.register('toggle-ready', ({ id }) => { if (id) toggleTxnReady(id); });
@@ -4876,4 +5710,22 @@
     window.AppTxns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     refreshPosUI();
   }, () => showToast('Could not load transactions'));
+
+  // Live Firestore sync: Dryclean Partners & Lots
+  AppDB.collections.meta.doc('dc_partners').onSnapshot((doc) => {
+    if (!doc.exists) return;
+    const d = doc.data() || {};
+    if (Array.isArray(d.list) && d.list.length) {
+      dcPartners = Array.from(new Set(d.list.map(x => caps(x).trim()).filter(Boolean)));
+      try { localStorage.setItem(DC_PARTNERS_CACHE, JSON.stringify(dcPartners)); } catch {}
+    }
+  }, () => {});
+
+  dcLotsCol().onSnapshot((snap) => {
+    window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    refreshDcUI();
+  }, () => {});
+
+  setTimeout(relabelAddTxnButton, 250);
+  setTimeout(relabelAddTxnButton, 1200);
 })();
