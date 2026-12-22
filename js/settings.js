@@ -187,6 +187,24 @@
         padding: 13px 14px; margin-bottom: 10px; cursor: pointer;
         background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 14px;
       }
+      .st-field { margin-bottom: 10px; }
+      .st-textarea {
+        width: 100%; padding: 8px 10px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
+        font-family: inherit; font-size: 12.5px; color: var(--brand-navy, #062C54);
+        box-sizing: border-box; resize: vertical; line-height: 1.4;
+      }
+      .st-img-box {
+        display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+        border: 1px solid var(--brand-border, #DCECEF); border-radius: 10px; background: #f8fcfd;
+      }
+      .st-thumb {
+        width: 56px; height: 44px; border-radius: 7px; border: 1px solid #cbd5e1;
+        background: #fff; display: flex; align-items: center; justify-content: center;
+        font-size: 10px; font-weight: 700; color: #94a3b8; overflow: hidden; flex-shrink: 0;
+      }
+      .st-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+      .st-img-acts { display: flex; gap: 6px; flex-wrap: wrap; }
     `;
     document.head.appendChild(s);
   }
@@ -585,10 +603,140 @@
     };
   }
 
+  function safeImgUrl(url) {
+    const s = String(url || '').trim();
+    if (s.startsWith('data:image/') || s.startsWith('https://')) return s;
+    return '';
+  }
+
+  function compressImgForBranding(file, maxW, maxH, asPng) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const sc = Math.min(1, maxW / img.width, maxH / img.height);
+          const cw = Math.max(1, Math.round(img.width * sc));
+          const ch = Math.max(1, Math.round(img.height * sc));
+          const c = document.createElement('canvas');
+          c.width = cw; c.height = ch;
+          const ctx = c.getContext('2d');
+          if (!asPng) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, cw, ch);
+          }
+          ctx.drawImage(img, 0, 0, cw, ch);
+          let out = asPng ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85);
+          if (out.length > 180000) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, cw, ch);
+            ctx.drawImage(img, 0, 0, cw, ch);
+            out = c.toDataURL('image/jpeg', 0.72);
+          }
+          resolve(out);
+        };
+        img.onerror = () => reject(new Error('Invalid image'));
+        img.src = ev.target.result;
+      };
+      reader.onerror = () => reject(new Error('Read failed'));
+      reader.readAsDataURL(file);
+    });
+  }
+
   function renderShopTab(host) {
     const lastTok = Number((window.AppCounters && window.AppCounters.lastBillNo) || 0);
     const b = window.AppBranding || {};
+    let draftLogo = b.logo || '';
+    let draftQr = b.qrImage || '';
+    let draftSign = b.signature || '';
+
+    const defaultTerms = [
+      '1. Dryclean clothes require atleast 5 working days to get ready.',
+      '2. No guarantee for stone-work, Tikli and Moti.',
+      '3. Any Damage payable is 50% of cost, maximum upto Rs.1,000/-.'
+    ].join('\n');
+
     host.innerHTML = `
+      <form class="st-card" id="st-shop-form">
+        <h4>Shop Bill Info, UPI QR &amp; Signature</h4>
+        <p class="st-muted">These details appear on every Service Bill photo and your Login screen. Syncs live to all devices.</p>
+
+        <div class="st-field">
+          <label class="st-label" for="st-sh-name">Shop Name *</label>
+          <input type="text" id="st-sh-name" class="st-input" value="${esc(b.shopName || 'Professional Laundrywala 01')}" required />
+        </div>
+
+        <div class="st-field">
+          <label class="st-label" for="st-sh-addr">Shop Address</label>
+          <input type="text" id="st-sh-addr" class="st-input" value="${esc(b.address || '')}" placeholder="Shop no., landmark, area, city-pin" />
+        </div>
+
+        <div class="st-row2">
+          <div>
+            <label class="st-label" for="st-sh-phone">Phone No.</label>
+            <input type="tel" id="st-sh-phone" class="st-input" value="${esc(b.phone || '')}" placeholder="8530016003" />
+          </div>
+          <div>
+            <label class="st-label" for="st-sh-upi">UPI ID (Dynamic QR)</label>
+            <input type="text" id="st-sh-upi" class="st-input" value="${esc(b.upiId || '')}" placeholder="name@okaxis" />
+          </div>
+        </div>
+
+        <div class="st-field">
+          <label class="st-label" for="st-sh-email">Email</label>
+          <input type="email" id="st-sh-email" class="st-input" value="${esc(b.email || '')}" placeholder="shop@gmail.com" />
+        </div>
+
+        <div class="st-field">
+          <label class="st-label" for="st-sh-signlbl">Signature Label</label>
+          <input type="text" id="st-sh-signlbl" class="st-input" value="${esc(b.signLabel || 'For Professional Laundrywala')}" placeholder="For Professional Laundrywala" />
+        </div>
+
+        <div class="st-field">
+          <label class="st-label">Business Logo</label>
+          <div class="st-img-box">
+            <div class="st-thumb" id="st-logo-thumb">${safeImgUrl(draftLogo) ? `<img src="${safeImgUrl(draftLogo)}" alt="Logo" />` : 'LOGO'}</div>
+            <div class="st-img-acts">
+              <button type="button" class="st-btn sm" id="st-logo-up">Upload Logo</button>
+              <button type="button" class="st-btn sm danger" id="st-logo-rm" ${draftLogo ? '' : 'style="display:none;"'}>Remove</button>
+            </div>
+            <input type="file" id="st-logo-file" accept="image/*" style="display:none;" />
+          </div>
+        </div>
+
+        <div class="st-field">
+          <label class="st-label">Static UPI QR Image (Optional)</label>
+          <div class="st-img-box">
+            <div class="st-thumb" id="st-qr-thumb">${safeImgUrl(draftQr) ? `<img src="${safeImgUrl(draftQr)}" alt="QR" />` : 'QR'}</div>
+            <div class="st-img-acts">
+              <button type="button" class="st-btn sm" id="st-qr-up">Upload QR</button>
+              <button type="button" class="st-btn sm danger" id="st-qr-rm" ${draftQr ? '' : 'style="display:none;"'}>Remove</button>
+            </div>
+            <input type="file" id="st-qr-file" accept="image/*" style="display:none;" />
+          </div>
+          <small style="display:block;font-size:10.5px;color:#64748b;margin-top:3px;">Leave blank to auto-generate dynamic amount QR from your UPI ID above.</small>
+        </div>
+
+        <div class="st-field">
+          <label class="st-label">Signature Image (Optional)</label>
+          <div class="st-img-box">
+            <div class="st-thumb" id="st-sign-thumb">${safeImgUrl(draftSign) ? `<img src="${safeImgUrl(draftSign)}" alt="Sign" />` : 'SIGN'}</div>
+            <div class="st-img-acts">
+              <button type="button" class="st-btn sm" id="st-sign-up">Upload Sign</button>
+              <button type="button" class="st-btn sm danger" id="st-sign-rm" ${draftSign ? '' : 'style="display:none;"'}>Remove</button>
+            </div>
+            <input type="file" id="st-sign-file" accept="image/*" style="display:none;" />
+          </div>
+        </div>
+
+        <div class="st-field">
+          <label class="st-label" for="st-sh-terms">Terms And Conditions (one per line)</label>
+          <textarea id="st-sh-terms" class="st-textarea" rows="4">${esc(typeof b.terms === 'string' && b.terms.trim() ? b.terms : defaultTerms)}</textarea>
+        </div>
+
+        <button type="submit" class="st-btn orange full" id="st-save-shop">Save Shop Details</button>
+      </form>
+
       <div class="st-card">
         <h4>Token Number Counter</h4>
         <p class="st-muted">Next new bill automatically uses <strong>Last Token + 1</strong>. Change this if you want to jump to a specific token sequence.</p>
@@ -604,17 +752,82 @@
         </div>
         <button type="button" class="st-btn primary full" id="st-save-tok">Save Token Counter</button>
       </div>
-
-      <div class="st-card">
-        <h4>Shop Bill Info, UPI QR &amp; Signature</h4>
-        <p class="st-muted">
-          <strong>${esc(b.shopName || 'Professional Laundrywala 01')}</strong><br>
-          ${esc(b.address || 'Not set')}<br>
-          Phone: ${esc(b.phone || '—')} &nbsp;•&nbsp; UPI: <strong>${esc(b.upiId || 'Not set')}</strong>
-        </p>
-        <button type="button" class="st-btn navy full" id="st-open-sync">Open Sync &amp; Bulk Import</button>
-      </div>
     `;
+
+    const wireUpload = (upSel, fileSel, rmSel, thumbSel, label, maxW, maxH, asPng, setter) => {
+      host.querySelector(upSel).onclick = () => host.querySelector(fileSel).click();
+      host.querySelector(fileSel).onchange = async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        try {
+          const url = await compressImgForBranding(f, maxW, maxH, asPng);
+          setter(url);
+          host.querySelector(thumbSel).innerHTML = `<img src="${url}" alt="${label}" />`;
+          host.querySelector(rmSel).style.display = '';
+        } catch { toast('Could not read image'); }
+      };
+      host.querySelector(rmSel).onclick = () => {
+        setter('');
+        host.querySelector(thumbSel).textContent = label;
+        host.querySelector(rmSel).style.display = 'none';
+      };
+    };
+
+    wireUpload('#st-logo-up', '#st-logo-file', '#st-logo-rm', '#st-logo-thumb', 'LOGO', 220, 220, true, v => { draftLogo = v; });
+    wireUpload('#st-qr-up', '#st-qr-file', '#st-qr-rm', '#st-qr-thumb', 'QR', 280, 280, false, v => { draftQr = v; });
+    wireUpload('#st-sign-up', '#st-sign-file', '#st-sign-rm', '#st-sign-thumb', 'SIGN', 320, 140, true, v => { draftSign = v; });
+
+    host.querySelector('#st-shop-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!AppDB.requireOnline()) return;
+
+      const shopName = host.querySelector('#st-sh-name').value.trim() || 'Professional Laundrywala 01';
+      const address = host.querySelector('#st-sh-addr').value.trim();
+      const phone = host.querySelector('#st-sh-phone').value.trim();
+      const upiId = host.querySelector('#st-sh-upi').value.trim();
+      const email = host.querySelector('#st-sh-email').value.trim();
+      const signLabel = host.querySelector('#st-sh-signlbl').value.trim() || 'For Professional Laundrywala';
+      const terms = host.querySelector('#st-sh-terms').value.trim();
+
+      const btn = host.querySelector('#st-save-shop');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+
+      try {
+        await AppDB.collections.meta.doc('branding').set(
+          {
+            shopName, address, phone, upiId, email, signLabel, terms,
+            logo: draftLogo,
+            qrImage: draftQr,
+            signature: draftSign,
+            updatedAt: AppDB.serverTimestamp()
+          },
+          { merge: true }
+        );
+
+        window.AppBranding = window.AppBranding || {};
+        Object.assign(window.AppBranding, {
+          shopName, address, phone, upiId, email, signLabel, terms,
+          logo: draftLogo, qrImage: draftQr, signature: draftSign
+        });
+        try {
+          if (draftLogo) localStorage.setItem('avm_brand_logo', draftLogo);
+          else localStorage.removeItem('avm_brand_logo');
+          localStorage.setItem('avm_shop_info', JSON.stringify({
+            shopName, address, phone, email, signLabel, upiId,
+            qrImage: draftQr, signature: draftSign, terms
+          }));
+        } catch {}
+
+        toast('Shop details saved');
+      } catch {
+        toast('Failed to save shop details');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Shop Details';
+      }
+    };
 
     const tokInp = host.querySelector('#st-last-tok');
     const nextInp = host.querySelector('#st-next-tok');
@@ -637,11 +850,6 @@
       } catch {
         toast('Failed to update token counter');
       }
-    };
-
-    host.querySelector('#st-open-sync').onclick = () => {
-      settingsOpen = false;
-      AppActions.trigger('open-sync');
     };
   }
 
