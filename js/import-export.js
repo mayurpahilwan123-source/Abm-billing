@@ -1,0 +1,1784 @@
+(function () {
+  if (window.__importExportLoaded) return;
+  window.__importExportLoaded = true;
+
+  if (!window.AppDB || !AppDB.db || !AppDB.collections) return;
+
+  window.AppParties = window.AppParties || [];
+  window.AppTxns = window.AppTxns || [];
+  window.AppItems = window.AppItems || [];
+
+  const DEFAULT_DISPATCH_PATH = 'artifacts/plw-dispatch-v1/public/data/customers';
+  const PROBE_PATHS = [
+    'artifacts/plw-dispatch-v1/public/data/customers',
+    'artifacts/plw-dispatch-v1/public/customers',
+    'artifacts/plw-dispatch-v1/public/data/parties',
+    'artifacts/plw-dispatch-v1/public/data/clients',
+    'artifacts/plw-dispatch-v1/public/data/users'
+  ];
+
+  const state = {
+    metaLoaded: false,
+    partiesLoaded: false,
+    latestParties: [],
+    dispatchLoaded: false,
+    dispatchPath: DEFAULT_DISPATCH_PATH,
+    autoSync: true,
+    seenIds: new Set(),
+    dispatchDocs: [],
+    dispatchError: '',
+    lastSyncedAt: '',
+    syncing: false,
+    probeDone: false,
+    unsubDispatch: null,
+    activeTab: 'dispatch',
+    modalOpen: false
+  };
+
+  // --- Shared helpers ---
+  function esc(str) {
+    return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+  function caps(str) {
+    return String(str == null ? '' : str).toUpperCase();
+  }
+  function round2(n) {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+  function fmtRs(n) {
+    return '₹ ' + Math.abs(round2(n)).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function todayLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+  function normPhoneKey(phone) {
+    const d = String(phone || '').replace(/\D/g, '');
+    if (d.length >= 10) return d.slice(-10);
+    return d.length >= 7 ? d : '';
+  }
+  function cleanPhoneDisplay(phone) {
+    const raw = String(phone || '').trim();
+    if (!raw) return '';
+    const d = raw.replace(/\D/g, '');
+    if (d.length === 10) return d;
+    if (d.length === 12 && d.startsWith('91')) return d.slice(2);
+    if (d.length === 11 && d.startsWith('0')) return d.slice(1);
+    return d.length >= 7 ? d : '';
+  }
+  function normNameKey(name) {
+    return caps(name).replace(/\s+/g, ' ').trim();
+  }
+  function safeDocIdPart(id) {
+    return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 90);
+  }
+  function parseAmount(val) {
+    if (val == null) return 0;
+    let s = String(val).trim();
+    if (!s) return 0;
+    let neg = false;
+    if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+    s = s.replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '').replace(/dr$/i, '').trim();
+    if (/cr$/i.test(s)) { neg = true; s = s.replace(/cr$/i, '').trim(); }
+    const n = parseFloat(s);
+    if (!Number.isFinite(n)) return 0;
+    return round2(neg ? -Math.abs(n) : n);
+  }
+  function parseTokenNum(val) {
+    const s = String(val == null ? '' : val).trim();
+    if (!/^\d+$/.test(s)) return null;
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  function parseFlexibleDate(val) {
+    const s = String(val || '').trim();
+    if (!s) return todayLocal();
+    // YYYY-MM-DD or ISO
+    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+    // DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY (Indian default)
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+    if (m) {
+      let dd = parseInt(m[1], 10);
+      let mm = parseInt(m[2], 10);
+      let yy = parseInt(m[3], 10);
+      if (yy < 100) yy += 2000;
+      if (mm > 12 && dd <= 12) { const tmp = dd; dd = mm; mm = tmp; }
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        return `${yy}-${pad(mm)}-${pad(dd)}`;
+      }
+    }
+    // DD MMM YYYY (e.g. 05 Dec 2026 / 5-Dec-26)
+    const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+    m = s.match(/^(\d{1,2})[\s\-/]+([a-zA-Z]{3,4})[\s\-/,]+(\d{2,4})/);
+    if (m) {
+      const dd = parseInt(m[1], 10);
+      const mon = months[m[2].toLowerCase()];
+      let yy = parseInt(m[3], 10);
+      if (yy < 100) yy += 2000;
+      if (mon && dd >= 1 && dd <= 31) return `${yy}-${pad(mon)}-${pad(dd)}`;
+    }
+    const parsed = Date.parse(s);
+    if (!Number.isNaN(parsed)) {
+      const d = new Date(parsed);
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    return todayLocal();
+  }
+  function isOwner() {
+    return Boolean(window.AppUser && window.AppUser.role === 'Owner');
+  }
+  function canImportExport() {
+    if (window.AppRoles && typeof AppRoles.can === 'function') return AppRoles.can('importExport');
+    return isOwner();
+  }
+  function arrayUnionFn(arr) {
+    if (window.firebase && firebase.firestore && firebase.firestore.FieldValue && firebase.firestore.FieldValue.arrayUnion) {
+      return firebase.firestore.FieldValue.arrayUnion.apply(firebase.firestore.FieldValue, arr);
+    }
+    return null;
+  }
+  function toast(msg) {
+    if (typeof showToast === 'function') showToast(msg);
+  }
+  function safeExpireAt(total, paid, status) {
+    if (status === 'PAID' && Math.abs(round2(total - paid)) <= 0.01 && AppDB.getExpireAt) {
+      return AppDB.getExpireAt('PAID');
+    }
+    return null;
+  }
+  function isValidCollectionPath(path) {
+    const parts = String(path || '').trim().split('/').filter(Boolean);
+    return parts.length >= 1 && parts.length % 2 === 1;
+  }
+
+  // --- Styles ---
+  if (!document.getElementById('ie-module-css')) {
+    const st = document.createElement('style');
+    st.id = 'ie-module-css';
+    st.textContent = `
+      .ie-entry-strip {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        margin-bottom: 10px; padding: 9px 12px; border-radius: 12px;
+        background: #ffffff; border: 1px solid var(--brand-border, #DCECEF);
+        box-shadow: 0 2px 8px rgba(6,44,84,0.04);
+      }
+      .ie-entry-info { min-width: 0; font-size: 12px; color: var(--brand-navy, #062C54); font-weight: 600; }
+      .ie-entry-info small { display: block; font-size: 10.5px; color: #64748b; font-weight: 500; margin-top: 1px; }
+      .ie-entry-btn {
+        border: 1px solid var(--brand-teal, #0097A7); background: var(--brand-teal-light, #E0F7FA);
+        color: var(--brand-navy, #062C54); border-radius: 9px; padding: 6px 11px;
+        font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      }
+      .ie-entry-btn:active { transform: scale(0.95); }
+
+      .ie-tabs {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px;
+      }
+      .ie-tab {
+        height: 36px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      }
+      .ie-tab.active {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+      }
+      .ie-card {
+        background: #fff; border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 14px; padding: 14px; margin-bottom: 12px;
+      }
+      .ie-card h4 { margin: 0 0 6px; font-size: 14px; color: var(--brand-navy, #062C54); }
+      .ie-muted { font-size: 12px; color: #64748b; line-height: 1.45; margin: 0 0 10px; }
+      .ie-status-pill {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-bottom: 10px;
+      }
+      .ie-status-pill.ok { background: #dcfce7; color: #15803d; }
+      .ie-status-pill.warn { background: #fef3c7; color: #b45309; }
+      .ie-status-pill.err { background: #ffe4e6; color: #be123c; }
+      .ie-input {
+        width: 100%; height: 40px; padding: 0 11px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
+        font-family: inherit; font-size: 12.5px; color: var(--brand-navy, #062C54);
+        box-sizing: border-box;
+      }
+      .ie-btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+      .ie-btn {
+        height: 42px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px;
+      }
+      .ie-btn.full { width: 100%; margin-top: 8px; }
+      .ie-btn.primary {
+        background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); color: #fff;
+      }
+      .ie-btn.orange {
+        background: linear-gradient(135deg, var(--brand-orange, #FF5714) 0%, #E04306 100%);
+        border: none; color: #fff;
+      }
+      .ie-btn.navy {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+      }
+      .ie-btn:disabled { opacity: 0.58; }
+      .ie-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
+      .ie-kpi { background: var(--brand-bg, #F3F9FA); border-radius: 10px; padding: 8px 6px; text-align: center; }
+      .ie-kpi small { display: block; font-size: 10px; color: #64748b; }
+      .ie-kpi strong { font-size: 13.5px; color: var(--brand-navy, #062C54); }
+      .ie-toggle-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 9px 0; border-top: 1px solid #eef4f6; font-size: 12.5px; font-weight: 600; color: var(--brand-navy, #062C54);
+      }
+      .ie-check-list {
+        max-height: 240px; overflow-y: auto; border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 11px; margin-top: 8px; background: #fff;
+      }
+      .ie-check-row {
+        display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center;
+        padding: 9px 10px; border-bottom: 1px solid #eef4f6; cursor: pointer;
+      }
+      .ie-check-row:last-child { border-bottom: none; }
+      .ie-check-row.dup { opacity: 0.55; background: #f8fafc; }
+      .ie-check-name { font-size: 12.5px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .ie-check-sub { font-size: 10.5px; color: #64748b; margin-top: 1px; }
+      .ie-tag { font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 999px; }
+      .ie-tag.new { background: #dcfce7; color: #15803d; }
+      .ie-tag.dup { background: #e2e8f0; color: #475569; }
+      .ie-tag.due { background: #ffe4e6; color: #be123c; }
+      .ie-map-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px; }
+      .ie-map-item label { display: block; font-size: 10px; color: #64748b; font-weight: 600; margin-bottom: 2px; }
+      .ie-map-item select {
+        width: 100%; height: 34px; border-radius: 8px; border: 1px solid #cbd5e1;
+        font-family: inherit; font-size: 11.5px; background: #fff; color: var(--brand-navy, #062C54);
+      }
+      .ie-progress {
+        margin-top: 8px; font-size: 12px; font-weight: 700; color: var(--brand-teal, #0097A7);
+        text-align: center;
+      }
+      .ie-file-input { display: none; }
+      .ie-menu-card {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 13px 14px; margin-bottom: 10px; cursor: pointer;
+        background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 14px;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  // --- Dispatch Customer Mapping ---
+  function extractDispatchCustomer(docId, data) {
+    if (!data || typeof data !== 'object') return null;
+    const rawName = data.name || data.customerName || data.partyName || data.customer || data.fullName || '';
+    const name = caps(String(rawName).trim());
+    const phone = cleanPhoneDisplay(data.phone || data.mobile || data.phoneNo || data.contact || data.mobileNo || '');
+    const flat = String(data.flat || data.flatNo || data.wing || data.flatWing || '').trim();
+    const society = String(data.society || data.societyAddress || data.building || data.area || '').trim();
+    let address = [flat, society].filter(Boolean).join(', ');
+    if (!address) address = String(data.address || '').trim();
+    address = caps(address);
+    const notes = caps(String(data.notes || data.note || '').trim());
+    if (!name && !phone) return null;
+    return {
+      dispatchId: String(docId),
+      name: name || ('CUSTOMER ' + phone.slice(-4)),
+      phone,
+      address,
+      notes
+    };
+  }
+
+  function findMatchingParty(cand, existingList) {
+    const dspId = cand.dispatchId;
+    if (dspId) {
+      const byDsp = existingList.find(p => p.dispatchId === dspId || p.id === 'dsp_' + safeDocIdPart(dspId));
+      if (byDsp) return { match: byDsp, reason: 'DISPATCH_ID' };
+    }
+    const pKey = normPhoneKey(cand.phone);
+    if (pKey) {
+      const byPhone = existingList.find(p => normPhoneKey(p.phone) === pKey);
+      if (byPhone) return { match: byPhone, reason: 'PHONE' };
+    }
+    const nKey = normNameKey(cand.name);
+    if (nKey) {
+      const aKey = normNameKey(cand.address);
+      const byName = existingList.find(p => {
+        if (normNameKey(p.name) !== nKey) return false;
+        const epKey = normPhoneKey(p.phone);
+        if (!pKey || !epKey) return true;
+        return pKey === epKey && (!aKey || !p.address || normNameKey(p.address) === aKey);
+      });
+      if (byName) return { match: byName, reason: 'NAME' };
+    }
+    return null;
+  }
+
+  async function saveDispatchMeta(patch) {
+    try {
+      await AppDB.collections.meta.doc('dispatch_sync').set(
+        { ...patch, updatedAt: AppDB.serverTimestamp() },
+        { merge: true }
+      );
+    } catch {}
+  }
+
+  function countPendingDispatch(includeSeen = false) {
+    let newCount = 0;
+    let linkedCount = 0;
+    let skippedCount = 0;
+    state.dispatchDocs.forEach(c => {
+      if (!includeSeen && state.seenIds.has(c.dispatchId)) {
+        skippedCount++;
+        return;
+      }
+      const m = findMatchingParty(c, state.partiesLoaded ? state.latestParties : window.AppParties);
+      if (m) linkedCount++;
+      else newCount++;
+    });
+    return { newCount, linkedCount, skippedCount };
+  }
+
+  async function syncDispatchNow(options = {}) {
+    const manual = Boolean(options.manual);
+    const forceReset = Boolean(options.forceReset);
+
+    if (!navigator.onLine) {
+      if (manual) toast('Offline — connect to internet first');
+      return { added: 0, linked: 0 };
+    }
+    if (state.syncing || !state.partiesLoaded || !state.metaLoaded || !state.dispatchLoaded) {
+      return { added: 0, linked: 0 };
+    }
+    if (!state.dispatchDocs.length) {
+      if (manual) toast('No customers found at this Dispatch path');
+      return { added: 0, linked: 0 };
+    }
+
+    const workingParties = (state.partiesLoaded ? state.latestParties : window.AppParties).slice();
+    const toCreate = [];
+    const toBackfill = [];
+    const newlySeen = [];
+
+    for (const c of state.dispatchDocs) {
+      if (!forceReset && state.seenIds.has(c.dispatchId)) continue;
+      const hit = findMatchingParty(c, workingParties);
+      if (hit) {
+        newlySeen.push(c.dispatchId);
+        const ex = hit.match;
+        const patch = {};
+        if (!ex.dispatchId) patch.dispatchId = c.dispatchId;
+        if (!ex.phone && c.phone) patch.phone = c.phone;
+        if (!ex.address && c.address) patch.address = c.address;
+        if (Object.keys(patch).length > 0) {
+          toBackfill.push({ id: ex.id, patch });
+        }
+      } else {
+        const docId = 'dsp_' + safeDocIdPart(c.dispatchId);
+        const data = {
+          name: c.name,
+          phone: c.phone,
+          address: c.address,
+          openingBalance: 0,
+          notes: c.notes,
+          source: 'DISPATCH',
+          dispatchId: c.dispatchId,
+          createdAt: AppDB.serverTimestamp(),
+          updatedAt: AppDB.serverTimestamp()
+        };
+        toCreate.push({ docId, dispatchId: c.dispatchId, data });
+        workingParties.push({ id: docId, ...data });
+        newlySeen.push(c.dispatchId);
+      }
+    }
+
+    if (!toCreate.length && !toBackfill.length && !newlySeen.length) {
+      if (manual) toast('Already synced with Dispatch');
+      return { added: 0, linked: 0 };
+    }
+
+    // For Staff automatic sync, only perform small incremental transaction writes
+    const curRole = window.AppUser && window.AppUser.role;
+    if (!manual && !curRole) {
+      return { added: 0, linked: 0 };
+    }
+    if (!manual && curRole !== 'Owner' && toCreate.length > 15) {
+      return { added: 0, linked: 0 };
+    }
+
+    state.syncing = true;
+    try {
+      let added = 0;
+      // Small incremental set: use transaction so concurrent devices never overwrite edits
+      if (toCreate.length > 0 && toCreate.length <= 15 && toBackfill.length <= 10) {
+        for (const item of toCreate) {
+          const ref = AppDB.collections.parties.doc(item.docId);
+          const created = await AppDB.db.runTransaction(async (tx) => {
+            const snap = await tx.get(ref);
+            if (!snap.exists) {
+              tx.set(ref, item.data);
+              return true;
+            }
+            return false;
+          });
+          if (created) added++;
+        }
+        for (const bf of toBackfill) {
+          await AppDB.collections.parties.doc(bf.id).set(
+            { ...bf.patch, updatedAt: AppDB.serverTimestamp() },
+            { merge: true }
+          );
+        }
+      } else {
+        // Bulk initial sync (chunked Firestore batches of 350 ops max)
+        const ops = [];
+        toCreate.forEach(item => ops.push({ type: 'set', ref: AppDB.collections.parties.doc(item.docId), data: item.data, merge: false }));
+        toBackfill.forEach(bf => ops.push({ type: 'set', ref: AppDB.collections.parties.doc(bf.id), data: { ...bf.patch, updatedAt: AppDB.serverTimestamp() }, merge: true }));
+        for (let i = 0; i < ops.length; i += 350) {
+          const batch = AppDB.db.batch();
+          ops.slice(i, i + 350).forEach(op => {
+            if (op.merge) batch.set(op.ref, op.data, { merge: true });
+            else batch.set(op.ref, op.data);
+          });
+          await batch.commit();
+        }
+        added = toCreate.length;
+      }
+
+      // Persist seenIds so deleted Dispatch customers are NOT resurrected by auto-sync
+      newlySeen.forEach(id => state.seenIds.add(id));
+      const syncStamp = new Date().toISOString();
+      state.lastSyncedAt = syncStamp;
+      const metaPatch = {
+        collectionPath: state.dispatchPath,
+        lastSyncedAt: syncStamp
+      };
+      if (forceReset) {
+        metaPatch.seenIds = Array.from(state.seenIds);
+      } else if (newlySeen.length) {
+        const union = arrayUnionFn(newlySeen.slice(0, 500));
+        if (union && newlySeen.length <= 500) metaPatch.seenIds = union;
+        else metaPatch.seenIds = Array.from(state.seenIds);
+      }
+      await saveDispatchMeta(metaPatch);
+
+      if (added > 0) toast(`Synced ${added} customer${added === 1 ? '' : 's'} from Dispatch`);
+      else if (manual) toast(toBackfill.length ? `Linked ${toBackfill.length} existing customer(s)` : 'Already up to date');
+
+      updateEntryBadges();
+      if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
+      return { added, linked: toBackfill.length };
+    } catch (err) {
+      if (manual) toast('Dispatch sync failed — check rules/path');
+      return { added: 0, linked: 0 };
+    } finally {
+      state.syncing = false;
+    }
+  }
+
+  async function probeDispatchPath() {
+    if (state.probeDone || !navigator.onLine) return;
+    state.probeDone = true;
+    for (const p of PROBE_PATHS) {
+      if (p === state.dispatchPath) continue;
+      if (!isValidCollectionPath(p)) continue;
+      try {
+        const snap = await AppDB.db.collection(p).limit(1).get();
+        if (!snap.empty) {
+          const doc = snap.docs[0];
+          const parsed = extractDispatchCustomer(doc.id, doc.data());
+          if (parsed) {
+            state.dispatchPath = p;
+            await saveDispatchMeta({ collectionPath: p });
+            attachDispatchListener(p);
+            return;
+          }
+        }
+      } catch {}
+    }
+  }
+
+  function attachDispatchListener(path) {
+    if (state.unsubDispatch) {
+      try { state.unsubDispatch(); } catch {}
+      state.unsubDispatch = null;
+    }
+    state.dispatchError = '';
+    if (!isValidCollectionPath(path)) {
+      state.dispatchError = 'Invalid collection path (must have odd segments)';
+      state.dispatchLoaded = true;
+      state.dispatchDocs = [];
+      if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
+      return;
+    }
+    try {
+      state.unsubDispatch = AppDB.db.collection(path).onSnapshot((snap) => {
+        const list = [];
+        snap.docs.forEach(d => {
+          const parsed = extractDispatchCustomer(d.id, d.data());
+          if (parsed) list.push(parsed);
+        });
+        state.dispatchDocs = list;
+        state.dispatchLoaded = true;
+        state.dispatchError = '';
+
+        if (!list.length && !state.probeDone) {
+          probeDispatchPath();
+        }
+        updateEntryBadges();
+        if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
+        if (state.autoSync && list.length) {
+          syncDispatchNow({ manual: false });
+        }
+      }, (err) => {
+        state.dispatchLoaded = true;
+        state.dispatchError = (err && err.message) ? err.message : 'Could not read Dispatch path';
+        if (!state.probeDone) probeDispatchPath();
+        if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
+      });
+    } catch (err) {
+      state.dispatchLoaded = true;
+      state.dispatchError = (err && err.message) ? err.message : 'Invalid path';
+    }
+  }
+
+  // --- CSV Parser (handles BOM, quotes, embedded commas/newlines, auto-delimiter) ---
+  function detectDelimiter(sampleText) {
+    const firstLines = sampleText.split(/\r?\n/).slice(0, 6).join('\n');
+    const cComma = (firstLines.match(/,/g) || []).length;
+    const cSemi = (firstLines.match(/;/g) || []).length;
+    const cTab = (firstLines.match(/\t/g) || []).length;
+    if (cTab > cComma && cTab > cSemi) return '\t';
+    if (cSemi > cComma && cSemi > cTab) return ';';
+    return ',';
+  }
+
+  function parseCSV(text) {
+    let s = String(text || '');
+    if (s.charCodeAt(0) === 0xFEFF) s = s.slice(1);
+    const delim = detectDelimiter(s);
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (s[i + 1] === '"') { field += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delim) {
+          row.push(field.trim());
+          field = '';
+        } else if (ch === '\r') {
+          if (s[i + 1] === '\n') i++;
+          row.push(field.trim());
+          rows.push(row);
+          row = [];
+          field = '';
+        } else if (ch === '\n') {
+          row.push(field.trim());
+          rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += ch;
+        }
+      }
+    }
+    if (field.length || row.length) {
+      row.push(field.trim());
+      rows.push(row);
+    }
+    return rows.filter(r => r.some(c => String(c).trim() !== ''));
+  }
+
+  function csvCell(val) {
+    let s = String(val == null ? '' : val);
+    // Prevent CSV formula injection while leaving negative numbers alone
+    if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) {
+      s = "'" + s;
+    }
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function downloadFile(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 250);
+  }
+
+  // --- vCard (.vcf) Parser (2.1 / 3.0 / 4.0 + UTF-8 QUOTED-PRINTABLE) ---
+  function decodeQuotedPrintableUtf8(str) {
+    const joined = String(str || '').replace(/=\r?\n/g, '');
+    const bytes = [];
+    for (let i = 0; i < joined.length; i++) {
+      if (joined[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(joined.slice(i + 1, i + 3))) {
+        bytes.push(parseInt(joined.slice(i + 1, i + 3), 16));
+        i += 2;
+      } else {
+        bytes.push(joined.charCodeAt(i) & 0xff);
+      }
+    }
+    try {
+      return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+    } catch {
+      return joined;
+    }
+  }
+
+  function parseVCF(rawText) {
+    // Handle soft line-breaks for quoted-printable and folded RFC lines
+    const unfolded = String(rawText || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .replace(/=\n(?![A-Z0-9-]+[:;])/g, '')
+      .replace(/\n[ \t]/g, '');
+
+    const cards = unfolded.split(/BEGIN:VCARD/i).slice(1);
+    const results = [];
+    cards.forEach(block => {
+      const lines = block.split(/END:VCARD/i)[0].split('\n');
+      let fn = '';
+      let nName = '';
+      const phones = [];
+      let address = '';
+      let note = '';
+
+      lines.forEach(line => {
+        const idx = line.indexOf(':');
+        if (idx === -1) return;
+        const left = line.slice(0, idx).toUpperCase();
+        let val = line.slice(idx + 1).trim();
+        if (left.includes('QUOTED-PRINTABLE')) val = decodeQuotedPrintableUtf8(val);
+
+        const prop = left.split(';')[0].replace(/^ITEM\d+\./, '');
+        if (prop === 'FN' && val) fn = val;
+        else if (prop === 'N' && val) {
+          const parts = val.split(';').map(p => p.trim()).filter(Boolean);
+          if (parts.length) {
+            nName = parts.length >= 2 ? `${parts[1]} ${parts[0]}` : parts[0];
+          }
+        } else if (prop === 'TEL' && val) {
+          const ph = cleanPhoneDisplay(val);
+          if (ph) phones.push(ph);
+        } else if (prop === 'ADR' && val && !address) {
+          const parts = val.split(';').map(p => p.trim()).filter(Boolean);
+          if (parts.length) address = parts.join(', ');
+        } else if (prop === 'NOTE' && val && !note) {
+          note = val.replace(/\\n/g, ' ').replace(/\\,/g, ',');
+        }
+      });
+
+      const name = caps((fn || nName || '').replace(/\\,/g, ',').trim());
+      const phone = phones[0] || '';
+      if (name || phone) {
+        results.push({
+          name: name || ('CONTACT ' + phone.slice(-4)),
+          phone,
+          address: caps(address.replace(/\\,/g, ',').trim()),
+          notes: caps(note.trim()),
+          openingBalance: 0
+        });
+      }
+    });
+    return results;
+  }
+
+  // --- Header Auto-Detection for Vyapar CSV ---
+  const VYAPAR_ALIASES = {
+    date: ['date', 'invoice date', 'bill date', 'txn date', 'order date', 'transaction date'],
+    tokenNo: ['invoice/token no', 'token no', 'token no.', 'token', 'invoice no', 'invoice no.', 'invoice number', 'bill no', 'bill no.', 'ref no', 'ref no.', 'order no', 'receipt no'],
+    partyName: ['party name', 'customer name', 'party', 'customer', 'name', 'billing name'],
+    phone: ['phone no', 'phone no.', 'phone', 'mobile', 'mobile no', 'mobile no.', 'contact', 'contact no', 'party phone'],
+    address: ['address', 'party address', 'billing address', 'shipping address', 'flat', 'society'],
+    itemName: ['item name', 'item', 'product', 'service', 'particulars', 'garment', 'item description'],
+    qty: ['quantity', 'qty', 'count', 'pcs', 'nos'],
+    unit: ['unit', 'uom'],
+    rate: ['rate', 'price/unit', 'price / unit', 'unit price', 'price', 'sale price'],
+    amount: ['amount', 'line total', 'item amount', 'taxable amount'],
+    total: ['total amount', 'total', 'invoice amount', 'grand total', 'bill amount', 'txn amount'],
+    paid: ['received', 'paid', 'received amount', 'paid amount', 'amount received', 'received/paid', 'paid/received'],
+    balance: ['balance due', 'balance', 'due', 'pending', 'pending amount', 'payment status/balance due', 'unpaid amount'],
+    status: ['payment status', 'status', 'payment status/balance due'],
+    txnType: ['transaction type', 'txn type', 'type', 'voucher type'],
+    payMode: ['payment type', 'payment mode', 'mode'],
+    note: ['description', 'note', 'notes', 'remarks', 'narration']
+  };
+
+  function normalizeHeader(h) {
+    return String(h || '').toLowerCase().replace(/[^a-z0-9/ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function findHeaderRowIndex(rows) {
+    let bestIdx = 0;
+    let bestScore = -1;
+    const allTerms = new Set(Object.values(VYAPAR_ALIASES).flat());
+    const limit = Math.min(rows.length, 15);
+    for (let i = 0; i < limit; i++) {
+      let score = 0;
+      rows[i].forEach(cell => {
+        const nh = normalizeHeader(cell);
+        if (!nh) return;
+        if (allTerms.has(nh)) score += 3;
+        else {
+          for (const t of allTerms) {
+            if (nh.includes(t) && t.length >= 4) { score += 1; break; }
+          }
+        }
+      });
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  function autoMapColumns(headers) {
+    const map = {};
+    const norms = headers.map(normalizeHeader);
+    const used = new Set();
+
+    // Pass 1: exact match
+    Object.keys(VYAPAR_ALIASES).forEach(field => {
+      const aliases = VYAPAR_ALIASES[field];
+      for (const a of aliases) {
+        const idx = norms.findIndex((h, i) => h === a && !used.has(i));
+        if (idx !== -1) {
+          map[field] = idx;
+          if (field !== 'status' && field !== 'balance') used.add(idx);
+          break;
+        }
+      }
+    });
+    // Pass 2: partial contains match for unmapped fields
+    Object.keys(VYAPAR_ALIASES).forEach(field => {
+      if (map[field] != null) return;
+      const aliases = VYAPAR_ALIASES[field];
+      for (const a of aliases) {
+        if (a.length < 4) continue;
+        const idx = norms.findIndex((h, i) => h.includes(a) && !used.has(i));
+        if (idx !== -1) {
+          map[field] = idx;
+          if (field !== 'status' && field !== 'balance') used.add(idx);
+          break;
+        }
+      }
+    });
+
+    // If total not found separately, fall back to amount
+    if (map.total == null && map.amount != null) map.total = map.amount;
+    if (map.amount == null && map.total != null) map.amount = map.total;
+    return map;
+  }
+
+  function isDuplicateTxn(bill) {
+    const tok = caps(bill.tokenNo || '').trim();
+    const pKey = normNameKey(bill.partyName);
+    return window.AppTxns.some(t => {
+      if (t.type === 'PAYMENT') return false;
+      const tTok = caps(t.tokenNo || '').trim();
+      const tP = normNameKey(t.partyName);
+      if (tok && tTok && tok === tTok && pKey === tP) return true;
+      if (!tok && t.date === bill.date && pKey === tP && Math.abs(round2(t.total) - round2(bill.total)) <= 0.01) return true;
+      return false;
+    });
+  }
+
+  // --- Group CSV rows into bills according to mapping ---
+  function buildVyaparPreview(dataRows, colMap, unpaidOnly, skipNonSale) {
+    const get = (row, field) => (colMap[field] != null && row[colMap[field]] != null) ? String(row[colMap[field]]).trim() : '';
+    const groups = new Map();
+    let skippedTypeRows = 0;
+
+    dataRows.forEach((row, idx) => {
+      const txnType = normalizeHeader(get(row, 'txnType'));
+      if (skipNonSale && txnType && !txnType.includes('sale') && !txnType.includes('invoice') && !txnType.includes('credit')) {
+        skippedTypeRows++;
+        return;
+      }
+      const rawParty = get(row, 'partyName');
+      const rawPhone = cleanPhoneDisplay(get(row, 'phone'));
+      const partyName = caps(rawParty || (rawPhone ? 'CUSTOMER ' + rawPhone.slice(-4) : ''));
+      if (!partyName) return;
+
+      const date = parseFlexibleDate(get(row, 'date'));
+      const tokenNo = caps(get(row, 'tokenNo'));
+      const address = caps(get(row, 'address'));
+      const itemName = caps(get(row, 'itemName'));
+      const qtyRaw = parseAmount(get(row, 'qty'));
+      const qty = qtyRaw > 0 ? qtyRaw : 1;
+      const rateRaw = parseAmount(get(row, 'rate'));
+      const lineAmtRaw = parseAmount(get(row, 'amount'));
+      const totalRaw = parseAmount(get(row, 'total'));
+      const paidRaw = get(row, 'paid') !== '' ? parseAmount(get(row, 'paid')) : null;
+      const balCell = get(row, 'balance');
+      const statusCell = caps(get(row, 'status'));
+      const payMode = caps(get(row, 'payMode'));
+      const note = caps(get(row, 'note'));
+
+      const key = tokenNo ? `TOK:${tokenNo}|P:${partyName}` : `ROW:${idx}|D:${date}|P:${partyName}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key, date, tokenNo, partyName, phone: rawPhone, address, payMode,
+          items: [], rowSum: 0, headerTotal: 0, paidVal: null, balVal: null, statusText: '', notes: []
+        });
+      }
+      const g = groups.get(key);
+      if (!g.phone && rawPhone) g.phone = rawPhone;
+      if (!g.address && address) g.address = address;
+      if (!g.payMode && payMode) g.payMode = payMode;
+      if (note && !g.notes.includes(note)) g.notes.push(note);
+      if (statusCell) g.statusText = statusCell;
+      if (totalRaw > g.headerTotal) g.headerTotal = totalRaw;
+      if (paidRaw != null && (g.paidVal == null || paidRaw > g.paidVal)) g.paidVal = paidRaw;
+
+      // Balance column may contain text like "UNPAID" or numeric amount
+      if (balCell) {
+        const numericBal = parseAmount(balCell);
+        if (/\d/.test(balCell) && numericBal >= 0) {
+          if (g.balVal == null || numericBal > g.balVal) g.balVal = numericBal;
+        }
+      }
+
+      if (itemName) {
+        const amt = lineAmtRaw > 0 ? lineAmtRaw : round2(qty * rateRaw);
+        const rate = rateRaw > 0 ? rateRaw : (qty > 0 ? round2(amt / qty) : amt);
+        g.items.push({
+          itemId: '',
+          name: itemName,
+          category: 'VYAPAR',
+          code: '',
+          qty: round2(qty),
+          rate: round2(rate),
+          amount: round2(amt)
+        });
+        g.rowSum = round2(g.rowSum + amt);
+      }
+    });
+
+    const bills = [];
+    let dupCount = 0;
+    let skippedPaidCount = 0;
+    let maxTok = 0;
+    const newPartiesMap = new Map();
+    const existingSnapshot = (state.partiesLoaded ? state.latestParties : window.AppParties).slice();
+
+    groups.forEach(g => {
+      const hasMultiLineSum = g.items.length > 1 && g.rowSum > 0;
+      const total = round2(hasMultiLineSum ? Math.max(g.rowSum, g.headerTotal) : (g.headerTotal || g.rowSum));
+      if (total <= 0.01) return;
+
+      let paid = 0;
+      let balance = total;
+      const statusUp = g.statusText || '';
+      const isMarkedUnpaid = /UNPAID|DUE|CREDIT|PENDING|NOT PAID|NOT RECEIVED/.test(statusUp) && !/PARTIAL/.test(statusUp);
+      const isMarkedPaid = /\bPAID\b|\bRECEIVED\b|\bSETTLED\b/.test(statusUp) && !isMarkedUnpaid && !/PARTIAL/.test(statusUp);
+
+      if (g.balVal != null) {
+        balance = Math.max(0, Math.min(total, round2(g.balVal)));
+        paid = round2(total - balance);
+      } else if (g.paidVal != null) {
+        paid = Math.max(0, Math.min(total, round2(g.paidVal)));
+        balance = round2(total - paid);
+      } else if (isMarkedPaid) {
+        paid = total;
+        balance = 0;
+      } else if (isMarkedUnpaid) {
+        paid = 0;
+        balance = total;
+      } else {
+        // Default: treat rows from unpaid export as unpaid when no paid/balance column exists
+        paid = 0;
+        balance = total;
+      }
+
+      const status = paid >= total - 0.01 ? 'PAID' : (paid <= 0.01 ? 'UNPAID' : 'PARTIAL');
+      if (unpaidOnly && status === 'PAID') {
+        skippedPaidCount++;
+        return;
+      }
+
+      if (!g.items.length) {
+        g.items.push({
+          itemId: '',
+          name: 'VYAPAR BILL',
+          category: 'IMPORTED',
+          code: '',
+          qty: 1,
+          rate: total,
+          amount: total
+        });
+      }
+
+      const billObj = {
+        date: g.date,
+        tokenNo: g.tokenNo,
+        partyName: g.partyName,
+        phone: g.phone,
+        address: g.address,
+        items: g.items,
+        subtotal: total,
+        discount: 0,
+        total,
+        paid,
+        balance,
+        status,
+        paymentMode: paid > 0.01 ? (g.payMode || 'CASH') : 'Unpaid',
+        note: g.notes.join(' | ')
+      };
+
+      if (isDuplicateTxn(billObj)) {
+        dupCount++;
+        return;
+      }
+
+      const tn = parseTokenNum(g.tokenNo);
+      if (tn && tn > maxTok) maxTok = tn;
+
+      const cand = { dispatchId: '', name: g.partyName, phone: g.phone, address: g.address };
+      if (!findMatchingParty(cand, existingSnapshot)) {
+        const npKey = normPhoneKey(g.phone) || normNameKey(g.partyName);
+        if (!newPartiesMap.has(npKey)) {
+          newPartiesMap.set(npKey, { name: g.partyName, phone: g.phone, address: g.address });
+          existingSnapshot.push({ id: '__pending_' + npKey, name: g.partyName, phone: g.phone, address: g.address });
+        }
+      }
+      bills.push(billObj);
+    });
+
+    const totalUnpaidSum = round2(bills.reduce((s, b) => s + b.balance, 0));
+    return {
+      bills,
+      newPartiesCount: newPartiesMap.size,
+      dupCount,
+      skippedPaidCount,
+      skippedTypeRows,
+      maxTok,
+      totalUnpaidSum
+    };
+  }
+
+  // --- Bulk Import Parties Helper ---
+  async function bulkAddParties(candidates, sourceTag, progressEl) {
+    if (!AppDB.requireOnline()) return 0;
+    const working = (state.partiesLoaded ? state.latestParties : window.AppParties).slice();
+    const toInsert = [];
+    candidates.forEach(c => {
+      const name = caps(String(c.name || '').trim());
+      const phone = cleanPhoneDisplay(c.phone || '');
+      const address = caps(String(c.address || '').trim());
+      const notes = caps(String(c.notes || '').trim());
+      const openingBalance = round2(c.openingBalance || 0);
+      if (!name && !phone) return;
+      const cand = { dispatchId: '', name: name || ('CUSTOMER ' + phone.slice(-4)), phone, address };
+      if (findMatchingParty(cand, working)) return;
+      const docData = {
+        name: cand.name,
+        phone,
+        address,
+        openingBalance,
+        notes,
+        source: sourceTag,
+        createdAt: AppDB.serverTimestamp(),
+        updatedAt: AppDB.serverTimestamp()
+      };
+      toInsert.push(docData);
+      working.push({ id: '__new_' + toInsert.length, ...docData });
+    });
+
+    if (!toInsert.length) {
+      toast('All selected contacts already exist');
+      return 0;
+    }
+
+    let done = 0;
+    for (let i = 0; i < toInsert.length; i += 350) {
+      const chunk = toInsert.slice(i, i + 350);
+      const batch = AppDB.db.batch();
+      chunk.forEach(d => batch.set(AppDB.collections.parties.doc(), d));
+      await batch.commit();
+      done += chunk.length;
+      if (progressEl) progressEl.textContent = `Imported ${done} / ${toInsert.length}...`;
+    }
+    toast(`Imported ${done} customer${done === 1 ? '' : 's'}`);
+    return done;
+  }
+
+  // --- Exports ---
+  function exportPartiesCSV() {
+    const header = ['Customer Name', 'Phone', 'Address', 'Opening Balance', 'Current Balance', 'Notes'];
+    const lines = [header.map(csvCell).join(',')];
+    window.AppParties.forEach(p => {
+      const bal = window.getPartyBalance ? window.getPartyBalance(p.id) : round2(p.openingBalance || 0);
+      lines.push([caps(p.name), p.phone || '', caps(p.address || ''), round2(p.openingBalance || 0), bal, caps(p.notes || '')].map(csvCell).join(','));
+    });
+    downloadFile(`avm-parties-${todayLocal()}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8;');
+    toast(`Exported ${window.AppParties.length} parties`);
+  }
+
+  function exportItemsCSV() {
+    const header = ['Item Name', 'Category', 'Sale Price', 'Code'];
+    const lines = [header.map(csvCell).join(',')];
+    window.AppItems.forEach(it => {
+      lines.push([caps(it.name), caps(it.category || ''), round2(it.price || 0), caps(it.code || '')].map(csvCell).join(','));
+    });
+    downloadFile(`avm-items-${todayLocal()}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8;');
+    toast(`Exported ${window.AppItems.length} items`);
+  }
+
+  function exportTxnsCSV() {
+    const header = ['Date', 'Token No', 'Type', 'Party Name', 'Phone', 'Items', 'Subtotal', 'Discount', 'Total', 'Paid', 'Balance', 'Status', 'Payment Mode', 'Note'];
+    const lines = [header.map(csvCell).join(',')];
+    window.AppTxns.forEach(t => {
+      const isPay = t.type === 'PAYMENT';
+      const itemStr = Array.isArray(t.items)
+        ? t.items.map(i => `${caps(i.name)} (${round2(i.qty)}x${round2(i.rate)})`).join(' | ')
+        : '';
+      lines.push([
+        t.date || '',
+        caps(t.tokenNo || ''),
+        isPay ? 'PAYMENT' : 'SALE',
+        caps(t.partyName || ''),
+        t.partyPhone || '',
+        itemStr,
+        isPay ? 0 : round2(t.subtotal || t.total || 0),
+        isPay ? 0 : round2(t.discount || 0),
+        isPay ? 0 : round2(t.total || 0),
+        isPay ? round2(t.amount || 0) : round2(t.paid || 0),
+        isPay ? 0 : round2((t.total || 0) - (t.paid || 0)),
+        t.status || (isPay ? 'PAID' : 'UNPAID'),
+        caps(t.paymentMode || ''),
+        caps(t.note || '')
+      ].map(csvCell).join(','));
+    });
+    downloadFile(`avm-transactions-${todayLocal()}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8;');
+    toast(`Exported ${window.AppTxns.length} transactions`);
+  }
+
+  function downloadSampleVyaparCSV() {
+    const rows = [
+      ['Date', 'Invoice/Token No', 'Party Name', 'Phone No', 'Item Name', 'Quantity', 'Unit', 'Rate', 'Amount', 'Payment Status/Balance Due'],
+      ['20/12/2026', '1632', 'RAJESH PATIL', '9822000001', 'SHIRT DRYCLEAN', '2', 'PCS', '40', '80', '160'],
+      ['20/12/2026', '1632', 'RAJESH PATIL', '9822000001', 'SAREE DRYCLEAN', '1', 'PCS', '80', '80', '160'],
+      ['21/12/2026', '1633', 'ANITA KULKARNI', '9822000002', 'WASH & IRON', '3', 'KG', '90', '270', 'UNPAID']
+    ];
+    downloadFile('vyapar-unpaid-sample.csv', rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8;');
+  }
+
+  // --- Full Modal UI ---
+  let pendingContacts = [];
+  let vyaparState = null;
+
+  function openSyncScreen(startTab = 'dispatch') {
+    if (!canImportExport()) {
+      toast('Owner access only');
+      return;
+    }
+    state.activeTab = startTab;
+    state.modalOpen = true;
+
+    AppActions.openScreen(`
+      <div class="mod-header">
+        <button class="mod-back" id="ie-back-btn">←</button>
+        <div class="mod-title">SYNC &amp; BULK IMPORT</div>
+      </div>
+      <div class="mod-body" style="padding-bottom:44px;">
+        <div class="ie-tabs" id="ie-tabs">
+          <button type="button" class="ie-tab" data-iet="dispatch">Firebase</button>
+          <button type="button" class="ie-tab" data-iet="contacts">Contacts</button>
+          <button type="button" class="ie-tab" data-iet="vyapar">Vyapar</button>
+          <button type="button" class="ie-tab" data-iet="backup">Backup</button>
+        </div>
+        <div id="ie-tab-body"></div>
+      </div>
+    `);
+
+    document.getElementById('ie-back-btn').onclick = () => {
+      state.modalOpen = false;
+      AppActions.closeScreen();
+    };
+    document.getElementById('ie-tabs').onclick = (e) => {
+      const b = e.target.closest('.ie-tab');
+      if (!b) return;
+      state.activeTab = b.dataset.iet;
+      renderActiveTab();
+    };
+    renderActiveTab();
+  }
+
+  function renderActiveTab() {
+    document.querySelectorAll('#ie-tabs .ie-tab').forEach(b => {
+      b.classList.toggle('active', b.dataset.iet === state.activeTab);
+    });
+    const host = document.getElementById('ie-tab-body');
+    if (!host) return;
+
+    if (state.activeTab === 'dispatch') renderDispatchTab(host);
+    else if (state.activeTab === 'contacts') renderContactsTab(host);
+    else if (state.activeTab === 'vyapar') renderVyaparTab(host);
+    else renderBackupTab(host);
+  }
+
+  function renderDispatchTab(host) {
+    const counts = countPendingDispatch(false);
+    const connected = state.dispatchLoaded && state.dispatchDocs.length > 0 && !state.dispatchError;
+    const pillClass = connected ? 'ok' : (state.dispatchError ? 'err' : 'warn');
+    const pillText = connected
+      ? `Connected • ${state.dispatchDocs.length} customers found`
+      : (state.dispatchError ? 'Connection Error' : (state.dispatchLoaded ? '0 customers at this path' : 'Checking Firestore...'));
+
+    const lastStr = state.lastSyncedAt
+      ? new Date(state.lastSyncedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+      : 'Not synced yet';
+
+    host.innerHTML = `
+      <div class="ie-card">
+        <h4>Auto Firebase Sync (Dispatch → Billing)</h4>
+        <p class="ie-muted">One-way safe sync from your Dispatch app into <strong>billing_parties</strong> (ALL CAPS). Your live Dispatch app is never modified or deleted.</p>
+        <div class="ie-status-pill ${pillClass}">${esc(pillText)}</div>
+        ${state.dispatchError ? `<div class="ie-muted" style="color:#be123c;">${esc(state.dispatchError)}</div>` : ''}
+        <div class="ie-kpis">
+          <div class="ie-kpi"><small>In Dispatch</small><strong>${state.dispatchDocs.length}</strong></div>
+          <div class="ie-kpi"><small>New Pending</small><strong>${counts.newCount}</strong></div>
+          <div class="ie-kpi"><small>In Billing</small><strong>${window.AppParties.length}</strong></div>
+        </div>
+        <div class="ie-muted" style="margin-bottom:6px;">Last sync: <strong>${esc(lastStr)}</strong></div>
+        <div class="ie-toggle-row">
+          <span>Auto-sync new Dispatch customers</span>
+          <input type="checkbox" id="ie-auto-chk" ${state.autoSync ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
+        </div>
+        <div class="ie-btn-row">
+          <button type="button" class="ie-btn primary" id="ie-sync-now">Sync Now</button>
+          <button type="button" class="ie-btn" id="ie-sync-force">Re-sync Missing</button>
+        </div>
+      </div>
+
+      <div class="ie-card">
+        <h4>Dispatch Firestore Path</h4>
+        <p class="ie-muted">If it shows 0 customers, open <strong>artifacts → plw-dispatch-v1 → public</strong> in Firebase Console and paste the exact subcollection path below.</p>
+        <input type="text" class="ie-input" id="ie-dsp-path" value="${esc(state.dispatchPath)}" placeholder="artifacts/plw-dispatch-v1/public/data/customers" />
+        <button type="button" class="ie-btn navy full" id="ie-save-path">Save &amp; Connect Path</button>
+      </div>
+    `;
+
+    host.querySelector('#ie-auto-chk').onchange = async (e) => {
+      state.autoSync = Boolean(e.target.checked);
+      await saveDispatchMeta({ autoSync: state.autoSync });
+      toast(state.autoSync ? 'Auto-sync enabled' : 'Auto-sync paused');
+      if (state.autoSync && state.dispatchDocs.length) syncDispatchNow({ manual: false });
+    };
+
+    host.querySelector('#ie-sync-now').onclick = async () => {
+      const btn = host.querySelector('#ie-sync-now');
+      btn.disabled = true; btn.textContent = 'Syncing...';
+      await syncDispatchNow({ manual: true, forceReset: false });
+      btn.disabled = false; btn.textContent = 'Sync Now';
+      renderDispatchTab(host);
+    };
+
+    host.querySelector('#ie-sync-force').onclick = async () => {
+      if (!confirm('Re-check all Dispatch customers and pull back any missing ones (duplicates by phone/name will still be skipped)?')) return;
+      const btn = host.querySelector('#ie-sync-force');
+      btn.disabled = true; btn.textContent = 'Syncing...';
+      await syncDispatchNow({ manual: true, forceReset: true });
+      btn.disabled = false; btn.textContent = 'Re-sync Missing';
+      renderDispatchTab(host);
+    };
+
+    host.querySelector('#ie-save-path').onclick = async () => {
+      const next = host.querySelector('#ie-dsp-path').value.trim().replace(/^\/+|\/+$/g, '');
+      if (!isValidCollectionPath(next)) {
+        toast('Enter a valid collection path (odd segments)');
+        return;
+      }
+      state.dispatchPath = next;
+      state.probeDone = true;
+      state.dispatchLoaded = false;
+      await saveDispatchMeta({ collectionPath: next });
+      attachDispatchListener(next);
+      toast('Connecting to path...');
+      renderDispatchTab(host);
+    };
+  }
+
+  function renderContactsTab(host) {
+    const pickerSupported = Boolean(navigator.contacts && typeof navigator.contacts.select === 'function');
+    const selectedNew = pendingContacts.filter(c => c.checked && !c.dup).length;
+
+    host.innerHTML = `
+      <div class="ie-card">
+        <h4>Bulk Import Phone Contacts</h4>
+        <p class="ie-muted">All imported names and addresses are saved in <strong>ALL CAPS</strong>. Duplicate mobile numbers are skipped automatically.</p>
+        <button type="button" class="ie-btn orange full" id="ie-pick-contacts" ${pickerSupported ? '' : 'disabled'}>
+          ${pickerSupported ? 'Pick Multiple from Phone Contacts' : 'Direct Contact Picker Not Supported Here'}
+        </button>
+        ${!pickerSupported ? `<div class="ie-muted" style="margin-top:6px;margin-bottom:4px;">Use <strong>Chrome on Android</strong> for direct picking, or upload a <strong>.vcf</strong> file from Google Contacts / Phone app below.</div>` : ''}
+        <div class="ie-btn-row">
+          <button type="button" class="ie-btn primary" id="ie-vcf-btn">Upload .VCF File</button>
+          <button type="button" class="ie-btn" id="ie-pcsv-btn">Upload Parties CSV</button>
+        </div>
+        <input type="file" id="ie-vcf-input" class="ie-file-input" accept=".vcf,text/vcard,text/x-vcard" />
+        <input type="file" id="ie-pcsv-input" class="ie-file-input" accept=".csv,text/csv" />
+        <div class="ie-progress" id="ie-ct-progress"></div>
+      </div>
+
+      ${pendingContacts.length ? `
+        <div class="ie-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <h4 style="margin:0;">Preview (${pendingContacts.length})</h4>
+            <button type="button" class="lb-selall" id="ie-ct-toggleall" style="background:none;border:none;color:#0097A7;font-weight:700;font-size:11.5px;cursor:pointer;">Toggle New</button>
+          </div>
+          <div class="ie-check-list" id="ie-ct-list">
+            ${pendingContacts.map((c, idx) => `
+              <div class="ie-check-row ${c.dup ? 'dup' : ''}" data-cidx="${idx}">
+                <input type="checkbox" ${c.checked && !c.dup ? 'checked' : ''} ${c.dup ? 'disabled' : ''} style="width:17px;height:17px;accent-color:#0097A7;" />
+                <div style="min-width:0;">
+                  <div class="ie-check-name">${esc(c.name)}</div>
+                  <div class="ie-check-sub">${esc([c.phone, c.address].filter(Boolean).join(' • ') || 'No phone')}</div>
+                </div>
+                <span class="ie-tag ${c.dup ? 'dup' : 'new'}">${c.dup ? 'EXISTS' : 'NEW'}</span>
+              </div>
+            `).join('')}
+          </div>
+          <div class="ie-btn-row">
+            <button type="button" class="ie-btn" id="ie-ct-clear">Clear</button>
+            <button type="button" class="ie-btn primary" id="ie-ct-import" ${selectedNew ? '' : 'disabled'}>Import ${selectedNew} New</button>
+          </div>
+        </div>` : ''}
+    `;
+
+    function stageContacts(rawList) {
+      const existing = (state.partiesLoaded ? state.latestParties : window.AppParties).slice();
+      const seenLocal = new Set();
+      pendingContacts = [];
+      rawList.forEach(c => {
+        const name = caps(String(c.name || '').trim());
+        const phone = cleanPhoneDisplay(c.phone || '');
+        const address = caps(String(c.address || '').trim());
+        const notes = caps(String(c.notes || '').trim());
+        const openingBalance = round2(c.openingBalance || 0);
+        if (!name && !phone) return;
+        const key = normPhoneKey(phone) || normNameKey(name);
+        if (seenLocal.has(key)) return;
+        seenLocal.add(key);
+        const dup = Boolean(findMatchingParty({ dispatchId: '', name, phone, address }, existing));
+        pendingContacts.push({
+          name: name || ('CONTACT ' + phone.slice(-4)),
+          phone, address, notes, openingBalance,
+          dup, checked: !dup
+        });
+      });
+      renderContactsTab(host);
+    }
+
+    const pickBtn = host.querySelector('#ie-pick-contacts');
+    if (pickBtn && pickerSupported) {
+      pickBtn.onclick = async () => {
+        try {
+          const props = ['name', 'tel'];
+          const opts = { multiple: true };
+          const selected = await navigator.contacts.select(props, opts);
+          if (!selected || !selected.length) return;
+          const mapped = selected.map(c => ({
+            name: (c.name && c.name[0]) || '',
+            phone: (c.tel && c.tel[0]) || '',
+            address: ''
+          }));
+          stageContacts(mapped);
+        } catch (err) {
+          toast('Contact picking cancelled or blocked');
+        }
+      };
+    }
+
+    host.querySelector('#ie-vcf-btn').onclick = () => host.querySelector('#ie-vcf-input').click();
+    host.querySelector('#ie-vcf-input').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const parsed = parseVCF(ev.target.result);
+        if (!parsed.length) { toast('No contacts found in .vcf file'); return; }
+        stageContacts(parsed);
+      };
+      reader.readAsText(file);
+    };
+
+    host.querySelector('#ie-pcsv-btn').onclick = () => host.querySelector('#ie-pcsv-input').click();
+    host.querySelector('#ie-pcsv-input').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const rows = parseCSV(ev.target.result);
+        if (rows.length < 2) { toast('CSV file has no data rows'); return; }
+        const hIdx = findHeaderRowIndex(rows);
+        const headers = rows[hIdx];
+        const map = autoMapColumns(headers);
+        const dataRows = rows.slice(hIdx + 1);
+        const list = dataRows.map(r => ({
+          name: map.partyName != null ? r[map.partyName] : r[0],
+          phone: map.phone != null ? r[map.phone] : (r[1] || ''),
+          address: map.address != null ? r[map.address] : '',
+          notes: map.note != null ? r[map.note] : '',
+          openingBalance: 0
+        }));
+        stageContacts(list);
+      };
+      reader.readAsText(file);
+    };
+
+    if (pendingContacts.length) {
+      host.querySelectorAll('.ie-check-row').forEach(row => {
+        row.onclick = (e) => {
+          const idx = Number(row.dataset.cidx);
+          const item = pendingContacts[idx];
+          if (!item || item.dup) return;
+          if (e.target.tagName !== 'INPUT') item.checked = !item.checked;
+          else item.checked = e.target.checked;
+          renderContactsTab(host);
+        };
+      });
+      host.querySelector('#ie-ct-toggleall').onclick = () => {
+        const newItems = pendingContacts.filter(c => !c.dup);
+        const allOn = newItems.every(c => c.checked);
+        newItems.forEach(c => { c.checked = !allOn; });
+        renderContactsTab(host);
+      };
+      host.querySelector('#ie-ct-clear').onclick = () => {
+        pendingContacts = [];
+        renderContactsTab(host);
+      };
+      host.querySelector('#ie-ct-import').onclick = async () => {
+        const chosen = pendingContacts.filter(c => c.checked && !c.dup);
+        if (!chosen.length) return;
+        const btn = host.querySelector('#ie-ct-import');
+        const prog = host.querySelector('#ie-ct-progress');
+        btn.disabled = true; btn.textContent = 'Importing...';
+        await bulkAddParties(chosen, 'CONTACT', prog);
+        pendingContacts = [];
+        renderContactsTab(host);
+      };
+    }
+  }
+
+  function renderVyaparTab(host) {
+    let previewHtml = '';
+    if (vyaparState) {
+      const pv = buildVyaparPreview(vyaparState.dataRows, vyaparState.colMap, vyaparState.unpaidOnly, vyaparState.skipNonSale);
+      const colOpts = ['<option value="">— Ignore —</option>']
+        .concat(vyaparState.headers.map((h, i) => `<option value="${i}">${esc(h || ('Col ' + (i + 1)))}</option>`));
+      const mapSelect = (field, label) => {
+        const cur = vyaparState.colMap[field] != null ? String(vyaparState.colMap[field]) : '';
+        return `
+          <div class="ie-map-item">
+            <label>${label}</label>
+            <select data-vmap="${field}">
+              ${colOpts.map(opt => opt.replace(`value="${cur}"`, `value="${cur}" selected`)).join('')}
+            </select>
+          </div>`;
+      };
+
+      const sampleRows = pv.bills.slice(0, 8);
+      previewHtml = `
+        <div class="ie-card">
+          <h4>Preview: ${esc(vyaparState.fileName)}</h4>
+          <div class="ie-kpis">
+            <div class="ie-kpi"><small>Bills to Import</small><strong>${pv.bills.length}</strong></div>
+            <div class="ie-kpi"><small>New Customers</small><strong>${pv.newPartiesCount}</strong></div>
+            <div class="ie-kpi"><small>Total Unpaid</small><strong>${fmtRs(pv.totalUnpaidSum)}</strong></div>
+          </div>
+          <div class="ie-muted" style="margin-bottom:8px;">
+            Duplicates skipped: <strong>${pv.dupCount}</strong> •
+            Paid skipped: <strong>${pv.skippedPaidCount}</strong>
+            ${pv.maxTok > 0 ? `<br>Highest token captured: <strong>${pv.maxTok}</strong> → next bill auto-starts at <strong>${pv.maxTok + 1}</strong>` : ''}
+          </div>
+          <div class="ie-toggle-row">
+            <span>Only Unpaid / Partial bills (Due &gt; ₹0)</span>
+            <input type="checkbox" id="ie-v-unpaid" ${vyaparState.unpaidOnly ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
+          </div>
+          <div class="ie-toggle-row">
+            <span>Skip Purchase / Expense / Payment rows</span>
+            <input type="checkbox" id="ie-v-salefilter" ${vyaparState.skipNonSale ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
+          </div>
+
+          <details style="margin-top:8px;">
+            <summary style="font-size:12px;font-weight:700;color:#0097A7;cursor:pointer;">Adjust Column Mapping (if needed)</summary>
+            <div class="ie-map-grid">
+              ${mapSelect('date', 'Date')}
+              ${mapSelect('tokenNo', 'Token / Invoice No')}
+              ${mapSelect('partyName', 'Party Name')}
+              ${mapSelect('phone', 'Phone No')}
+              ${mapSelect('itemName', 'Item Name')}
+              ${mapSelect('qty', 'Quantity')}
+              ${mapSelect('rate', 'Rate')}
+              ${mapSelect('amount', 'Line Amount')}
+              ${mapSelect('total', 'Bill Total')}
+              ${mapSelect('paid', 'Paid / Received')}
+              ${mapSelect('balance', 'Balance Due')}
+              ${mapSelect('status', 'Payment Status')}
+            </div>
+          </details>
+
+          ${sampleRows.length ? `
+            <div class="ie-check-list" style="margin-top:10px;">
+              ${sampleRows.map(b => `
+                <div class="ie-check-row" style="grid-template-columns:1fr auto;cursor:default;">
+                  <div>
+                    <div class="ie-check-name">${esc(b.partyName)} ${b.tokenNo ? `• ${esc(b.tokenNo)}` : ''}</div>
+                    <div class="ie-check-sub">${esc(b.date)} • ${b.items.length} item(s) • Total ${fmtRs(b.total)}${b.paid > 0 ? ` • Paid ${fmtRs(b.paid)}` : ''}</div>
+                  </div>
+                  <span class="ie-tag due">${b.status === 'PAID' ? 'PAID' : 'DUE ' + fmtRs(b.balance)}</span>
+                </div>
+              `).join('')}
+              ${pv.bills.length > 8 ? `<div style="text-align:center;padding:7px;font-size:11px;color:#64748b;">+ ${pv.bills.length - 8} more bills...</div>` : ''}
+            </div>` : ''}
+
+          <div class="ie-btn-row" style="margin-top:10px;">
+            <button type="button" class="ie-btn" id="ie-v-clear">Clear</button>
+            <button type="button" class="ie-btn orange" id="ie-v-import" ${pv.bills.length ? '' : 'disabled'}>Import ${pv.bills.length} Bills</button>
+          </div>
+          <div class="ie-progress" id="ie-v-progress"></div>
+        </div>
+      `;
+    }
+
+    host.innerHTML = `
+      <div class="ie-card">
+        <h4>Import Vyapar Unpaid Bills (CSV)</h4>
+        <p class="ie-muted">Export Sale Report or Item Details from Vyapar as CSV and upload here. Missing customers are auto-created (with Opening Balance = 0 so dues are never double-counted), unpaid bills stay permanent (<code>expireAt: null</code>), and the highest token number is auto-captured for next bills.</p>
+        <button type="button" class="ie-btn orange full" id="ie-v-upload-btn">Upload Vyapar CSV File</button>
+        <button type="button" class="ie-btn full" id="ie-v-sample-btn">Download Sample CSV Template</button>
+        <input type="file" id="ie-v-file-input" class="ie-file-input" accept=".csv,text/csv,text/plain" />
+      </div>
+      ${previewHtml}
+    `;
+
+    host.querySelector('#ie-v-upload-btn').onclick = () => host.querySelector('#ie-v-file-input').click();
+    host.querySelector('#ie-v-sample-btn').onclick = downloadSampleVyaparCSV;
+
+    host.querySelector('#ie-v-file-input').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const rows = parseCSV(ev.target.result);
+        if (rows.length < 2) {
+          toast('CSV has no data rows');
+          return;
+        }
+        const hIdx = findHeaderRowIndex(rows);
+        const headers = rows[hIdx];
+        const colMap = autoMapColumns(headers);
+        vyaparState = {
+          fileName: file.name,
+          headers,
+          dataRows: rows.slice(hIdx + 1),
+          colMap,
+          unpaidOnly: true,
+          skipNonSale: true
+        };
+        renderVyaparTab(host);
+      };
+      reader.readAsText(file);
+    };
+
+    if (vyaparState) {
+      host.querySelector('#ie-v-unpaid').onchange = (e) => {
+        vyaparState.unpaidOnly = Boolean(e.target.checked);
+        renderVyaparTab(host);
+      };
+      host.querySelector('#ie-v-salefilter').onchange = (e) => {
+        vyaparState.skipNonSale = Boolean(e.target.checked);
+        renderVyaparTab(host);
+      };
+      host.querySelectorAll('[data-vmap]').forEach(sel => {
+        sel.onchange = () => {
+          const f = sel.dataset.vmap;
+          vyaparState.colMap[f] = sel.value === '' ? null : Number(sel.value);
+          renderVyaparTab(host);
+        };
+      });
+      host.querySelector('#ie-v-clear').onclick = () => {
+        vyaparState = null;
+        renderVyaparTab(host);
+      };
+      host.querySelector('#ie-v-import').onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        const pv = buildVyaparPreview(vyaparState.dataRows, vyaparState.colMap, vyaparState.unpaidOnly, vyaparState.skipNonSale);
+        if (!pv.bills.length) return;
+        if (!confirm(`Import ${pv.bills.length} bill(s) (${fmtRs(pv.totalUnpaidSum)} unpaid) and auto-create ${pv.newPartiesCount} new customer(s)?`)) return;
+
+        const btn = host.querySelector('#ie-v-import');
+        const prog = host.querySelector('#ie-v-progress');
+        btn.disabled = true; btn.textContent = 'Importing...';
+
+        try {
+          const workingParties = window.AppParties.slice();
+          const ops = [];
+          const partyByKey = new Map();
+
+          pv.bills.forEach(b => {
+            const pKey = normPhoneKey(b.phone);
+            const nKey = normNameKey(b.partyName);
+            let existing = findMatchingParty({ dispatchId: '', name: b.partyName, phone: b.phone, address: b.address }, workingParties);
+            let partyId;
+            if (existing) {
+              partyId = existing.match.id;
+            } else {
+              const cacheKey = pKey || nKey;
+              if (partyByKey.has(cacheKey)) {
+                partyId = partyByKey.get(cacheKey);
+              } else {
+                const pRef = AppDB.collections.parties.doc();
+                partyId = pRef.id;
+                const pData = {
+                  name: b.partyName,
+                  phone: b.phone,
+                  address: b.address,
+                  openingBalance: 0,
+                  notes: '',
+                  source: 'VYAPAR',
+                  createdAt: AppDB.serverTimestamp(),
+                  updatedAt: AppDB.serverTimestamp()
+                };
+                ops.push({ ref: pRef, data: pData });
+                partyByKey.set(cacheKey, partyId);
+                workingParties.push({ id: partyId, ...pData });
+              }
+            }
+
+            const tRef = AppDB.collections.txns.doc();
+            ops.push({
+              ref: tRef,
+              data: {
+                type: 'SALE',
+                tokenNo: b.tokenNo,
+                date: b.date,
+                partyId,
+                partyName: b.partyName,
+                partyPhone: b.phone,
+                items: b.items,
+                subtotal: b.subtotal,
+                discount: 0,
+                total: b.total,
+                paid: b.paid,
+                balance: b.balance,
+                paymentMode: b.paymentMode,
+                status: b.status,
+                note: b.note,
+                source: 'VYAPAR',
+                expireAt: safeExpireAt(b.total, b.paid, b.status),
+                createdBy: 'Owner',
+                createdAt: AppDB.serverTimestamp(),
+                updatedAt: AppDB.serverTimestamp()
+              }
+            });
+          });
+
+          let written = 0;
+          for (let i = 0; i < ops.length; i += 350) {
+            const chunk = ops.slice(i, i + 350);
+            const batch = AppDB.db.batch();
+            chunk.forEach(op => batch.set(op.ref, op.data));
+            await batch.commit();
+            written += chunk.length;
+            if (prog) prog.textContent = `Saving ${written} / ${ops.length} records...`;
+          }
+
+          // Auto-capture highest numeric token number so next POS bill increments +1
+          if (pv.maxTok > 0) {
+            const cRef = AppDB.collections.meta.doc('counters');
+            await AppDB.db.runTransaction(async (tx) => {
+              const doc = await tx.get(cRef);
+              const cur = doc.exists ? (Number(doc.data().lastBillNo) || 0) : 0;
+              if (pv.maxTok > cur) {
+                tx.set(cRef, { lastBillNo: pv.maxTok, updatedAt: AppDB.serverTimestamp() }, { merge: true });
+              }
+            });
+            window.AppCounters = window.AppCounters || {};
+            window.AppCounters.lastBillNo = Math.max(Number(window.AppCounters.lastBillNo) || 0, pv.maxTok);
+          }
+
+          toast(`Imported ${pv.bills.length} Vyapar bill(s)${pv.maxTok ? ` • Next token: ${pv.maxTok + 1}` : ''}`);
+          vyaparState = null;
+          renderVyaparTab(host);
+        } catch (err) {
+          btn.disabled = false; btn.textContent = `Import ${pv.bills.length} Bills`;
+          if (prog) prog.textContent = '';
+          toast('Vyapar import failed — check CSV format');
+        }
+      };
+    }
+  }
+
+  function renderBackupTab(host) {
+    host.innerHTML = `
+      <div class="ie-card">
+        <h4>Export Backups (CSV)</h4>
+        <p class="ie-muted">Download Excel/Google Sheets compatible backups anytime.</p>
+        <button type="button" class="ie-btn primary full" id="ie-exp-parties">Export Parties CSV (${window.AppParties.length})</button>
+        <button type="button" class="ie-btn navy full" id="ie-exp-txns">Export Transactions CSV (${window.AppTxns.length})</button>
+        <button type="button" class="ie-btn full" id="ie-exp-items">Export Items CSV (${window.AppItems.length})</button>
+      </div>
+    `;
+    host.querySelector('#ie-exp-parties').onclick = exportPartiesCSV;
+    host.querySelector('#ie-exp-txns').onclick = exportTxnsCSV;
+    host.querySelector('#ie-exp-items').onclick = exportItemsCSV;
+  }
+
+  // --- Owner-only entry buttons injected cleanly across Home, Parties & Menu ---
+  function updateEntryBadges() {
+    const dspBadge = document.getElementById('ie-dsp-mini-status');
+    if (dspBadge) {
+      const c = countPendingDispatch(false);
+      if (state.dispatchLoaded && state.dispatchDocs.length) {
+        dspBadge.textContent = c.newCount > 0
+          ? `${c.newCount} new from Dispatch • Contacts & Vyapar`
+          : `Dispatch synced (${state.dispatchDocs.length}) • Contacts & Vyapar`;
+      } else {
+        dspBadge.textContent = 'Dispatch Firebase • Phone Contacts • Vyapar CSV';
+      }
+    }
+  }
+
+  function injectEntryButtons() {
+    // Parties tab strip
+    const custRoot = document.getElementById('customers-root');
+    if (custRoot && !document.getElementById('ie-party-strip')) {
+      const strip = document.createElement('div');
+      strip.id = 'ie-party-strip';
+      strip.className = 'ie-entry-strip role-hide-staff';
+      strip.innerHTML = `
+        <div class="ie-entry-info">
+          Sync &amp; Import
+          <small id="ie-dsp-mini-status">Dispatch Firebase • Phone Contacts • Vyapar CSV</small>
+        </div>
+        <button type="button" class="ie-entry-btn" id="ie-open-party-btn">Open</button>
+      `;
+      const searchRow = custRoot.querySelector('.p-search-row');
+      if (searchRow) custRoot.insertBefore(strip, searchRow);
+      else custRoot.prepend(strip);
+      strip.querySelector('#ie-open-party-btn').onclick = () => openSyncScreen('contacts');
+    }
+
+    // Home / Txns tab strip (below filters inside #pos-root)
+    const posRoot = document.getElementById('pos-root');
+    if (posRoot && !document.getElementById('ie-home-strip')) {
+      const strip = document.createElement('div');
+      strip.id = 'ie-home-strip';
+      strip.className = 'ie-entry-strip role-hide-staff';
+      strip.innerHTML = `
+        <div class="ie-entry-info">
+          Import Vyapar / Sync
+          <small>Bulk unpaid CSV • Firebase customers</small>
+        </div>
+        <button type="button" class="ie-entry-btn" id="ie-open-vyapar-btn">Import</button>
+      `;
+      const txnList = posRoot.querySelector('#pos-txn-list');
+      if (txnList) posRoot.insertBefore(strip, txnList);
+      else posRoot.appendChild(strip);
+      strip.querySelector('#ie-open-vyapar-btn').onclick = () => openSyncScreen('vyapar');
+    }
+
+    // Menu tab card
+    const menuTab = document.getElementById('tab-menu');
+    if (menuTab && !document.getElementById('ie-menu-card')) {
+      const card = document.createElement('div');
+      card.id = 'ie-menu-card';
+      card.className = 'ie-menu-card role-hide-staff';
+      card.innerHTML = `
+        <div>
+          <strong style="font-size:14px;color:var(--brand-navy,#062C54);">Sync &amp; Bulk Import / Export</strong>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Firebase Dispatch • Contacts • Vyapar CSV • Backups</div>
+        </div>
+        <span style="font-size:18px;color:var(--brand-teal,#0097A7);font-weight:700;">›</span>
+      `;
+      menuTab.prepend(card);
+      card.onclick = () => openSyncScreen('dispatch');
+    }
+
+    updateEntryBadges();
+  }
+
+  // Register AppActions (automatically Owner-only guarded by roles.js)
+  AppActions.register('open-sync', () => openSyncScreen('dispatch'));
+  AppActions.register('import-parties', () => openSyncScreen('contacts'));
+  AppActions.register('export-parties', () => exportPartiesCSV());
+  AppActions.register('import-txns', () => openSyncScreen('vyapar'));
+  AppActions.register('export-txns', () => exportTxnsCSV());
+  AppActions.register('export-items', () => exportItemsCSV());
+
+  // Observe late mounts of #customers-root / #pos-root
+  setTimeout(injectEntryButtons, 250);
+  setTimeout(injectEntryButtons, 1000);
+  if (window.MutationObserver) {
+    const appShell = document.getElementById('app-shell') || document.body;
+    let tmr = null;
+    const obs = new MutationObserver(() => {
+      if (tmr) return;
+      tmr = setTimeout(() => {
+        tmr = null;
+        injectEntryButtons();
+
+      }, 200);
+    });
+    obs.observe(appShell, { childList: true, subtree: true });
+    if (appShell.id === 'app-shell') {
+      const loginObs = new MutationObserver(() => {
+        if (state.autoSync && isOwner() && state.metaLoaded && state.partiesLoaded && state.dispatchLoaded && state.dispatchDocs.length) {
+          syncDispatchNow({ manual: false });
+        }
+      });
+      loginObs.observe(appShell, { attributes: true, attributeFilter: ['class', 'style'] });
+    }
+  }
+
+  // Live Firestore listeners
+  AppDB.collections.meta.doc('dispatch_sync').onSnapshot((doc) => {
+    const d = doc.exists ? (doc.data() || {}) : {};
+    if (d.collectionPath && isValidCollectionPath(d.collectionPath)) {
+      const changed = d.collectionPath !== state.dispatchPath;
+      state.dispatchPath = d.collectionPath;
+      if (changed) attachDispatchListener(state.dispatchPath);
+    }
+    if (typeof d.autoSync === 'boolean') state.autoSync = d.autoSync;
+    if (Array.isArray(d.seenIds)) d.seenIds.forEach(id => state.seenIds.add(String(id)));
+    if (d.lastSyncedAt) state.lastSyncedAt = String(d.lastSyncedAt);
+    state.metaLoaded = true;
+    if (!state.unsubDispatch) attachDispatchListener(state.dispatchPath);
+    if (state.autoSync && state.dispatchLoaded && state.partiesLoaded && state.dispatchDocs.length) {
+      syncDispatchNow({ manual: false });
+    }
+    updateEntryBadges();
+  }, () => {
+    state.metaLoaded = true;
+    if (!state.unsubDispatch) attachDispatchListener(state.dispatchPath);
+  });
+
+  AppDB.collections.parties.onSnapshot((snap) => {
+    state.latestParties = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    state.partiesLoaded = true;
+    injectEntryButtons();
+    if (state.autoSync && state.metaLoaded && state.dispatchLoaded && state.dispatchDocs.length) {
+      syncDispatchNow({ manual: false });
+    }
+  }, () => {});
+})();
