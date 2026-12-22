@@ -6,8 +6,10 @@
 
   window.AppTxns = window.AppTxns || [];
   window.AppParties = window.AppParties || [];
+  window.AppDcLots = window.AppDcLots || [];
 
   let period = 'THIS_MONTH'; // TODAY | WEEK | THIS_MONTH | LAST_MONTH | M3 | Y1 | ALL
+  let outletFilter = 'ALL';
   let selectedPointIdx = -1;
 
   if (!document.getElementById('dashboard-module-css')) {
@@ -28,6 +30,56 @@
       }
       .dash-pbtn.active {
         background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+      }
+
+      /* Outlet Filter Strip */
+      .dash-outlets {
+        display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px;
+        scrollbar-width: none; -ms-overflow-style: none;
+      }
+      .dash-outlets::-webkit-scrollbar { display: none; }
+      .dash-obtn {
+        border: 1.5px solid #CBD5E1; background: #fff;
+        color: var(--brand-navy, #062C54); border-radius: 999px;
+        padding: 5px 12px; font-family: inherit; font-size: 11.5px; font-weight: 700;
+        white-space: nowrap; cursor: pointer; flex-shrink: 0;
+      }
+      .dash-obtn.active {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54);
+        color: #fff; box-shadow: inset 0 -2px 0 var(--brand-orange, #FF5714);
+      }
+
+      /* Live Shop-Load Cards */
+      .dash-load-grid {
+        display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px;
+      }
+      .dash-load-card {
+        border-radius: 14px; padding: 10px 9px; text-align: left;
+        font-family: inherit; cursor: pointer;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
+        transition: transform 0.12s ease, box-shadow 0.14s ease;
+        box-shadow: 0 3px 10px rgba(6,44,84,0.04);
+      }
+      .dash-load-card:active { transform: scale(0.96); }
+      .dash-load-card.proc { background: #FFFBEB; border-color: #FDE68A; }
+      .dash-load-card.ready { background: #F0FAFB; border-color: #99E1EC; }
+      .dash-load-card.dc-out { background: #FFF1F2; border-color: #FDA4AF; }
+      .dash-load-card.dc-clear { background: #F0FDF4; border-color: #86EFAC; }
+      .dash-load-lbl {
+        font-size: 10px; font-weight: 700; text-transform: uppercase;
+        letter-spacing: 0.03em; color: #475569; line-height: 1.2;
+      }
+      .dash-load-val {
+        font-size: 20px; font-weight: 700; line-height: 1.15; margin-top: 4px;
+        color: var(--brand-navy, #062C54);
+      }
+      .dash-load-card.proc .dash-load-val { color: #B45309; }
+      .dash-load-card.ready .dash-load-val { color: #007E8C; }
+      .dash-load-card.dc-out .dash-load-val { color: #BE123C; }
+      .dash-load-card.dc-clear .dash-load-val { color: #15803D; }
+      .dash-load-sub {
+        font-size: 10px; font-weight: 600; color: #64748b; margin-top: 3px;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
 
       /* Hero Line Graph Card */
@@ -585,6 +637,63 @@
       </svg>`;
   }
 
+  function getOutletsList() {
+    if (window.AppOutlets && typeof window.AppOutlets.getAll === 'function') {
+      return window.AppOutlets.getAll();
+    }
+    return ['AVM 1'];
+  }
+
+  function getDefaultOutlet() {
+    if (window.AppOutlets && typeof window.AppOutlets.getDefault === 'function') {
+      return window.AppOutlets.getDefault();
+    }
+    return getOutletsList()[0] || 'AVM 1';
+  }
+
+  function matchesOutlet(t) {
+    if (outletFilter === 'ALL') return true;
+    if (!t) return false;
+    if (t.type === 'PAYMENT') {
+      const po = caps(t.outlet || '').trim();
+      return po ? po === outletFilter : false;
+    }
+    const tOut = caps(t.outlet || '').trim();
+    return (tOut || getDefaultOutlet()) === outletFilter;
+  }
+
+  function getDcLotStatusFallback(lot) {
+    if (window.AppDcApi && typeof window.AppDcApi.getLotStatus === 'function') {
+      return window.AppDcApi.getLotStatus(lot);
+    }
+    const entries = (lot && Array.isArray(lot.entries)) ? lot.entries : [];
+    let totalPcs = 0;
+    let recPcs = 0;
+    entries.forEach(e => {
+      if (!e) return;
+      const tot = Math.max(0, round2(Number(e.pcs || 0)));
+      const rec = (typeof e.receivedPcs === 'number' && Number.isFinite(e.receivedPcs))
+        ? Math.max(0, Math.min(tot, round2(e.receivedPcs)))
+        : (e.checkedBack ? tot : 0);
+      totalPcs = round2(totalPcs + tot);
+      recPcs = round2(recPcs + rec);
+    });
+    const pendingPcs = Math.max(0, round2(totalPcs - recPcs));
+    const allReceived = entries.length > 0 && pendingPcs <= 0.01;
+    return { totalPcs, recPcs, pendingPcs, allReceived, isPending: !allReceived };
+  }
+
+  function jumpToHomeFilter(tf) {
+    const homeNav = document.querySelector('.nav-btn[data-tab="tab-home"]');
+    if (homeNav) homeNav.click();
+    const txnPill = Array.from(document.querySelectorAll('.pill-btn'))
+      .find(b => b.textContent.toLowerCase().includes('transaction'));
+    if (txnPill && !txnPill.classList.contains('active')) txnPill.click();
+    if (window.AppPos && typeof window.AppPos.setHomeFilter === 'function') {
+      window.AppPos.setHomeFilter(tf, outletFilter);
+    }
+  }
+
   function renderDashboard() {
     const host = document.getElementById('tab-dashboard');
     if (!host) return;
@@ -598,9 +707,43 @@
       host.appendChild(root);
     }
 
-    const txns = window.AppTxns || [];
+    const allTxns = window.AppTxns || [];
     const parties = window.AppParties || [];
-    const billLinkedUsed = computeBillLinkedMap(txns);
+    const outlets = getOutletsList();
+    if (outlets.length <= 1 || (outletFilter !== 'ALL' && !outlets.includes(outletFilter))) {
+      outletFilter = 'ALL';
+    }
+
+    const billLinkedUsed = computeBillLinkedMap(allTxns);
+    const txns = allTxns.filter(matchesOutlet);
+
+    // Live Shop-Load counters (all active bills in selected branch + DC lots out)
+    let procCount = 0;
+    let procPcs = 0;
+    let readyCount = 0;
+    let readyPcs = 0;
+    txns.forEach(t => {
+      if (!t || t.type === 'PAYMENT') return;
+      const pcs = Array.isArray(t.items) ? round2(t.items.reduce((s, i) => s + Number(i.qty || 0), 0)) : 0;
+      if (caps(t.serviceStatus || '') === 'READY') {
+        readyCount++;
+        readyPcs = round2(readyPcs + pcs);
+      } else {
+        procCount++;
+        procPcs = round2(procPcs + pcs);
+      }
+    });
+
+    const dcLots = window.AppDcLots || [];
+    let dcOutLots = 0;
+    let dcOutPcs = 0;
+    dcLots.forEach(l => {
+      const st = getDcLotStatusFallback(l);
+      if (st.isPending) {
+        dcOutLots++;
+        dcOutPcs = round2(dcOutPcs + st.pendingPcs);
+      }
+    });
 
     const meta = getPeriodMeta(period);
     const cur = calcPeriodMetrics(txns, billLinkedUsed, meta.from, meta.to);
@@ -664,7 +807,15 @@
       { key: 'OTHER', label: 'Other / Marked Paid', color: '#FF5714' }
     ].filter(md => cur.modeTotals[md.key] > 0.01);
 
+    const outletStripHtml = outlets.length > 1
+      ? `<div class="dash-outlets" id="dash-outlets">
+          <button type="button" class="dash-obtn ${outletFilter === 'ALL' ? 'active' : ''}" data-do="ALL">All Shops</button>
+          ${outlets.map(o => `<button type="button" class="dash-obtn ${outletFilter === o ? 'active' : ''}" data-do="${esc(o)}">${esc(o)}</button>`).join('')}
+        </div>`
+      : '';
+
     root.innerHTML = `
+      ${outletStripHtml}
       <div class="dash-periods" id="dash-periods">
         <button type="button" class="dash-pbtn ${period === 'TODAY' ? 'active' : ''}" data-dp="TODAY">Today</button>
         <button type="button" class="dash-pbtn ${period === 'WEEK' ? 'active' : ''}" data-dp="WEEK">7 Days</button>
@@ -675,10 +826,28 @@
         <button type="button" class="dash-pbtn ${period === 'ALL' ? 'active' : ''}" data-dp="ALL">All Time</button>
       </div>
 
+      <div class="dash-load-grid">
+        <button type="button" class="dash-load-card proc" id="dash-load-proc">
+          <div class="dash-load-lbl">Processing</div>
+          <div class="dash-load-val">${procCount}</div>
+          <div class="dash-load-sub">${procPcs} pcs ›</div>
+        </button>
+        <button type="button" class="dash-load-card ready" id="dash-load-ready">
+          <div class="dash-load-lbl">Ready (Unpicked)</div>
+          <div class="dash-load-val">${readyCount}</div>
+          <div class="dash-load-sub">${readyPcs} pcs ›</div>
+        </button>
+        <button type="button" class="dash-load-card ${dcOutLots > 0 ? 'dc-out' : 'dc-clear'}" id="dash-load-dc">
+          <div class="dash-load-lbl">DC Lots Out</div>
+          <div class="dash-load-val">${dcOutLots}</div>
+          <div class="dash-load-sub">${dcOutLots > 0 ? `${dcOutPcs} pcs out ›` : 'All received ›'}</div>
+        </button>
+      </div>
+
       <div class="dash-hero-card">
         <div class="dash-hero-top">
           <div>
-            <div class="dash-hero-lbl">${esc(meta.title)}</div>
+            <div class="dash-hero-lbl">${esc(meta.title)}${outletFilter !== 'ALL' ? ` • ${esc(outletFilter)}` : ''}</div>
             <div class="dash-hero-amt">${fmtRs(cur.billed)}</div>
             <div class="dash-trend-row">${trendHtml}</div>
           </div>
@@ -775,6 +944,17 @@
       </div>
     `;
 
+    const outletsBar = root.querySelector('#dash-outlets');
+    if (outletsBar) {
+      outletsBar.onclick = (e) => {
+        const btn = e.target.closest('.dash-obtn');
+        if (!btn) return;
+        outletFilter = btn.dataset.do;
+        selectedPointIdx = -1;
+        renderDashboard();
+      };
+    }
+
     root.querySelector('#dash-periods').onclick = (e) => {
       const btn = e.target.closest('.dash-pbtn');
       if (!btn) return;
@@ -782,6 +962,23 @@
       selectedPointIdx = -1;
       renderDashboard();
     };
+
+    const procBtn = root.querySelector('#dash-load-proc');
+    if (procBtn) procBtn.onclick = () => jumpToHomeFilter('PROCESSING');
+
+    const readyBtn = root.querySelector('#dash-load-ready');
+    if (readyBtn) readyBtn.onclick = () => jumpToHomeFilter('READY');
+
+    const dcBtn = root.querySelector('#dash-load-dc');
+    if (dcBtn) {
+      dcBtn.onclick = () => {
+        if (window.AppDcApi && typeof window.AppDcApi.openLots === 'function') {
+          window.AppDcApi.openLots('SENT');
+        } else if (window.AppActions) {
+          AppActions.trigger('open-dc-lots');
+        }
+      };
+    }
 
     const svgWrap = root.querySelector('#dash-svg-wrap');
     if (svgWrap) {
@@ -809,6 +1006,15 @@
   // Live Firestore sync
   AppDB.collections.txns.onSnapshot(() => renderDashboard(), () => {});
   AppDB.collections.parties.onSnapshot(() => renderDashboard(), () => {});
+  if (AppDB.collections.meta) {
+    AppDB.collections.meta.doc('outlets').onSnapshot(() => renderDashboard(), () => {});
+  }
+  if (AppDB.db) {
+    AppDB.db.collection('billing_dc_lots').onSnapshot((snap) => {
+      window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderDashboard();
+    }, () => {});
+  }
 
   setTimeout(renderDashboard, 300);
 })();
