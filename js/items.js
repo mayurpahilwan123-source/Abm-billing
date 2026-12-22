@@ -5,7 +5,93 @@
   window.AppItems = window.AppItems || [];
   let activeCategory = 'ALL';
 
-  const CATEGORIES = ['DRYCLEAN', 'WASH & IRON', 'WASH & FOLD', 'STEAM PRESS', 'IRON ONLY', 'OTHER'];
+  const CAT_CACHE_KEY = 'avm_item_categories_v1';
+  const DEFAULT_CATS = ['IRON ONLY', 'DRYCLEAN', 'WASH & IRON', 'WASH & FOLD', 'STEAM PRESS', 'OTHER'];
+
+  const CAT_PALETTE = [
+    { bg: '#E0F7FA', border: '#4DD0E1', text: '#006064', dot: '#0097A7' },
+    { bg: '#E0F2FE', border: '#7DD3FC', text: '#0369A1', dot: '#0284C7' },
+    { bg: '#FFF7ED', border: '#FDBA74', text: '#C2410C', dot: '#FF5714' },
+    { bg: '#ECFDF5', border: '#6EE7B7', text: '#047857', dot: '#10B981' },
+    { bg: '#F3E8FF', border: '#D8B4FE', text: '#6B21A8', dot: '#9333EA' },
+    { bg: '#FEF3C7', border: '#FCD34D', text: '#B45309', dot: '#D97706' },
+    { bg: '#FFE4E6', border: '#FDA4AF', text: '#BE123C', dot: '#E11D48' },
+    { bg: '#E0E7FF', border: '#A5B4FC', text: '#3730A3', dot: '#4F46E5' }
+  ];
+
+  function caps(str) {
+    return String(str == null ? '' : str).toUpperCase();
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+
+  window.getCategoryStyle = function (catName) {
+    const c = caps(catName || 'OTHER').trim();
+    if (c === 'IRON ONLY') return CAT_PALETTE[1];
+    if (c === 'DRYCLEAN') return CAT_PALETTE[0];
+    if (c === 'WASH & IRON') return CAT_PALETTE[3];
+    if (c === 'WASH & FOLD') return CAT_PALETTE[4];
+    if (c === 'STEAM PRESS') return CAT_PALETTE[2];
+    if (c === 'OTHER') return { bg: '#F1F5F9', border: '#CBD5E1', text: '#475569', dot: '#64748B' };
+    let h = 0;
+    for (let i = 0; i < c.length; i++) h = ((h * 31) + c.charCodeAt(i)) >>> 0;
+    return CAT_PALETTE[h % CAT_PALETTE.length];
+  };
+
+  function loadCachedCategories() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CAT_CACHE_KEY) || 'null');
+      if (raw && Array.isArray(raw.list) && raw.list.length) {
+        return {
+          list: Array.from(new Set(raw.list.map(x => caps(x).trim()).filter(Boolean))),
+          defaultCat: caps(raw.defaultCat || 'IRON ONLY').trim()
+        };
+      }
+    } catch {}
+    return { list: DEFAULT_CATS.slice(), defaultCat: 'IRON ONLY' };
+  }
+
+  const initCats = loadCachedCategories();
+  window.AppCategories = {
+    list: initCats.list,
+    defaultCat: initCats.defaultCat,
+    getAll: function () {
+      const set = new Set(this.list.map(x => caps(x).trim()).filter(Boolean));
+      (window.AppItems || []).forEach(it => {
+        const c = caps(it.category || '').trim();
+        if (c) set.add(c);
+      });
+      return Array.from(set);
+    },
+    getDefaultForPos: function () {
+      const def = caps(this.defaultCat || '').trim();
+      if (def === 'ALL') return 'ALL';
+      const all = this.getAll();
+      if (def && all.includes(def)) return def;
+      if (all.includes('IRON ONLY')) return 'IRON ONLY';
+      return 'ALL';
+    },
+    save: async function (newList, newDefault) {
+      const cleaned = Array.from(new Set((newList || []).map(x => caps(x).trim()).filter(Boolean)));
+      if (!cleaned.length) cleaned.push('OTHER');
+      const def = caps(newDefault || this.defaultCat || 'IRON ONLY').trim();
+      const finalDef = (def === 'ALL' || cleaned.includes(def)) ? def : cleaned[0];
+      this.list = cleaned;
+      this.defaultCat = finalDef;
+      try {
+        localStorage.setItem(CAT_CACHE_KEY, JSON.stringify({ list: cleaned, defaultCat: finalDef }));
+      } catch {}
+      if (window.AppDB && AppDB.collections && AppDB.collections.meta && navigator.onLine) {
+        await AppDB.collections.meta.doc('item_categories').set(
+          { list: cleaned, defaultCat: finalDef, updatedAt: AppDB.serverTimestamp() },
+          { merge: true }
+        );
+      }
+      return { list: cleaned, defaultCat: finalDef };
+    }
+  };
 
   if (!window.bindAutoCaps) {
     window.bindAutoCaps = function (container) {
@@ -37,10 +123,6 @@
     };
   }
 
-  function caps(str) {
-    return String(str == null ? '' : str).toUpperCase();
-  }
-
   if (!document.getElementById('items-module-css')) {
     const s = document.createElement('style');
     s.id = 'items-module-css';
@@ -48,8 +130,9 @@
       input[data-caps="1"], textarea[data-caps="1"] { text-transform: uppercase; }
       .item-card { cursor: pointer; }
       .item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-      .item-name { font-size: 14.5px; font-weight: 600; color: #1e293b; text-transform: uppercase; }
-      .cat-pill { background: #e0f2fe; color: #0369a1; font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+      .item-name { font-size: 14.5px; font-weight: 600; color: #1e293b; text-transform: uppercase; display: flex; align-items: center; gap: 5px; }
+      .item-pin-star { color: #F59E0B; font-size: 14px; line-height: 1; }
+      .cat-pill { font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
       .item-meta { display: flex; gap: 28px; }
       .item-meta small { display: block; font-size: 11px; color: #64748b; }
       .item-meta strong { font-size: 14.5px; font-weight: 600; color: #0f172a; }
@@ -57,7 +140,6 @@
       .mod-back { background: none; border: none; font-size: 20px; cursor: pointer; color: #1e293b; padding: 2px 6px; }
       .mod-title { font-size: 16px; font-weight: 600; }
       .mod-body { padding: 16px; }
-      .mod-select { width: 100%; height: 46px; padding: 0 12px; border-radius: 10px; border: 1.5px solid #cbd5e1; font-family: inherit; font-size: 14px; background: #fff; }
       .mod-actions { display: flex; gap: 10px; margin-top: 18px; }
       .btn-danger { flex: 1; height: 46px; border: 1.5px solid #e6163c; background: #fff; color: #e6163c; border-radius: 10px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
       .btn-primary { flex: 2; height: 46px; border: none; background: #0d9488; color: #fff; border-radius: 10px; font-family: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
@@ -65,29 +147,120 @@
       .f-chip { border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 999px; padding: 5px 12px; font-family: inherit; font-size: 11.5px; font-weight: 500; white-space: nowrap; cursor: pointer; }
       .f-chip.active { background: #0284c7; border-color: #0284c7; color: #fff; }
       .items-top-bar {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        margin-bottom: 10px;
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        margin-bottom: 10px; flex-wrap: wrap;
       }
+      .items-top-actions { display: flex; gap: 6px; align-items: center; }
       .items-count-pill {
         font-size: 12px; font-weight: 700; color: var(--brand-navy, #062C54);
         background: #ffffff; border: 1px solid var(--brand-border, #DCECEF);
         border-radius: 999px; padding: 5px 12px;
       }
       .items-import-btn {
-        height: 34px; padding: 0 12px; border-radius: 10px;
+        height: 34px; padding: 0 11px; border-radius: 10px;
         border: 1px solid var(--brand-teal, #0097A7);
         background: var(--brand-teal-light, #E0F7FA);
         color: var(--brand-navy, #062C54);
-        font-family: inherit; font-size: 12px; font-weight: 700;
-        cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+        font-family: inherit; font-size: 11.5px; font-weight: 700;
+        cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+      }
+      .items-import-btn.cat-btn {
+        border-color: #FDBA74; background: #FFF7ED; color: #C2410C;
       }
       .items-import-btn:active { transform: scale(0.95); }
+
+      /* Branded Colourful Category Pill Picker (replaces native black Android select) */
+      .cat-picker-grid {
+        display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px;
+      }
+      .cat-pick-pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 8px 13px; border-radius: 11px;
+        font-family: inherit; font-size: 12px; font-weight: 700;
+        cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease;
+        border: 1.5px solid transparent;
+      }
+      .cat-pick-pill:active { transform: scale(0.95); }
+      .cat-pick-pill.selected {
+        box-shadow: 0 3px 10px rgba(6, 44, 84, 0.16);
+        transform: translateY(-1px);
+      }
+      .cat-pick-dot {
+        width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+      }
+      .cat-pick-new {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 8px 12px; border-radius: 11px;
+        border: 1.5px dashed var(--brand-orange, #FF5714);
+        background: #FFF7ED; color: #C2410C;
+        font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+      }
+
+      /* Pin-to-top toggle row in Item Form */
+      .it-pin-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 11px 13px; border-radius: 12px;
+        background: #FFFBEB; border: 1px solid #FDE68A;
+        margin-top: 12px; cursor: pointer; user-select: none;
+      }
+      .it-pin-row strong { display: block; font-size: 13px; color: var(--brand-navy, #062C54); }
+      .it-pin-row small { display: block; font-size: 11px; color: #92400E; margin-top: 1px; }
+
+      /* Manage Categories Modal */
+      .cm-bg {
+        position: fixed; inset: 0; background: rgba(6,44,84,0.52);
+        display: flex; align-items: center; justify-content: center;
+        z-index: 10030; padding: 14px;
+      }
+      .cm-card {
+        width: 100%; max-width: 400px; max-height: 88vh;
+        background: #fff; border-radius: 20px; overflow: hidden;
+        display: flex; flex-direction: column;
+        box-shadow: 0 22px 48px rgba(6,44,84,0.28);
+      }
+      .cm-head {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: 14px 16px; border-bottom: 1px solid var(--brand-border, #DCECEF);
+      }
+      .cm-head h4 { margin: 0; font-size: 15.5px; color: var(--brand-navy, #062C54); font-weight: 700; }
+      .cm-body { padding: 14px 16px; overflow-y: auto; flex: 1; }
+      .cm-add-row { display: flex; gap: 8px; margin-bottom: 12px; }
+      .cm-input {
+        flex: 1; height: 42px; padding: 0 12px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
+        font-family: inherit; font-size: 13px; color: var(--brand-navy, #062C54);
+        box-sizing: border-box;
+      }
+      .cm-add-btn {
+        height: 42px; padding: 0 14px; border: none; border-radius: 10px;
+        background: linear-gradient(135deg, var(--brand-orange, #FF5714) 0%, #E04306 100%);
+        color: #fff; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+      }
+      .cm-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 10px 11px; border-radius: 12px; margin-bottom: 8px;
+        border: 1px solid #E2EEF1; background: #F9FCFD;
+      }
+      .cm-row.is-def {
+        background: #FFFBEB; border-color: #FCD34D;
+      }
+      .cm-row-left { min-width: 0; flex: 1; }
+      .cm-row-name {
+        display: flex; align-items: center; gap: 7px;
+        font-size: 13px; font-weight: 700; color: var(--brand-navy, #062C54);
+      }
+      .cm-row-sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+      .cm-acts { display: flex; gap: 5px; flex-shrink: 0; }
+      .cm-mini {
+        height: 28px; padding: 0 8px; border-radius: 7px;
+        border: 1px solid #CBD5E1; background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+      }
+      .cm-mini.star { border-color: #FCD34D; background: #FEF3C7; color: #B45309; }
+      .cm-mini.star.on { background: #F59E0B; border-color: #F59E0B; color: #fff; }
+      .cm-mini.del { border-color: #FECACA; background: #FEF2F2; color: #DC2626; }
     `;
     document.head.appendChild(s);
-  }
-
-  function esc(str) {
-    return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
   function ensureItemsTopBar(container) {
@@ -98,9 +271,13 @@
       bar.className = 'items-top-bar';
       bar.innerHTML = `
         <span class="items-count-pill" id="items-count-pill">0 Items</span>
-        <button type="button" class="items-import-btn owner-only" id="items-import-btn">↑ Import CSV</button>
+        <div class="items-top-actions owner-only">
+          <button type="button" class="items-import-btn cat-btn" id="items-cats-btn">⚙ Categories</button>
+          <button type="button" class="items-import-btn" id="items-import-btn">↑ Import CSV</button>
+        </div>
       `;
       container.before(bar);
+      bar.querySelector('#items-cats-btn').onclick = () => openManageCategoriesModal();
       bar.querySelector('#items-import-btn').onclick = () => {
         if (window.AppActions) AppActions.trigger('import-items');
       };
@@ -133,18 +310,184 @@
       return;
     }
 
-    container.innerHTML = filtered.map(it => `
-      <article class="card item-card" data-action="edit-item" data-id="${esc(it.id)}">
-        <div class="item-top">
-          <h3 class="item-name">${esc(caps(it.name))}</h3>
-          ${it.category ? `<span class="cat-pill">${esc(caps(it.category))}</span>` : ''}
+    container.innerHTML = filtered.map(it => {
+      const catLabel = caps(it.category || '');
+      const cs = window.getCategoryStyle(catLabel);
+      return `
+        <article class="card item-card" data-action="edit-item" data-id="${esc(it.id)}">
+          <div class="item-top">
+            <h3 class="item-name">${it.pinned ? '<span class="item-pin-star" title="Pinned on top">★</span>' : ''}${esc(caps(it.name))}</h3>
+            ${catLabel ? `<span class="cat-pill" style="background:${cs.bg};color:${cs.text};border-color:${cs.border};">${esc(catLabel)}</span>` : ''}
+          </div>
+          <div class="item-meta">
+            <div><small>Sale Price</small><strong>₹ ${Number(it.price || 0)}</strong></div>
+            ${it.code ? `<div><small>Code</small><strong>${esc(caps(it.code))}</strong></div>` : ''}
+          </div>
+        </article>`;
+    }).join('');
+  }
+
+  function openManageCategoriesModal(onChanged) {
+    const bg = document.createElement('div');
+    bg.className = 'cm-bg';
+    bg.innerHTML = `
+      <div class="cm-card">
+        <div class="cm-head">
+          <h4>Manage Categories</h4>
+          <button type="button" id="cm-x" style="border:none;background:none;font-size:20px;color:#64748b;cursor:pointer;line-height:1;">✕</button>
         </div>
-        <div class="item-meta">
-          <div><small>Sale Price</small><strong>₹ ${Number(it.price || 0)}</strong></div>
-          ${it.code ? `<div><small>Code</small><strong>${esc(caps(it.code))}</strong></div>` : ''}
+        <div class="cm-body">
+          <div style="font-size:11.5px;color:#64748b;margin-bottom:10px;line-height:1.4;">
+            Add, rename or delete categories. Tap <strong>★ Default</strong> to choose which tab opens first when creating a bill.
+          </div>
+          <form class="cm-add-row" id="cm-add-form">
+            <input type="text" id="cm-new-inp" data-caps="1" autocapitalize="characters" class="cm-input" placeholder="NEW CATEGORY (E.G. SHOES)" required />
+            <button type="submit" class="cm-add-btn">+ Add</button>
+          </form>
+          <div id="cm-list"></div>
         </div>
-      </article>
-    `).join('');
+      </div>
+    `;
+    document.body.appendChild(bg);
+    window.bindAutoCaps(bg);
+    const close = () => bg.remove();
+    bg.querySelector('#cm-x').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    function drawList() {
+      const listEl = bg.querySelector('#cm-list');
+      const cats = window.AppCategories.getAll();
+      const defCat = caps(window.AppCategories.defaultCat || 'IRON ONLY');
+
+      const allRow = `
+        <div class="cm-row ${defCat === 'ALL' ? 'is-def' : ''}">
+          <div class="cm-row-left">
+            <div class="cm-row-name">
+              <span class="cat-pick-dot" style="background:#062C54;"></span>
+              <span>ALL CATEGORIES</span>
+            </div>
+            <div class="cm-row-sub">Show items from every category in POS</div>
+          </div>
+          <div class="cm-acts">
+            <button type="button" class="cm-mini star ${defCat === 'ALL' ? 'on' : ''}" data-cact="def" data-cat="ALL">${defCat === 'ALL' ? '★ Default' : '☆ Default'}</button>
+          </div>
+        </div>`;
+
+      const catRows = cats.map(c => {
+        const cs = window.getCategoryStyle(c);
+        const cnt = window.AppItems.filter(it => caps(it.category) === c).length;
+        const isDef = defCat === c;
+        return `
+          <div class="cm-row ${isDef ? 'is-def' : ''}">
+            <div class="cm-row-left">
+              <div class="cm-row-name">
+                <span class="cat-pick-dot" style="background:${cs.dot};"></span>
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c)}</span>
+              </div>
+              <div class="cm-row-sub">${cnt} ${cnt === 1 ? 'item' : 'items'}${isDef ? ' • Default in POS' : ''}</div>
+            </div>
+            <div class="cm-acts">
+              <button type="button" class="cm-mini star ${isDef ? 'on' : ''}" data-cact="def" data-cat="${esc(c)}">${isDef ? '★ Default' : '☆'}</button>
+              <button type="button" class="cm-mini" data-cact="edit" data-cat="${esc(c)}">Edit</button>
+              <button type="button" class="cm-mini del" data-cact="del" data-cat="${esc(c)}">✕</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      listEl.innerHTML = allRow + catRows;
+
+      listEl.querySelectorAll('[data-cact]').forEach(btn => {
+        btn.onclick = async () => {
+          const act = btn.dataset.cact;
+          const cat = btn.dataset.cat;
+          if (!AppDB.requireOnline()) return;
+
+          if (act === 'def') {
+            await window.AppCategories.save(window.AppCategories.getAll(), cat);
+            showToast(cat === 'ALL' ? 'Default POS tab: ALL' : `Default POS tab: ${cat}`);
+            drawList();
+            if (onChanged) onChanged();
+          } else if (act === 'edit') {
+            const raw = prompt(`Rename category "${cat}" to:`, cat);
+            if (raw == null) return;
+            const nextName = caps(raw.trim());
+            if (!nextName || nextName === cat) return;
+            const curAll = window.AppCategories.getAll();
+            if (curAll.includes(nextName)) {
+              showToast('A category with this name already exists');
+              return;
+            }
+            const nextList = curAll.map(x => x === cat ? nextName : x);
+            const nextDef = caps(window.AppCategories.defaultCat) === cat ? nextName : window.AppCategories.defaultCat;
+            await window.AppCategories.save(nextList, nextDef);
+
+            const affected = window.AppItems.filter(it => caps(it.category) === cat);
+            for (let i = 0; i < affected.length; i += 350) {
+              const batch = AppDB.db.batch();
+              affected.slice(i, i + 350).forEach(it => {
+                batch.update(AppDB.collections.items.doc(it.id), { category: nextName, updatedAt: AppDB.serverTimestamp() });
+              });
+              await batch.commit();
+            }
+            if (activeCategory === cat) activeCategory = nextName;
+            showToast(`Renamed to ${nextName}`);
+            drawList();
+            renderItems();
+            if (onChanged) onChanged();
+          } else if (act === 'del') {
+            const curAll = window.AppCategories.getAll();
+            if (curAll.length <= 1) {
+              showToast('At least one category is required');
+              return;
+            }
+            const affected = window.AppItems.filter(it => caps(it.category) === cat);
+            const fallback = curAll.find(x => x !== cat && x === 'OTHER') || curAll.find(x => x !== cat) || 'OTHER';
+            const msg = affected.length
+              ? `Delete "${cat}"? Its ${affected.length} item(s) will be moved to "${fallback}".`
+              : `Delete category "${cat}"?`;
+            if (!confirm(msg)) return;
+
+            const nextList = curAll.filter(x => x !== cat);
+            if (affected.length && !nextList.includes(fallback)) nextList.push(fallback);
+            const nextDef = caps(window.AppCategories.defaultCat) === cat ? nextList[0] : window.AppCategories.defaultCat;
+            await window.AppCategories.save(nextList, nextDef);
+
+            for (let i = 0; i < affected.length; i += 350) {
+              const batch = AppDB.db.batch();
+              affected.slice(i, i + 350).forEach(it => {
+                batch.update(AppDB.collections.items.doc(it.id), { category: fallback, updatedAt: AppDB.serverTimestamp() });
+              });
+              await batch.commit();
+            }
+            if (activeCategory === cat) activeCategory = 'ALL';
+            showToast(`Deleted ${cat}`);
+            drawList();
+            renderItems();
+            if (onChanged) onChanged();
+          }
+        };
+      });
+    }
+
+    bg.querySelector('#cm-add-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!AppDB.requireOnline()) return;
+      const inp = bg.querySelector('#cm-new-inp');
+      const name = caps(inp.value.trim());
+      if (!name) return;
+      const curAll = window.AppCategories.getAll();
+      if (curAll.includes(name)) {
+        showToast('Category already exists');
+        return;
+      }
+      await window.AppCategories.save([...curAll, name], window.AppCategories.defaultCat);
+      inp.value = '';
+      showToast(`Added ${name}`);
+      drawList();
+      if (onChanged) onChanged();
+    };
+
+    drawList();
   }
 
   function openItemForm(item = null) {
@@ -152,6 +495,11 @@
     const isOwner = window.AppRoles
       ? AppRoles.can('manageItems')
       : (window.AppUser && window.AppUser.role === 'Owner');
+
+    const allCats = window.AppCategories.getAll();
+    let selectedCat = caps(item?.category || window.AppCategories.getDefaultForPos());
+    if (selectedCat === 'ALL' || !selectedCat) selectedCat = allCats[0] || 'DRYCLEAN';
+    let isPinned = Boolean(item && item.pinned);
 
     AppActions.openScreen(`
       <div class="mod-header">
@@ -168,15 +516,23 @@
           <input type="number" id="it-price" placeholder="e.g. 40" min="0" step="1" value="${item ? Number(item.price) : ''}" required />
         </div>
         <div class="field">
-          <label for="it-cat">Category</label>
-          <select id="it-cat" class="mod-select">
-            ${CATEGORIES.map(c => `<option value="${c}" ${caps(item?.category) === c ? 'selected' : ''}>${c}</option>`).join('')}
-          </select>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label style="margin:0;">Category</label>
+            ${isOwner ? '<button type="button" id="it-manage-cats" style="background:none;border:none;color:#0097A7;font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;padding:0;">Manage</button>' : ''}
+          </div>
+          <div class="cat-picker-grid" id="it-cat-picker"></div>
         </div>
         <div class="field">
           <label for="it-code">Item Code (Optional)</label>
           <input type="text" id="it-code" data-caps="1" autocapitalize="characters" placeholder="E.G. DC01" value="${esc(caps(item?.code || ''))}" />
         </div>
+        <label class="it-pin-row">
+          <div>
+            <strong>★ Pin to Top in POS</strong>
+            <small>Always show this item at the top while billing</small>
+          </div>
+          <input type="checkbox" id="it-pin-chk" ${isPinned ? 'checked' : ''} style="width:19px;height:19px;accent-color:#F59E0B;" />
+        </label>
         <div class="mod-actions">
           ${isEdit && isOwner ? '<button type="button" class="btn-danger" id="item-del-btn">Delete</button>' : ''}
           <button type="submit" class="btn-primary" id="item-save-btn">${isEdit ? 'Update Item' : 'Save Item'}</button>
@@ -186,6 +542,55 @@
 
     const formEl = document.getElementById('item-form');
     window.bindAutoCaps(formEl);
+
+    function renderCatPicker() {
+      const box = document.getElementById('it-cat-picker');
+      if (!box) return;
+      const list = window.AppCategories.getAll();
+      if (!list.includes(selectedCat) && selectedCat) list.push(selectedCat);
+
+      box.innerHTML = list.map(c => {
+        const cs = window.getCategoryStyle(c);
+        const sel = c === selectedCat;
+        const styleStr = sel
+          ? `background:${cs.dot};border-color:${cs.dot};color:#ffffff;`
+          : `background:${cs.bg};border-color:${cs.border};color:${cs.text};`;
+        return `
+          <button type="button" class="cat-pick-pill ${sel ? 'selected' : ''}" data-pick-cat="${esc(c)}" style="${styleStr}">
+            <span class="cat-pick-dot" style="background:${sel ? '#ffffff' : cs.dot};"></span>
+            <span>${sel ? '✓ ' : ''}${esc(c)}</span>
+          </button>`;
+      }).join('') + (isOwner ? `<button type="button" class="cat-pick-new" id="it-quick-new-cat">+ New</button>` : '');
+
+      box.querySelectorAll('[data-pick-cat]').forEach(b => {
+        b.onclick = () => {
+          selectedCat = b.dataset.pickCat;
+          renderCatPicker();
+        };
+      });
+
+      const qNew = document.getElementById('it-quick-new-cat');
+      if (qNew) {
+        qNew.onclick = async () => {
+          const raw = prompt('Enter new category name (e.g. SHOES, CARPET):');
+          if (!raw) return;
+          const nm = caps(raw.trim());
+          if (!nm) return;
+          const curAll = window.AppCategories.getAll();
+          if (!curAll.includes(nm)) {
+            await window.AppCategories.save([...curAll, nm], window.AppCategories.defaultCat);
+          }
+          selectedCat = nm;
+          renderCatPicker();
+          showToast(`Category "${nm}" ready`);
+        };
+      }
+    }
+
+    renderCatPicker();
+
+    const mBtn = document.getElementById('it-manage-cats');
+    if (mBtn) mBtn.onclick = () => openManageCategoriesModal(renderCatPicker);
 
     document.getElementById('item-back-btn').onclick = () => AppActions.closeScreen();
 
@@ -206,15 +611,16 @@
       const btn = document.getElementById('item-save-btn');
       const name = caps(document.getElementById('it-name').value.trim());
       const price = Number(document.getElementById('it-price').value);
-      const category = caps(document.getElementById('it-cat').value);
+      const category = caps(selectedCat || 'OTHER');
       const code = caps(document.getElementById('it-code').value.trim());
+      const pinned = Boolean(document.getElementById('it-pin-chk')?.checked);
 
       if (!name || isNaN(price)) return;
       btn.disabled = true;
       btn.textContent = 'Saving...';
 
       try {
-        const data = { name, price, category, code, updatedAt: AppDB.serverTimestamp() };
+        const data = { name, price, category, code, pinned, updatedAt: AppDB.serverTimestamp() };
         if (isEdit) {
           await AppDB.collections.items.doc(item.id).update(data);
           showToast('Item updated');
@@ -243,8 +649,8 @@
     bar = document.createElement('div');
     bar.id = 'item-filter-bar';
     bar.className = 'filter-bar';
-    const list = ['ALL', ...CATEGORIES];
-    bar.innerHTML = list.map(c => `<button class="f-chip ${c === activeCategory ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('');
+    const list = ['ALL', ...window.AppCategories.getAll()];
+    bar.innerHTML = list.map(c => `<button class="f-chip ${c === activeCategory ? 'active' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
     document.getElementById('items-list').before(bar);
 
     bar.addEventListener('click', (e) => {
@@ -263,14 +669,40 @@
     if (found) openItemForm(found);
   });
   AppActions.register('filter-items', toggleFilterBar);
+  AppActions.register('manage-categories', () => openManageCategoriesModal());
 
   const searchInput = document.getElementById('item-search');
   if (searchInput) searchInput.addEventListener('input', renderItems);
 
+  // Live Firestore sync for dynamic categories + default POS category
+  if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
+    AppDB.collections.meta.doc('item_categories').onSnapshot((doc) => {
+      if (!doc.exists) return;
+      const d = doc.data() || {};
+      if (Array.isArray(d.list) && d.list.length) {
+        window.AppCategories.list = Array.from(new Set(d.list.map(x => caps(x).trim()).filter(Boolean)));
+      }
+      if (typeof d.defaultCat === 'string' && d.defaultCat.trim()) {
+        window.AppCategories.defaultCat = caps(d.defaultCat).trim();
+      }
+      try {
+        localStorage.setItem(CAT_CACHE_KEY, JSON.stringify({
+          list: window.AppCategories.list,
+          defaultCat: window.AppCategories.defaultCat
+        }));
+      } catch {}
+    }, () => {});
+  }
+
   AppDB.collections.items.onSnapshot((snap) => {
     window.AppItems = snap.docs
       .map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      .sort((a, b) => {
+        const pa = a.pinned ? 1 : 0;
+        const pb = b.pinned ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+        return (a.name || '').localeCompare(b.name || '');
+      });
     renderItems();
   }, () => showToast('Could not load items'));
 })();

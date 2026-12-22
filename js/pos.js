@@ -129,6 +129,79 @@
     return { billLinkedUsed };
   }
 
+  function getPosCategories() {
+    if (window.AppCategories && typeof window.AppCategories.getAll === 'function') {
+      return window.AppCategories.getAll();
+    }
+    const set = new Set(['IRON ONLY', 'DRYCLEAN', 'WASH & IRON', 'WASH & FOLD', 'STEAM PRESS', 'OTHER']);
+    (window.AppItems || []).forEach(it => { if (it.category) set.add(caps(it.category).trim()); });
+    return Array.from(set);
+  }
+
+  function getPosDefaultCategory() {
+    if (window.AppCategories && typeof window.AppCategories.getDefaultForPos === 'function') {
+      return window.AppCategories.getDefaultForPos();
+    }
+    const hasIron = (window.AppItems || []).some(it => caps(it.category).trim() === 'IRON ONLY');
+    return hasIron ? 'IRON ONLY' : 'ALL';
+  }
+
+  function getPosCatStyle(catName) {
+    if (typeof window.getCategoryStyle === 'function') return window.getCategoryStyle(catName);
+    return { bg: '#E0F7FA', border: '#4DD0E1', text: '#006064', dot: '#0097A7' };
+  }
+
+  function getItemSalesScoreMap() {
+    const now = new Date();
+    const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+    const cutoffYmd = dateToYmd(cutoff);
+    const recentById = new Map();
+    const recentByName = new Map();
+    const allById = new Map();
+    const allByName = new Map();
+    let recentTotal = 0;
+
+    (window.AppTxns || []).forEach(t => {
+      if (!t || t.type === 'PAYMENT' || !Array.isArray(t.items)) return;
+      const ymd = toYmd(t.date || t.createdAt);
+      const isRecent = ymd >= cutoffYmd;
+      t.items.forEach(it => {
+        const qty = Math.max(0, Number(it.qty) || 0);
+        if (!qty) return;
+        const id = it.itemId || '';
+        const nm = caps(it.name || '').trim();
+        if (id) allById.set(id, (allById.get(id) || 0) + qty);
+        if (nm) allByName.set(nm, (allByName.get(nm) || 0) + qty);
+        if (isRecent) {
+          recentTotal += qty;
+          if (id) recentById.set(id, (recentById.get(id) || 0) + qty);
+          if (nm) recentByName.set(nm, (recentByName.get(nm) || 0) + qty);
+        }
+      });
+    });
+
+    const useId = recentTotal > 0 ? recentById : allById;
+    const useName = recentTotal > 0 ? recentByName : allByName;
+    return (item) => {
+      const s1 = item.id ? (useId.get(item.id) || 0) : 0;
+      const s2 = useName.get(caps(item.name || '').trim()) || 0;
+      return Math.max(s1, s2);
+    };
+  }
+
+  function sortPosItems(list) {
+    const scoreFn = getItemSalesScoreMap();
+    return list.slice().sort((a, b) => {
+      const pa = a.pinned ? 1 : 0;
+      const pb = b.pinned ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      const sa = scoreFn(a);
+      const sb = scoreFn(b);
+      if (sa !== sb) return sb - sa;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }
+
   if (!document.getElementById('pos-module-css')) {
     const s = document.createElement('style');
     s.id = 'pos-module-css';
@@ -282,6 +355,92 @@
         font-size: 18px; font-weight: 700; flex-shrink: 0;
         display: inline-flex; align-items: center; justify-content: center;
       }
+      .pos-search-trigger {
+        width: 100%; height: 42px; padding: 0 12px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #F8FCFD;
+        font-family: inherit; font-size: 13.5px; color: #64748b;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        cursor: pointer; text-align: left; box-sizing: border-box;
+      }
+      .pos-search-trigger:active { background: #EEF6F8; border-color: var(--brand-teal, #0097A7); }
+      .pos-search-pill-hint {
+        font-size: 10px; font-weight: 700; color: var(--brand-teal, #0097A7);
+        background: var(--brand-teal-light, #E0F7FA); padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+      }
+      .pos-fs-search {
+        position: fixed; inset: 0; z-index: 10040;
+        background: var(--brand-bg, #F3F9FA);
+        display: flex; flex-direction: column;
+      }
+      .pos-fs-head {
+        background: #ffffff; border-bottom: 1px solid var(--brand-border, #DCECEF);
+        padding: 10px 12px; display: flex; align-items: center; gap: 8px;
+        box-shadow: 0 2px 10px rgba(6,44,84,0.05);
+      }
+      .pos-fs-back {
+        width: 36px; height: 36px; border: none; background: #F1F5F9; border-radius: 10px;
+        font-size: 19px; color: var(--brand-navy, #062C54); cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+      }
+      .pos-fs-inp-wrap { flex: 1; position: relative; display: flex; align-items: center; }
+      .pos-fs-inp {
+        width: 100%; height: 40px; padding: 0 32px 0 12px; border-radius: 10px;
+        border: 1.5px solid var(--brand-teal, #0097A7); background: #fff;
+        font-family: inherit; font-size: 14px; font-weight: 600; color: var(--brand-navy, #062C54);
+        box-sizing: border-box;
+      }
+      .pos-fs-clear {
+        position: absolute; right: 6px; width: 26px; height: 26px; border: none;
+        background: #E2E8F0; color: #475569; border-radius: 999px; font-size: 13px;
+        cursor: pointer; display: none; align-items: center; justify-content: center;
+      }
+      .pos-fs-done {
+        height: 36px; padding: 0 12px; border: none; border-radius: 10px;
+        background: var(--brand-navy, #062C54); color: #fff;
+        font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+        white-space: nowrap; flex-shrink: 0;
+      }
+      .pos-fs-cats {
+        display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px;
+        background: #ffffff; border-bottom: 1px solid #E6F0F2; flex-shrink: 0;
+      }
+      .pos-fs-list {
+        flex: 1; overflow-y: auto; padding: 10px 12px 28px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .pos-fs-row {
+        background: #ffffff; border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 13px; padding: 11px 12px; margin-bottom: 8px;
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      }
+      .pos-fs-row.in-cart { border-color: var(--brand-teal, #0097A7); background: #F0FAFB; }
+      .pos-fs-info { min-width: 0; flex: 1; }
+      .pos-fs-name {
+        font-size: 13.5px; font-weight: 700; color: var(--brand-navy, #062C54);
+        line-height: 1.25; display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+      }
+      .pos-fs-meta {
+        display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap;
+        font-size: 12px; font-weight: 600; color: #475569;
+      }
+      .pos-fs-cat-tag {
+        font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+        border: 1px solid transparent;
+      }
+      .pos-fs-add-btn {
+        height: 34px; padding: 0 13px; border-radius: 9px;
+        border: 1.5px solid var(--brand-teal, #0097A7);
+        background: var(--brand-teal-light, #E0F7FA); color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+        white-space: nowrap; flex-shrink: 0;
+      }
+      .pos-fs-add-btn:active { transform: scale(0.95); }
+      .pos-qni-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+      .pos-qni-cpill {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 6px 10px; border-radius: 9px; border: 1.5px solid transparent;
+        font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      }
 
       /* Cart */
       .pos-cart-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 9px 0; border-bottom: 1px solid #eef4f6; }
@@ -294,6 +453,13 @@
       .pos-qty-inp { width: 36px; height: 30px; border: none; text-align: center; font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--brand-navy, #062C54); }
       .pos-cart-amt { text-align: right; font-size: 13px; font-weight: 700; color: var(--brand-navy, #062C54); white-space: nowrap; }
       .pos-rm-btn { display: block; margin-left: auto; background: none; border: none; color: #dc2626; font-size: 11px; font-weight: 600; cursor: pointer; padding: 2px 0 0; }
+      .pos-split-btn {
+        margin-left: 5px; height: 24px; padding: 0 7px; border-radius: 6px;
+        border: 1px solid var(--brand-teal, #0097A7); background: var(--brand-teal-light, #E0F7FA);
+        color: var(--brand-navy, #062C54); font-family: inherit; font-size: 10.5px; font-weight: 700;
+        cursor: pointer; white-space: nowrap;
+      }
+      .pos-split-btn:active { transform: scale(0.94); }
 
       /* Totals & Payment */
       .pos-tot-line { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #475569; margin-bottom: 7px; gap: 8px; }
@@ -2257,13 +2423,18 @@
   }
 
   function openQuickNewItemModal(prefillName, defaultCat, onAdd) {
-    const CATEGORIES = ['DRYCLEAN', 'WASH & IRON', 'WASH & FOLD', 'STEAM PRESS', 'IRON ONLY', 'OTHER'];
     const canSaveGlobal = can('manageItems');
     const initName = caps(String(prefillName || '').trim());
-    const initCat = CATEGORIES.includes(caps(defaultCat)) ? caps(defaultCat) : 'DRYCLEAN';
+    const allCats = getPosCategories();
+    let selectedCat = caps(defaultCat || '').trim();
+    if (!selectedCat || selectedCat === 'ALL' || !allCats.includes(selectedCat)) {
+      const def = getPosDefaultCategory();
+      selectedCat = (def && def !== 'ALL') ? def : (allCats[0] || 'DRYCLEAN');
+    }
 
     const bg = document.createElement('div');
     bg.className = 'pos-modal-bg';
+    bg.style.zIndex = '10060';
     bg.innerHTML = `
       <form class="pos-modal" id="qni-form">
         <h4>Add New Item <button type="button" id="qni-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
@@ -2283,9 +2454,7 @@
         </div>
         <div class="field">
           <label>Category</label>
-          <select id="qni-cat" class="pos-input">
-            ${CATEGORIES.map(c => `<option value="${c}" ${c === initCat ? 'selected' : ''}>${c}</option>`).join('')}
-          </select>
+          <div class="pos-qni-cats" id="qni-cat-pills"></div>
         </div>
         ${canSaveGlobal ? `
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--brand-navy,#062C54);margin:8px 0 4px;cursor:pointer;">
@@ -2306,7 +2475,40 @@
     bg.querySelector('#qni-cancel').onclick = close;
     bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
 
-    // Auto-focus Rate input so user just types rate immediately
+    function drawQniCats() {
+      const box = bg.querySelector('#qni-cat-pills');
+      const list = getPosCategories();
+      if (selectedCat && !list.includes(selectedCat)) list.push(selectedCat);
+      box.innerHTML = list.map(c => {
+        const cs = getPosCatStyle(c);
+        const sel = c === selectedCat;
+        const st = sel
+          ? `background:${cs.dot};border-color:${cs.dot};color:#fff;`
+          : `background:${cs.bg};border-color:${cs.border};color:${cs.text};`;
+        return `<button type="button" class="pos-qni-cpill" data-qc="${esc(c)}" style="${st}">${sel ? '✓ ' : ''}${esc(c)}</button>`;
+      }).join('') + (canSaveGlobal ? `<button type="button" class="pos-qni-cpill" id="qni-add-cat" style="background:#FFF7ED;border:1.5px dashed #FF5714;color:#C2410C;">+ New</button>` : '');
+
+      box.querySelectorAll('[data-qc]').forEach(b => {
+        b.onclick = () => { selectedCat = b.dataset.qc; drawQniCats(); };
+      });
+      const addBtn = box.querySelector('#qni-add-cat');
+      if (addBtn) {
+        addBtn.onclick = async () => {
+          const raw = prompt('Enter new category name:');
+          if (!raw) return;
+          const nm = caps(raw.trim());
+          if (!nm) return;
+          if (window.AppCategories && typeof window.AppCategories.save === 'function') {
+            const cur = getPosCategories();
+            if (!cur.includes(nm)) await window.AppCategories.save([...cur, nm], window.AppCategories.defaultCat);
+          }
+          selectedCat = nm;
+          drawQniCats();
+        };
+      }
+    }
+    drawQniCats();
+
     setTimeout(() => {
       const rateInp = bg.querySelector('#qni-rate');
       if (rateInp) rateInp.focus();
@@ -2317,7 +2519,7 @@
       const name = caps(bg.querySelector('#qni-name').value.trim());
       const rate = round2(bg.querySelector('#qni-rate').value);
       const qty = Number(bg.querySelector('#qni-qty').value) || 1;
-      const category = caps(bg.querySelector('#qni-cat').value || 'OTHER');
+      const category = caps(selectedCat || 'OTHER');
       const saveChk = bg.querySelector('#qni-save-list');
       const shouldSave = Boolean(canSaveGlobal && saveChk && saveChk.checked);
       if (!name || Number.isNaN(rate)) return;
@@ -2329,7 +2531,6 @@
       let itemId = 'custom_' + Date.now();
       if (shouldSave && AppDB.requireOnline()) {
         try {
-          // Check if an item with exact same name already exists
           const dup = window.AppItems.find(it => caps(it.name || '').trim() === name);
           if (dup) {
             itemId = dup.id;
@@ -2339,6 +2540,7 @@
               price: rate,
               category,
               code: '',
+              pinned: false,
               createdAt: AppDB.serverTimestamp(),
               updatedAt: AppDB.serverTimestamp()
             };
@@ -2433,11 +2635,14 @@
       paidInput: txn ? round2(txn.paid || 0) : 0,
       paymentMode: txn && txn.paymentMode && txn.paymentMode !== 'Unpaid' && txn.paymentMode !== 'Received' ? txn.paymentMode : 'UPI',
       note: txn ? (txn.note || '') : '',
-      cat: 'ALL',
+      cat: getPosDefaultCategory(),
       itemQ: ''
     };
 
-    const categories = ['ALL', ...Array.from(new Set(window.AppItems.map(i => i.category).filter(Boolean)))];
+    const dynCats = getPosCategories();
+    const defCat = getPosDefaultCategory();
+    const categories = ['ALL', ...dynCats];
+    if (!categories.includes(state.cat)) state.cat = 'ALL';
     const showShareBtn = can('sendMessages');
 
     AppActions.openScreen(`
@@ -2475,9 +2680,12 @@
             <span class="pos-sec-title">Add Items</span>
             <button type="button" class="pos-link-btn" id="pos-custom-item-btn">+ Custom Item</button>
           </div>
-          <input type="search" id="pos-item-search" class="pos-input" placeholder="Search item name or code..." />
+          <button type="button" id="pos-item-search-btn" class="pos-search-trigger">
+            <span>🔍 Search item name or code...</span>
+            <span class="pos-search-pill-hint">Full Screen</span>
+          </button>
           <div class="pos-cat-bar" id="pos-cat-bar">
-            ${categories.map(c => `<button type="button" class="f-chip ${c === 'ALL' ? 'active' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}
+            ${categories.map(c => `<button type="button" class="f-chip ${c === state.cat ? 'active' : ''}" data-cat="${esc(c)}">${c === defCat && c !== 'ALL' ? '★ ' : ''}${esc(c)}</button>`).join('')}
           </div>
           <div class="pos-item-grid" id="pos-item-results"></div>
         </div>
@@ -2534,7 +2742,7 @@
     const modScreen = document.getElementById('module-screen');
     if (modScreen) { modScreen.scrollTop = 0; window.bindAutoCaps(modScreen); }
 
-    const getSubtotal = () => round2(state.items.reduce((s, it) => s + round2(it.qty * it.rate), 0));
+    const getSubtotal = () => round2(state.items.reduce((s, it) => s + round2((Number(it.qty) || 0) * (Number(it.rate) || 0)), 0));
     const getTotal = () => {
       const sub = getSubtotal();
       const disc = Math.max(0, Math.min(sub, round2(state.discount || 0)));
@@ -2594,14 +2802,14 @@
       if (!grid) return;
       const rawQ = state.itemQ.trim();
       const q = rawQ.toLowerCase();
-      const rows = window.AppItems.filter(it => {
-        const catOk = state.cat === 'ALL' || it.category === state.cat;
+      const rows = sortPosItems(window.AppItems.filter(it => {
+        const catOk = state.cat === 'ALL' || caps(it.category) === state.cat;
         const qOk = !q ||
           (it.name || '').toLowerCase().includes(q) ||
           (it.code || '').toLowerCase().includes(q) ||
           (it.category || '').toLowerCase().includes(q);
         return catOk && qOk;
-      });
+      }));
 
       const exactMatch = q && window.AppItems.some(it =>
         (it.name || '').trim().toLowerCase() === q ||
@@ -2626,11 +2834,15 @@
       }
 
       const tilesHtml = rows.map(it => {
-        const inCart = state.items.find(c => c.itemId === it.id);
+        const totalInCart = round2(
+          state.items
+            .filter(c => c.itemId === it.id)
+            .reduce((sum, c) => sum + (Number(c.qty) || 0), 0)
+        );
         return `
-          <button type="button" class="pos-pick-tile ${inCart ? 'in-cart' : ''}" data-iid="${esc(it.id)}">
-            ${inCart ? `<span class="pos-pick-badge">${round2(inCart.qty)}</span>` : ''}
-            <div class="pos-pick-name">${esc(caps(it.name))}</div>
+          <button type="button" class="pos-pick-tile ${totalInCart > 0 ? 'in-cart' : ''}" data-iid="${esc(it.id)}">
+            ${totalInCart > 0 ? `<span class="pos-pick-badge">${totalInCart}</span>` : ''}
+            <div class="pos-pick-name">${it.pinned ? '<span style="color:#F59E0B;">★ </span>' : ''}${esc(caps(it.name))}</div>
             <div class="pos-pick-price">₹ ${Number(it.price || 0)}${it.code ? ` · ${esc(caps(it.code))}` : ''}</div>
           </button>`;
       }).join('');
@@ -2643,8 +2855,7 @@
           openQuickNewItemModal(rawQ, state.cat !== 'ALL' ? state.cat : 'DRYCLEAN', (newIt) => {
             state.items.push(newIt);
             state.itemQ = '';
-            const sInp = document.getElementById('pos-item-search');
-            if (sInp) sInp.value = '';
+            
             renderItemResults();
             renderCart();
             renderTotals();
@@ -2656,9 +2867,16 @@
         btn.onclick = () => {
           const it = window.AppItems.find(x => x.id === btn.dataset.iid);
           if (!it) return;
-          const existing = state.items.find(c => c.itemId === it.id);
+          const defRate = round2(Number(it.price || 0));
+          // Only merge into an existing row if it has the same itemId AND the same rate;
+          // if the user edited the rate of an earlier Saree/Lehenga, add a fresh separate line!
+          const existing = state.items.find(c =>
+            c.itemId === it.id &&
+            c.rate !== '' &&
+            Math.abs(round2(c.rate) - defRate) < 0.01
+          );
           if (existing) existing.qty = round2(Number(existing.qty) + 1);
-          else state.items.push({ itemId: it.id, name: it.name, category: it.category || '', code: it.code || '', rate: Number(it.price || 0), qty: 1 });
+          else state.items.push({ itemId: it.id, name: it.name, category: it.category || '', code: it.code || '', rate: defRate, qty: 1 });
           renderItemResults();
           renderCart();
           renderTotals();
@@ -2666,7 +2884,7 @@
       });
     }
 
-    function renderCart() {
+    function renderCart(focusRateIdx = -1) {
       const box = document.getElementById('pos-cart-list');
       const countEl = document.getElementById('pos-cart-count');
       const totalPcs = state.items.reduce((s, i) => s + Number(i.qty || 0), 0);
@@ -2680,7 +2898,10 @@
         <div class="pos-cart-row" data-idx="${idx}">
           <div>
             <div class="pos-cart-name">${esc(caps(it.name))}</div>
-            <div class="pos-cart-rate-wrap">₹ <input type="number" class="pos-mini-rate" min="0" step="any" value="${it.rate}" data-act="rate" /> each</div>
+            <div class="pos-cart-rate-wrap">
+              ₹ <input type="number" class="pos-mini-rate" min="0" step="any" placeholder="Rate" value="${it.rate === '' ? '' : it.rate}" data-act="rate" />
+              <button type="button" class="pos-split-btn" data-act="split" title="Add another line with different rate">+ Diff Rate</button>
+            </div>
           </div>
           <div class="pos-qty-ctrl">
             <button type="button" class="pos-qty-btn" data-act="dec">−</button>
@@ -2688,7 +2909,7 @@
             <button type="button" class="pos-qty-btn" data-act="inc">+</button>
           </div>
           <div class="pos-cart-amt">
-            <span class="pos-amt-val">${fmtRs(round2(it.qty * it.rate))}</span>
+            <span class="pos-amt-val">${fmtRs(round2(it.qty * (Number(it.rate) || 0)))}</span>
             <button type="button" class="pos-rm-btn" data-act="rm">Remove</button>
           </div>
         </div>`).join('');
@@ -2709,6 +2930,20 @@
           state.items.splice(idx, 1);
           renderItemResults(); renderCart(); renderTotals();
         };
+        row.querySelector('[data-act="split"]').onclick = () => {
+          const newIdx = idx + 1;
+          state.items.splice(newIdx, 0, {
+            itemId: item.itemId || '',
+            name: item.name,
+            category: item.category || '',
+            code: item.code || '',
+            rate: '',
+            qty: 1
+          });
+          renderItemResults();
+          renderCart(newIdx);
+          renderTotals();
+        };
         row.querySelector('[data-act="qty"]').onchange = (e) => {
           const v = Number(e.target.value);
           if (!v || v <= 0) state.items.splice(idx, 1);
@@ -2716,12 +2951,21 @@
           renderItemResults(); renderCart(); renderTotals();
         };
         row.querySelector('[data-act="rate"]').oninput = (e) => {
-          item.rate = Math.max(0, round2(e.target.value || 0));
+          const raw = e.target.value;
+          item.rate = raw === '' ? '' : Math.max(0, round2(raw));
           const amtSpan = row.querySelector('.pos-amt-val');
-          if (amtSpan) amtSpan.textContent = fmtRs(round2(item.qty * item.rate));
+          if (amtSpan) amtSpan.textContent = fmtRs(round2(item.qty * (Number(item.rate) || 0)));
           renderTotals();
         };
       });
+
+      if (focusRateIdx >= 0) {
+        const targetInp = box.querySelector(`.pos-cart-row[data-idx="${focusRateIdx}"] [data-act="rate"]`);
+        if (targetInp) {
+          targetInp.focus();
+          try { targetInp.select(); } catch {}
+        }
+      }
     }
 
     function renderPayExtra() {
@@ -2934,7 +3178,206 @@
     };
     document.getElementById('pos-note').oninput = (e) => { state.note = caps(e.target.value); };
     document.getElementById('pos-disc').oninput = (e) => { state.discount = Math.max(0, round2(e.target.value || 0)); renderTotals(); };
-    document.getElementById('pos-item-search').oninput = (e) => { state.itemQ = e.target.value; renderItemResults(); };
+    function openItemSearchOverlay() {
+      let fsQuery = '';
+      let fsCat = 'ALL';
+
+      const ov = document.createElement('div');
+      ov.className = 'pos-fs-search';
+      ov.innerHTML = `
+        <div class="pos-fs-head">
+          <button type="button" class="pos-fs-back" id="fs-back" aria-label="Back">←</button>
+          <div class="pos-fs-inp-wrap">
+            <input type="search" id="fs-search-inp" class="pos-fs-inp" placeholder="Type item name or code..." autocomplete="off" />
+            <button type="button" class="pos-fs-clear" id="fs-clear">✕</button>
+          </div>
+          <button type="button" class="pos-fs-done" id="fs-done">Done</button>
+        </div>
+        <div class="pos-fs-cats" id="fs-cats">
+          ${categories.map(c => `<button type="button" class="f-chip ${c === 'ALL' ? 'active' : ''}" data-fsc="${esc(c)}">${esc(c)}</button>`).join('')}
+        </div>
+        <div class="pos-fs-list" id="fs-list"></div>
+      `;
+      document.body.appendChild(ov);
+
+      const inp = ov.querySelector('#fs-search-inp');
+      const clrBtn = ov.querySelector('#fs-clear');
+      const doneBtn = ov.querySelector('#fs-done');
+      const listEl = ov.querySelector('#fs-list');
+
+      const closeOverlay = () => {
+        ov.remove();
+        renderItemResults();
+        renderCart();
+        renderTotals();
+      };
+
+      ov.querySelector('#fs-back').onclick = closeOverlay;
+      doneBtn.onclick = closeOverlay;
+
+      function updateDoneBtn() {
+        const totalPcs = round2(state.items.reduce((s, i) => s + (Number(i.qty) || 0), 0));
+        doneBtn.textContent = totalPcs > 0 ? `Done (${totalPcs})` : 'Done';
+      }
+
+      function drawFsList() {
+        updateDoneBtn();
+        const rawQ = fsQuery.trim();
+        const q = rawQ.toLowerCase();
+        clrBtn.style.display = rawQ ? 'inline-flex' : 'none';
+
+        const filtered = sortPosItems(window.AppItems.filter(it => {
+          const catOk = fsCat === 'ALL' || caps(it.category) === fsCat;
+          const qOk = !q ||
+            (it.name || '').toLowerCase().includes(q) ||
+            (it.code || '').toLowerCase().includes(q) ||
+            (it.category || '').toLowerCase().includes(q);
+          return catOk && qOk;
+        }));
+
+        const exactMatch = q && window.AppItems.some(it =>
+          (it.name || '').trim().toLowerCase() === q ||
+          (it.code || '').trim().toLowerCase() === q
+        );
+
+        let html = '';
+        if (rawQ && !exactMatch) {
+          html += `
+            <button type="button" class="pos-quick-add-tile" id="fs-quick-add" style="margin-bottom:10px;">
+              <div style="min-width:0;">
+                <div class="pos-qa-title">Add "${esc(caps(rawQ))}" as New Item</div>
+                <div class="pos-qa-sub">Tap to enter rate &amp; add to bill</div>
+              </div>
+              <span class="pos-qa-plus">+</span>
+            </button>`;
+        }
+
+        if (!filtered.length && !html) {
+          listEl.innerHTML = `<div style="text-align:center;color:#64748b;font-size:13px;padding:28px 10px;">No matching items found</div>`;
+          return;
+        }
+
+        html += filtered.map(it => {
+          const defRate = round2(Number(it.price || 0));
+          const matchingRows = state.items.filter(c => c.itemId === it.id);
+          const totalQty = round2(matchingRows.reduce((s, c) => s + (Number(c.qty) || 0), 0));
+          const catLabel = caps(it.category || '');
+          const cs = getPosCatStyle(catLabel);
+
+          const rightCtrl = totalQty > 0
+            ? `<div class="pos-qty-ctrl" data-fs-iid="${esc(it.id)}">
+                 <button type="button" class="pos-qty-btn" data-fs-act="dec">−</button>
+                 <span style="min-width:30px;text-align:center;font-size:13px;font-weight:700;color:var(--brand-navy,#062C54);">${totalQty}</span>
+                 <button type="button" class="pos-qty-btn" data-fs-act="inc">+</button>
+               </div>`
+            : `<button type="button" class="pos-fs-add-btn" data-fs-add="${esc(it.id)}">+ Add</button>`;
+
+          return `
+            <div class="pos-fs-row ${totalQty > 0 ? 'in-cart' : ''}">
+              <div class="pos-fs-info">
+                <div class="pos-fs-name">
+                  ${it.pinned ? '<span style="color:#F59E0B;">★</span>' : ''}
+                  <span>${esc(caps(it.name))}</span>
+                </div>
+                <div class="pos-fs-meta">
+                  <span>₹ ${defRate}</span>
+                  ${catLabel ? `<span class="pos-fs-cat-tag" style="background:${cs.bg};color:${cs.text};border-color:${cs.border};">${esc(catLabel)}</span>` : ''}
+                  ${it.code ? `<span style="font-size:11px;color:#64748b;">${esc(caps(it.code))}</span>` : ''}
+                </div>
+              </div>
+              ${rightCtrl}
+            </div>`;
+        }).join('');
+
+        listEl.innerHTML = html;
+
+        const qaBtn = listEl.querySelector('#fs-quick-add');
+        if (qaBtn) {
+          qaBtn.onclick = () => {
+            openQuickNewItemModal(rawQ, fsCat !== 'ALL' ? fsCat : getPosDefaultCategory(), (newIt) => {
+              state.items.push(newIt);
+              fsQuery = '';
+              inp.value = '';
+              renderCart();
+              renderTotals();
+              drawFsList();
+            });
+          };
+        }
+
+        listEl.querySelectorAll('[data-fs-add]').forEach(btn => {
+          btn.onclick = () => {
+            const it = window.AppItems.find(x => x.id === btn.dataset.fsAdd);
+            if (!it) return;
+            const defRate = round2(Number(it.price || 0));
+            const existing = state.items.find(c =>
+              c.itemId === it.id && c.rate !== '' && Math.abs(round2(c.rate) - defRate) < 0.01
+            );
+            if (existing) existing.qty = round2(Number(existing.qty) + 1);
+            else state.items.push({ itemId: it.id, name: it.name, category: it.category || '', code: it.code || '', rate: defRate, qty: 1 });
+            renderCart();
+            renderTotals();
+            drawFsList();
+          };
+        });
+
+        listEl.querySelectorAll('[data-fs-iid]').forEach(ctrl => {
+          const iid = ctrl.dataset.fsIid;
+          const it = window.AppItems.find(x => x.id === iid);
+          if (!it) return;
+          const defRate = round2(Number(it.price || 0));
+
+          ctrl.querySelector('[data-fs-act="inc"]').onclick = () => {
+            const existing = state.items.find(c =>
+              c.itemId === iid && c.rate !== '' && Math.abs(round2(c.rate) - defRate) < 0.01
+            );
+            if (existing) existing.qty = round2(Number(existing.qty) + 1);
+            else state.items.push({ itemId: it.id, name: it.name, category: it.category || '', code: it.code || '', rate: defRate, qty: 1 });
+            renderCart();
+            renderTotals();
+            drawFsList();
+          };
+
+          ctrl.querySelector('[data-fs-act="dec"]').onclick = () => {
+            let targetIdx = -1;
+            for (let i = state.items.length - 1; i >= 0; i--) {
+              if (state.items[i].itemId === iid) { targetIdx = i; break; }
+            }
+            if (targetIdx >= 0) {
+              if (state.items[targetIdx].qty <= 1) state.items.splice(targetIdx, 1);
+              else state.items[targetIdx].qty = round2(state.items[targetIdx].qty - 1);
+              renderCart();
+              renderTotals();
+              drawFsList();
+            }
+          };
+        });
+      }
+
+      inp.addEventListener('input', () => {
+        fsQuery = inp.value;
+        drawFsList();
+      });
+      clrBtn.onclick = () => {
+        fsQuery = '';
+        inp.value = '';
+        inp.focus();
+        drawFsList();
+      };
+      ov.querySelector('#fs-cats').onclick = (e) => {
+        const chip = e.target.closest('.f-chip');
+        if (!chip) return;
+        fsCat = chip.dataset.fsc;
+        ov.querySelectorAll('#fs-cats .f-chip').forEach(b => b.classList.remove('active'));
+        chip.classList.add('active');
+        drawFsList();
+      };
+
+      drawFsList();
+      setTimeout(() => inp.focus(), 60);
+    }
+
+    document.getElementById('pos-item-search-btn').onclick = openItemSearchOverlay;
     document.getElementById('pos-cat-bar').onclick = (e) => {
       const chip = e.target.closest('.f-chip');
       if (!chip) return;
