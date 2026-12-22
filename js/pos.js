@@ -157,6 +157,7 @@
   let activeTxnId = null;
   let searchBound = false;
   const togglingIds = new Set();
+  let activePosLeaveCleanup = null;
 
   if (!window.bindAutoCaps) {
     window.bindAutoCaps = function (container) {
@@ -861,6 +862,15 @@
       .pos-modal-bg { position: fixed; inset: 0; background: rgba(6,44,84,0.48); display: flex; align-items: center; justify-content: center; z-index: 10000; padding: 16px; }
       .pos-modal { width: 100%; max-width: 360px; max-height: 84vh; overflow-y: auto; background: #fff; border-radius: 18px; padding: 16px; box-shadow: 0 20px 40px rgba(6,44,84,0.22); }
       .pos-modal h4 { margin: 0 0 12px; font-size: 15.5px; color: var(--brand-navy, #062C54); display: flex; justify-content: space-between; align-items: center; }
+      .pos-unsaved-modal { text-align: center; max-width: 330px; border-top: 4px solid #E11D48; }
+      .pos-unsaved-ico {
+        width: 48px; height: 48px; margin: 0 auto 10px; border-radius: 50%;
+        background: #FFF1F2; border: 1.5px solid #FDA4AF; color: #BE123C;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 24px; font-weight: 800;
+      }
+      .pos-unsaved-title { margin: 0 0 6px; font-size: 16.5px; font-weight: 700; color: #BE123C; }
+      .pos-unsaved-msg { margin: 0 0 16px; font-size: 13px; color: #475569; line-height: 1.45; }
       .pos-plist-row { padding: 10px; border-bottom: 1px solid #eef4f6; cursor: pointer; }
       .pos-plist-row:active { background: #f0fafb; }
       .pos-rcpt { background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
@@ -4089,6 +4099,9 @@
   }
 
   function openPosForm(txn = null) {
+    if (typeof activePosLeaveCleanup === 'function') {
+      activePosLeaveCleanup(false);
+    }
     const isEdit = Boolean(txn);
     if (isEdit && !canEditTxn(txn)) {
       showToast('Permission denied');
@@ -4637,10 +4650,13 @@
           showToast(tokenNo ? `${tokenNo} saved` : 'Saved');
         }
 
+        formSaved = true;
         if (mode === 'new') {
+          cleanupLeaveGuard(false);
           activeTxnId = null;
           openPosForm(null);
         } else {
+          cleanupLeaveGuard(true);
           goHomeTxnTab();
         }
       } catch {
@@ -4652,9 +4668,116 @@
       }
     }
 
-    document.getElementById('pos-back-btn').onclick = () => {
+    let formSaved = false;
+    function getFormSnapshot() {
+      return JSON.stringify({
+        partyId: state.partyId || '',
+        partyName: caps(state.partyName || '').trim(),
+        tokenNo: caps(state.tokenNo || '').trim(),
+        outlet: caps(state.outlet || '').trim(),
+        date: state.date || '',
+        discount: round2(state.discount || 0),
+        payTab: state.payTab || 'UNPAID',
+        paidInput: round2(state.paidInput || 0),
+        paymentMode: state.paymentMode || 'UPI',
+        note: caps(state.note || '').trim(),
+        items: state.items.map(i => ({
+          itemId: i.itemId || '',
+          name: caps(i.name || '').trim(),
+          rate: i.rate === '' ? '' : round2(i.rate),
+          qty: round2(i.qty || 0)
+        }))
+      });
+    }
+    const initialSnapshot = getFormSnapshot();
+
+    function isPosFormMounted() {
+      const formEl = document.getElementById('pos-form');
+      const modEl = document.getElementById('module-screen');
+      return Boolean(formEl && modEl && !modEl.classList.contains('hidden'));
+    }
+
+    function hasUnsavedChanges() {
+      if (formSaved || !isPosFormMounted()) return false;
+      return getFormSnapshot() !== initialSnapshot;
+    }
+
+    function leavePosFormNow() {
+      cleanupLeaveGuard(true);
       if (isEdit && activeTxnId === txn.id) openTxnDetail(txn.id);
       else goHomeTxnTab();
+    }
+
+    function showUnsavedLeaveError(onDiscard) {
+      if (document.getElementById('pos-unsaved-bg')) return;
+      showToast('Unsaved sale — save before leaving!');
+      const bg = document.createElement('div');
+      bg.id = 'pos-unsaved-bg';
+      bg.className = 'pos-modal-bg';
+      bg.style.zIndex = '10070';
+      bg.innerHTML = `
+        <div class="pos-modal pos-unsaved-modal">
+          <div class="pos-unsaved-ico">!</div>
+          <h4 class="pos-unsaved-title" style="justify-content:center;">Unsaved Sale!</h4>
+          <p class="pos-unsaved-msg">You have unsaved changes in this ${isEdit ? 'bill' : 'sale'}. If you leave now, your changes will be lost.</p>
+          <div class="mod-actions" style="margin-top:0;">
+            <button type="button" class="btn-danger" id="pos-un-leave">Leave Anyway</button>
+            <button type="button" class="btn-primary" id="pos-un-stay">Stay &amp; Save</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(bg);
+      const close = () => bg.remove();
+      bg.querySelector('#pos-un-stay').onclick = close;
+      bg.querySelector('#pos-un-leave').onclick = () => {
+        close();
+        if (onDiscard) onDiscard();
+      };
+    }
+
+    const onBeforeUnload = (e) => {
+      if (!hasUnsavedChanges()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    const onPopState = () => {
+      if (!isPosFormMounted()) {
+        cleanupLeaveGuard(false);
+        return;
+      }
+      if (hasUnsavedChanges()) {
+        try { history.pushState({ posGuard: true }, ''); } catch {}
+        showUnsavedLeaveError(() => leavePosFormNow());
+      } else {
+        cleanupLeaveGuard(false);
+        if (isEdit && activeTxnId === txn.id) openTxnDetail(txn.id);
+        else goHomeTxnTab();
+      }
+    };
+
+    function cleanupLeaveGuard(popHistoryState) {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('popstate', onPopState);
+      if (activePosLeaveCleanup === cleanupLeaveGuard) activePosLeaveCleanup = null;
+      if (popHistoryState && history.state && history.state.posGuard) {
+        try { history.back(); } catch {}
+      }
+    }
+    activePosLeaveCleanup = cleanupLeaveGuard;
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('popstate', onPopState);
+    if (!(history.state && history.state.posGuard)) {
+      try { history.pushState({ posGuard: true }, ''); } catch {}
+    }
+
+    document.getElementById('pos-back-btn').onclick = () => {
+      if (hasUnsavedChanges()) {
+        showUnsavedLeaveError(() => leavePosFormNow());
+      } else {
+        leavePosFormNow();
+      }
     };
 
     const hdrShareBtn = document.getElementById('pos-hdr-share-btn');
