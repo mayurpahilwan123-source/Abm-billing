@@ -12,12 +12,46 @@
   let cachedShop = {};
   try { cachedShop = JSON.parse(localStorage.getItem(SHOP_CACHE_KEY) || '{}') || {}; } catch { cachedShop = {}; }
 
+  const DEFAULT_SHOP_NAME = 'Professional Laundrywala 01';
+  const DEFAULT_ADDRESS = 'Shop 02, Besides Rockfit GYM, Chovisawadi, Opp Chovisawadi Bus Stop, Pune-412105';
+  const DEFAULT_PHONE = '8530016003';
+  const DEFAULT_EMAIL = 'avmprolaundrywala.charholi@gmail.com';
+  const DEFAULT_SIGN_LABEL = 'For Professional Laundrywala';
+  const DEFAULT_TERMS = [
+    '1. Dryclean clothes require atleast 5 working days to get ready.',
+    '2. No guarantee for stone-work, Tikli and Moti.',
+    '3. Any Damage payable is 50% of cost, maximum upto Rs.1,000/-.'
+  ].join('\n');
+
   window.AppBranding = {
     logo: localStorage.getItem(LOGO_CACHE_KEY) || '',
-    shopName: cachedShop.shopName || 'Professional Laundrywala',
-    address: cachedShop.address || '',
-    phone: cachedShop.phone || ''
+    shopName: cachedShop.shopName || DEFAULT_SHOP_NAME,
+    address: cachedShop.address || DEFAULT_ADDRESS,
+    phone: cachedShop.phone || DEFAULT_PHONE,
+    email: cachedShop.email || DEFAULT_EMAIL,
+    signLabel: cachedShop.signLabel || DEFAULT_SIGN_LABEL,
+    upiId: cachedShop.upiId || '',
+    qrImage: cachedShop.qrImage || '',
+    signature: cachedShop.signature || '',
+    terms: (typeof cachedShop.terms === 'string' && cachedShop.terms.trim()) ? cachedShop.terms : DEFAULT_TERMS
   };
+
+  function persistBrandingCache() {
+    try {
+      const b = window.AppBranding;
+      localStorage.setItem(SHOP_CACHE_KEY, JSON.stringify({
+        shopName: b.shopName,
+        address: b.address,
+        phone: b.phone,
+        email: b.email,
+        signLabel: b.signLabel,
+        upiId: b.upiId,
+        qrImage: b.qrImage,
+        signature: b.signature,
+        terms: b.terms
+      }));
+    } catch {}
+  }
   window.AppCounters = window.AppCounters || { lastBillNo: 0 };
 
   let txnFilter = 'ALL';
@@ -288,8 +322,73 @@
       }
       .pos-shop-edit-link {
         display: inline-block; margin-top: 6px; background: none; border: 1px dashed #7FA8B4;
-        border-radius: 7px; padding: 3px 9px; font-family: inherit; font-size: 11px; font-weight: 600;
+        border-radius: 7px; padding: 4px 10px; font-family: inherit; font-size: 11px; font-weight: 600;
         color: var(--brand-teal, #0097A7); cursor: pointer;
+      }
+      /* Photo Bill Preview Modal */
+      .pb-modal-bg {
+        position: fixed; inset: 0; background: rgba(6,44,84,0.68);
+        display: flex; align-items: center; justify-content: center;
+        z-index: 10050; padding: 12px;
+      }
+      .pb-modal {
+        width: 100%; max-width: 440px; max-height: 94vh;
+        background: #ffffff; border-radius: 18px; overflow: hidden;
+        display: flex; flex-direction: column;
+        box-shadow: 0 24px 54px rgba(6,44,84,0.34);
+      }
+      .pb-head {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: 12px 15px; border-bottom: 1px solid var(--brand-border, #DCECEF);
+      }
+      .pb-head h4 { margin: 0; font-size: 15px; color: var(--brand-navy, #062C54); font-weight: 700; }
+      .pb-scroll {
+        padding: 10px; overflow-y: auto; flex: 1; background: #eef3f5;
+        display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+      }
+      .pb-img {
+        width: 100%; height: auto; display: block; border-radius: 8px;
+        background: #fff; box-shadow: 0 6px 20px rgba(6,44,84,0.14);
+      }
+      .pb-hint { font-size: 11px; color: #64748b; text-align: center; margin-top: 8px; line-height: 1.35; }
+      .pb-foot {
+        padding: 11px 14px 13px; border-top: 1px solid var(--brand-border, #DCECEF);
+        background: #fff; display: flex; flex-direction: column; gap: 8px;
+      }
+      .pb-btn-share {
+        width: 100%; height: 45px; border: none; border-radius: 12px;
+        background: #16a34a; color: #fff; font-family: inherit; font-size: 14.5px; font-weight: 700;
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      }
+      .pb-btn-share:active { transform: scale(0.98); }
+      .pb-btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .pb-btn-sec {
+        height: 40px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #f8fcfd; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+      }
+      .si-img-box {
+        display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+        border: 1px solid var(--brand-border, #DCECEF); border-radius: 10px; background: #f8fcfd;
+      }
+      .si-thumb {
+        width: 56px; height: 44px; border-radius: 7px; border: 1px solid #cbd5e1;
+        background: #fff; object-fit: contain; display: flex; align-items: center; justify-content: center;
+        font-size: 10px; color: #94a3b8; overflow: hidden; flex-shrink: 0;
+      }
+      .si-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+      .si-img-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+      .si-mini-btn {
+        height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--brand-teal, #0097A7);
+        background: #fff; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+      }
+      .si-mini-btn.danger { border-color: #fecaca; color: #dc2626; background: #fef2f2; }
+      .pos-textarea {
+        width: 100%; padding: 8px 10px; border-radius: 10px;
+        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
+        font-family: inherit; font-size: 12.5px; color: var(--brand-navy, #062C54);
+        box-sizing: border-box; resize: vertical; line-height: 1.4;
       }
     `;
     document.head.appendChild(s);
@@ -318,6 +417,1089 @@
     if (p.length !== 3 || !p[0]) return ymd || '';
     return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
   }
+  function fmtDateDDMMYYYY(ymd) {
+    const p = String(ymd || '').split('-');
+    if (p.length !== 3 || !p[0]) return ymd || '';
+    return `${pad(p[2])}-${pad(p[1])}-${p[0]}`;
+  }
+  function nowTimeStr() {
+    const d = new Date();
+    let h = d.getHours();
+    const m = pad(d.getMinutes());
+    const ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12;
+    if (h === 0) h = 12;
+    return `${pad(h)}:${m} ${ap}`;
+  }
+  function getTxnTimeStr(txn) {
+    if (!txn) return '';
+    if (txn.timeStr) return String(txn.timeStr).toUpperCase();
+    if (txn.createdAt && typeof txn.createdAt.toDate === 'function') {
+      const d = txn.createdAt.toDate();
+      let h = d.getHours();
+      const m = pad(d.getMinutes());
+      const ap = h >= 12 ? 'PM' : 'AM';
+      h = h % 12;
+      if (h === 0) h = 12;
+      return `${pad(h)}:${m} ${ap}`;
+    }
+    return '';
+  }
+
+  // Indian numbering system amount in words (e.g. "One Hundred Rupees only")
+  function numberToWordsIN(num) {
+    const n = Math.abs(Math.round((Number(num) || 0) * 100) / 100);
+    const rupees = Math.floor(n);
+    const paise = Math.round((n - rupees) * 100);
+    const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+      'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+    function twoDigits(v) {
+      if (v < 20) return ones[v];
+      return tens[Math.floor(v / 10)] + (v % 10 ? ' ' + ones[v % 10] : '');
+    }
+    function threeDigits(v) {
+      const h = Math.floor(v / 100);
+      const r = v % 100;
+      let out = '';
+      if (h) out += ones[h] + ' Hundred';
+      if (r) out += (out ? ' ' : '') + twoDigits(r);
+      return out;
+    }
+    function intToWords(v) {
+      if (v === 0) return 'Zero';
+      let out = '';
+      const crore = Math.floor(v / 10000000);
+      v %= 10000000;
+      const lakh = Math.floor(v / 100000);
+      v %= 100000;
+      const thousand = Math.floor(v / 1000);
+      v %= 1000;
+      if (crore) out += intToWords(crore) + ' Crore';
+      if (lakh) out += (out ? ' ' : '') + twoDigits(lakh) + ' Lakh';
+      if (thousand) out += (out ? ' ' : '') + twoDigits(thousand) + ' Thousand';
+      if (v) out += (out ? ' ' : '') + threeDigits(v);
+      return out;
+    }
+
+    let res = intToWords(rupees) + (rupees === 1 ? ' Rupee' : ' Rupees');
+    if (paise > 0) res += ' and ' + twoDigits(paise) + ' Paise';
+    return res + ' only';
+  }
+
+  // Compact offline QR Code Matrix Generator (Byte Mode, ECC-M, Versions 1..10, ISO/IEC 18004)
+  const QR_M_SPECS = [
+    null,
+    [16,  10, 1, 16, 0, 0],
+    [28,  16, 1, 28, 0, 0],
+    [44,  26, 1, 44, 0, 0],
+    [64,  18, 2, 32, 0, 0],
+    [86,  24, 2, 43, 0, 0],
+    [108, 16, 4, 27, 0, 0],
+    [124, 18, 4, 31, 0, 0],
+    [154, 22, 2, 38, 2, 39],
+    [182, 22, 3, 36, 2, 37],
+    [216, 26, 4, 43, 1, 44]
+  ];
+  const QR_ALIGN_POS = [
+    null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34],
+    [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]
+  ];
+  const QR_EXP = new Uint8Array(512);
+  const QR_LOG = new Uint8Array(256);
+  (function initQrGf() {
+    let x = 1;
+    for (let i = 0; i < 255; i++) {
+      QR_EXP[i] = x;
+      QR_LOG[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11d;
+    }
+    for (let i = 255; i < 512; i++) QR_EXP[i] = QR_EXP[i - 255];
+  })();
+
+  function qrGfMul(a, b) {
+    return (a === 0 || b === 0) ? 0 : QR_EXP[QR_LOG[a] + QR_LOG[b]];
+  }
+  function qrRsEncode(data, ecLen) {
+    let gen = [1];
+    for (let i = 0; i < ecLen; i++) {
+      const ng = new Array(gen.length + 1).fill(0);
+      for (let j = 0; j < gen.length; j++) {
+        ng[j] ^= gen[j];
+        ng[j + 1] ^= qrGfMul(gen[j], QR_EXP[i]);
+      }
+      gen = ng;
+    }
+    const buf = data.slice();
+    for (let i = 0; i < ecLen; i++) buf.push(0);
+    for (let i = 0; i < data.length; i++) {
+      const f = buf[i];
+      if (f !== 0) {
+        for (let j = 1; j < gen.length; j++) buf[i + j] ^= qrGfMul(gen[j], f);
+      }
+    }
+    return buf.slice(data.length);
+  }
+  function qrBitLen(v) {
+    let n = 0;
+    while (v > 0) { n++; v >>>= 1; }
+    return n;
+  }
+  function qrBchFormat(eccBits, mask) {
+    const data = (eccBits << 3) | mask;
+    let d = data << 10;
+    const g = 0x537;
+    while (qrBitLen(d) >= 11) d ^= g << (qrBitLen(d) - 11);
+    return ((data << 10) | d) ^ 0x5412;
+  }
+  function qrBchVersion(ver) {
+    let d = ver << 12;
+    const g = 0x1f25;
+    while (qrBitLen(d) >= 13) d ^= g << (qrBitLen(d) - 13);
+    return (ver << 12) | d;
+  }
+  function qrEncodeUtf8(text) {
+    if (window.TextEncoder) return Array.from(new TextEncoder().encode(String(text)));
+    const s = unescape(encodeURIComponent(String(text)));
+    const out = [];
+    for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i) & 0xff);
+    return out;
+  }
+  function makeQrMatrix(text) {
+    const raw = qrEncodeUtf8(text);
+    let ver = 0;
+    for (let v = 1; v <= 10; v++) {
+      const capCw = QR_M_SPECS[v][0];
+      const hdrBits = 4 + (v <= 9 ? 8 : 16);
+      const maxBytes = Math.floor((capCw * 8 - hdrBits) / 8);
+      if (raw.length <= maxBytes) { ver = v; break; }
+    }
+    if (!ver) return null;
+
+    const spec = QR_M_SPECS[ver];
+    const totalDataCw = spec[0], ecLen = spec[1], g1B = spec[2], g1D = spec[3], g2B = spec[4], g2D = spec[5];
+    const bits = [];
+    const pushBits = (val, count) => {
+      for (let i = count - 1; i >= 0; i--) bits.push((val >> i) & 1);
+    };
+    pushBits(4, 4); // Byte mode
+    pushBits(raw.length, ver <= 9 ? 8 : 16);
+    for (let i = 0; i < raw.length; i++) pushBits(raw[i], 8);
+    const term = Math.min(4, totalDataCw * 8 - bits.length);
+    pushBits(0, term);
+    while (bits.length % 8 !== 0) bits.push(0);
+
+    const dataCw = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let b = 0;
+      for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+      dataCw.push(b);
+    }
+    let pi = 0;
+    while (dataCw.length < totalDataCw) {
+      dataCw.push((pi & 1) === 0 ? 0xEC : 0x11);
+      pi++;
+    }
+
+    const blocks = [], ecBlocks = [];
+    let pos = 0;
+    for (let i = 0; i < g1B; i++) {
+      const blk = dataCw.slice(pos, pos + g1D); pos += g1D;
+      blocks.push(blk); ecBlocks.push(qrRsEncode(blk, ecLen));
+    }
+    for (let i = 0; i < g2B; i++) {
+      const blk = dataCw.slice(pos, pos + g2D); pos += g2D;
+      blocks.push(blk); ecBlocks.push(qrRsEncode(blk, ecLen));
+    }
+
+    const inter = [];
+    const maxD = Math.max.apply(null, blocks.map(b => b.length));
+    for (let i = 0; i < maxD; i++) {
+      for (let j = 0; j < blocks.length; j++) if (i < blocks[j].length) inter.push(blocks[j][i]);
+    }
+    for (let i = 0; i < ecLen; i++) {
+      for (let j = 0; j < ecBlocks.length; j++) inter.push(ecBlocks[j][i]);
+    }
+
+    const stream = [];
+    for (let i = 0; i < inter.length; i++) {
+      for (let b = 7; b >= 0; b--) stream.push((inter[i] >> b) & 1);
+    }
+
+    const size = ver * 4 + 17;
+    const base = Array.from({ length: size }, () => new Uint8Array(size));
+    const func = Array.from({ length: size }, () => new Uint8Array(size));
+    const setMod = (r, c, v) => { base[r][c] = v ? 1 : 0; func[r][c] = 1; };
+
+    const placeFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr++) {
+        for (let dc = -1; dc <= 7; dc++) {
+          const r = r0 + dr, c = c0 + dc;
+          if (r >= 0 && r < size && c >= 0 && c < size) {
+            const outer = (dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6) && (dr === 0 || dr === 6 || dc === 0 || dc === 6);
+            const inner = (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4);
+            setMod(r, c, outer || inner);
+          }
+        }
+      }
+    };
+    placeFinder(0, 0);
+    placeFinder(0, size - 7);
+    placeFinder(size - 7, 0);
+
+    const centers = QR_ALIGN_POS[ver];
+    for (let i = 0; i < centers.length; i++) {
+      for (let j = 0; j < centers.length; j++) {
+        const r = centers[i], c = centers[j];
+        if ((r < 9 && c < 9) || (r < 9 && c >= size - 8) || (r >= size - 8 && c < 9)) continue;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            setMod(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+          }
+        }
+      }
+    }
+
+    for (let i = 8; i < size - 8; i++) {
+      if (!func[6][i]) setMod(6, i, (i % 2) === 0);
+      if (!func[i][6]) setMod(i, 6, (i % 2) === 0);
+    }
+    setMod(size - 8, 8, 1);
+
+    for (let i = 0; i < 9; i++) {
+      if (!func[8][i]) setMod(8, i, 0);
+      if (!func[i][8]) setMod(i, 8, 0);
+    }
+    for (let i = 0; i < 8; i++) {
+      if (!func[8][size - 1 - i]) setMod(8, size - 1 - i, 0);
+      if (!func[size - 1 - i][8]) setMod(size - 1 - i, 8, 0);
+    }
+
+    if (ver >= 7) {
+      const vb = qrBchVersion(ver);
+      for (let i = 0; i < 18; i++) {
+        const bit = ((vb >> i) & 1) === 1;
+        const a = size - 11 + (i % 3);
+        const b = Math.floor(i / 3);
+        setMod(b, a, bit);
+        setMod(a, b, bit);
+      }
+    }
+
+    let si = 0, up = true, c = size - 1;
+    while (c > 0) {
+      if (c === 6) c--;
+      for (let k = 0; k < size; k++) {
+        const r = up ? (size - 1 - k) : k;
+        for (let dc = 0; dc >= -1; dc--) {
+          const cc = c + dc;
+          if (!func[r][cc]) {
+            base[r][cc] = si < stream.length ? stream[si] : 0;
+            si++;
+          }
+        }
+      }
+      up = !up;
+      c -= 2;
+    }
+
+    const maskCond = (m, r, cc) => {
+      switch (m) {
+        case 0: return ((r + cc) % 2) === 0;
+        case 1: return (r % 2) === 0;
+        case 2: return (cc % 3) === 0;
+        case 3: return ((r + cc) % 3) === 0;
+        case 4: return ((Math.floor(r / 2) + Math.floor(cc / 3)) % 2) === 0;
+        case 5: return (((r * cc) % 2) + ((r * cc) % 3)) === 0;
+        case 6: return ((((r * cc) % 2) + ((r * cc) % 3)) % 2) === 0;
+        default: return ((((r + cc) % 2) + ((r * cc) % 3)) % 2) === 0;
+      }
+    };
+
+    let best = null, bestScore = 1e9;
+    for (let m = 0; m < 8; m++) {
+      const mat = base.map(row => new Uint8Array(row));
+      for (let r = 0; r < size; r++) {
+        for (let cc = 0; cc < size; cc++) {
+          if (!func[r][cc] && maskCond(m, r, cc)) mat[r][cc] ^= 1;
+        }
+      }
+      const f = qrBchFormat(0, m); // ECC M = 00
+      for (let i = 0; i < 6; i++) mat[8][i] = (f >> (14 - i)) & 1;
+      mat[8][7] = (f >> 8) & 1;
+      mat[8][8] = (f >> 7) & 1;
+      mat[7][8] = (f >> 6) & 1;
+      for (let i = 0; i < 6; i++) mat[5 - i][8] = (f >> (5 - i)) & 1;
+      for (let i = 0; i < 7; i++) mat[size - 1 - i][8] = (f >> (14 - i)) & 1;
+      for (let i = 0; i < 8; i++) mat[8][size - 8 + i] = (f >> (7 - i)) & 1;
+
+      let score = 0;
+      for (let r = 0; r < size; r++) {
+        let run = 1;
+        for (let cc = 1; cc < size; cc++) {
+          if (mat[r][cc] === mat[r][cc - 1]) run++;
+          else { if (run >= 5) score += 3 + (run - 5); run = 1; }
+        }
+        if (run >= 5) score += 3 + (run - 5);
+      }
+      for (let cc = 0; cc < size; cc++) {
+        let run = 1;
+        for (let r = 1; r < size; r++) {
+          if (mat[r][cc] === mat[r - 1][cc]) run++;
+          else { if (run >= 5) score += 3 + (run - 5); run = 1; }
+        }
+        if (run >= 5) score += 3 + (run - 5);
+      }
+      for (let r = 0; r < size - 1; r++) {
+        for (let cc = 0; cc < size - 1; cc++) {
+          const v = mat[r][cc];
+          if (mat[r][cc + 1] === v && mat[r + 1][cc] === v && mat[r + 1][cc + 1] === v) score += 3;
+        }
+      }
+      let dark = 0;
+      for (let r = 0; r < size; r++) for (let cc = 0; cc < size; cc++) dark += mat[r][cc];
+      score += Math.floor(Math.abs((dark * 100) / (size * size) - 50) / 5) * 10;
+
+      if (score < bestScore) { bestScore = score; best = mat; }
+    }
+    return best;
+  }
+
+  function buildUpiUri(upiId, shopName, amount, tokenNo) {
+    const pa = String(upiId || '').trim();
+    if (!pa) return '';
+    const pn = encodeURIComponent(String(shopName || 'Professional Laundrywala').slice(0, 48));
+    let uri = `upi://pay?pa=${encodeURIComponent(pa)}&pn=${pn}&cu=INR`;
+    const amt = round2(amount || 0);
+    if (amt > 0.01) uri += `&am=${amt.toFixed(2)}`;
+    if (tokenNo) uri += `&tn=${encodeURIComponent(String(tokenNo).slice(0, 24))}`;
+    return uri;
+  }
+
+  function drawQrToCanvas(ctx, uri, x, y, boxSize) {
+    const mat = makeQrMatrix(uri);
+    if (!mat) return false;
+    const sz = mat.length;
+    const quiet = 3;
+    const totalMods = sz + quiet * 2;
+    const cell = Math.max(2, Math.floor(boxSize / totalMods));
+    const drawSz = cell * totalMods;
+    const ox = Math.round(x + (boxSize - drawSz) / 2);
+    const oy = Math.round(y + (boxSize - drawSz) / 2);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(ox, oy, drawSz, drawSz);
+    ctx.fillStyle = '#0F172A';
+    for (let r = 0; r < sz; r++) {
+      for (let c = 0; c < sz; c++) {
+        if (mat[r][c]) {
+          ctx.fillRect(ox + (c + quiet) * cell, oy + (r + quiet) * cell, cell, cell);
+        }
+      }
+    }
+    return true;
+  }
+
+  function loadImg(src) {
+    return new Promise((resolve) => {
+      if (!src) return resolve(null);
+      const img = new Image();
+      if (!src.startsWith('data:')) img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function wrapLines(ctx, text, maxWidth) {
+    const paragraphs = String(text || '').split('\n');
+    const allLines = [];
+    paragraphs.forEach(p => {
+      const words = p.trim().split(/\s+/).filter(Boolean);
+      if (!words.length) return;
+      let line = '';
+      words.forEach(w => {
+        const test = line ? line + ' ' + w : w;
+        if (ctx.measureText(test).width > maxWidth && line) {
+          allLines.push(line);
+          line = w;
+        } else {
+          line = test;
+        }
+      });
+      if (line) allLines.push(line);
+    });
+    return allLines;
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function fmtBillRs(n) {
+    const val = Math.abs(round2(n));
+    return '₹ ' + val.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+
+  // Generate Service Bill PNG matching reference 48807.jpg
+  async function generateServiceBillPNG(txn, isNewDraft = false) {
+    const b = window.AppBranding;
+    const W = 1080;
+    const OUTER_PAD = 28;
+    const PAD = 38;
+    const CARD_X = OUTER_PAD;
+    const CARD_W = W - OUTER_PAD * 2;
+    const LEFT_X = CARD_X + PAD;
+    const RIGHT_X = CARD_X + CARD_W - PAD;
+    const CONTENT_W = RIGHT_X - LEFT_X;
+    const FONT = 'Poppins, "Noto Sans", system-ui, -apple-system, Roboto, Arial, sans-serif';
+
+    const total = round2(txn.total || 0);
+    const paid = round2(txn.paid || 0);
+    const discount = round2(txn.discount || 0);
+    const subtotal = round2(txn.subtotal || (total + discount));
+    const bal = round2(total - paid);
+    const status = txn.status || deriveStatus(total, paid);
+    const { prevBal, overallBal, unpaidTokens } = getPrevBalanceInfo(txn, isNewDraft);
+    const combined = round2(prevBal + bal);
+    const ymd = toYmd(txn.date || txn.createdAt);
+    const timeStr = getTxnTimeStr(txn) || (isNewDraft ? nowTimeStr() : '');
+
+    const liveParty = window.AppParties.find(p => p.id === txn.partyId);
+    const partyName = caps((liveParty && liveParty.name) || txn.partyName || 'CUSTOMER');
+    const partyPhone = (liveParty && liveParty.phone) || txn.partyPhone || '';
+    const partyAddr = (liveParty && liveParty.address) ? caps(liveParty.address) : '';
+    const items = Array.isArray(txn.items) && txn.items.length
+      ? txn.items
+      : [{ name: 'LAUNDRY SERVICE', qty: 1, rate: total, amount: total }];
+    const totalQty = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+
+    // Preload images (base64 data URLs => zero CORS canvas taint)
+    const [logoImg, qrUploadImg, signImg] = await Promise.all([
+      loadImg(safeLogoSrc(b.logo)),
+      loadImg(safeLogoSrc(b.qrImage)),
+      loadImg(safeLogoSrc(b.signature))
+    ]);
+
+    // First pass: measure dynamic height
+    const mCanvas = document.createElement('canvas');
+    mCanvas.width = W;
+    mCanvas.height = 100;
+    const mctx = mCanvas.getContext('2d');
+
+    const shopMaxW = logoImg ? CONTENT_W - 195 : CONTENT_W;
+    mctx.font = `400 22px ${FONT}`;
+    const addrLines = b.address ? wrapLines(mctx, b.address, shopMaxW) : [];
+
+    let headerTextH = 54;
+    headerTextH += addrLines.length * 29;
+    if (b.phone) headerTextH += 30;
+    if (b.email) headerTextH += 30;
+    const headerBlockH = Math.max(headerTextH, logoImg ? 148 : 0) + 22;
+
+    mctx.font = `400 21px ${FONT}`;
+    const billToAddrLines = partyAddr ? wrapLines(mctx, partyAddr, CONTENT_W * 0.54) : [];
+    let infoLeftH = 34 + 34;
+    if (partyPhone) infoLeftH += 30;
+    infoLeftH += billToAddrLines.length * 26;
+    let infoRightH = 34 + (txn.tokenNo ? 34 : 0) + 30 + (timeStr ? 30 : 0);
+    const infoBlockH = Math.max(infoLeftH, infoRightH) + 24;
+
+    const colHashX = LEFT_X + 14;
+    const colNameX = LEFT_X + 66;
+    const colNameW = 470;
+    const colQtyR = RIGHT_X - 280;
+    const colRateR = RIGHT_X - 150;
+    const colAmtR = RIGHT_X - 14;
+
+    mctx.font = `500 22px ${FONT}`;
+    const rowLayouts = items.map((it, idx) => {
+      const nm = caps(it.name || 'ITEM');
+      const lines = wrapLines(mctx, nm, colNameW);
+      const h = Math.max(52, lines.length * 29 + 22);
+      return { idx: idx + 1, lines, qty: round2(it.qty || 0), rate: round2(it.rate || 0), amt: round2(it.amount != null ? it.amount : it.qty * it.rate), h };
+    });
+    const tableBodyH = Math.max(190, rowLayouts.reduce((s, r) => s + r.h, 0) + 26);
+
+    const leftSplitW = Math.round(CONTENT_W * 0.55);
+    mctx.font = `400 21px ${FONT}`;
+    const wordsText = numberToWordsIN(total);
+    const wordsLines = wrapLines(mctx, wordsText, leftSplitW);
+    const termsRaw = (b.terms && b.terms.trim()) ? b.terms.trim() : '';
+    mctx.font = `400 20px ${FONT}`;
+    const termsLines = termsRaw ? wrapLines(mctx, termsRaw, leftSplitW) : [];
+    const noteLines = txn.note ? wrapLines(mctx, 'Note: ' + caps(txn.note), leftSplitW) : [];
+
+    let lowerLeftH = 34 + wordsLines.length * 29 + 26;
+    if (termsLines.length) lowerLeftH += 34 + termsLines.length * 27;
+    if (noteLines.length) lowerLeftH += 14 + noteLines.length * 26;
+
+    let rRows = 1;
+    if (discount > 0.01) rRows += 1;
+    rRows += 1;
+    if (paid > 0.01) rRows += 1;
+    rRows += 1;
+    if (Math.abs(prevBal) > 0.01) rRows += 2;
+    if (!isNewDraft && Math.abs(overallBal - combined) > 0.01) rRows += 1;
+    if (status === 'PAID' && bal <= 0.01) rRows += 1;
+    const lowerRightH = rRows * 46 + 24;
+    const lowerSplitH = Math.max(lowerLeftH, lowerRightH) + 22;
+
+    const showUpiQr = Boolean(qrUploadImg || (b.upiId && b.upiId.trim()));
+    const bottomH = showUpiQr ? 226 : (signImg ? 185 : 150);
+
+    const CARD_H = 32 + headerBlockH + 62 + infoBlockH + 54 + tableBodyH + 54 + 24 + lowerSplitH + 16 + bottomH + 26;
+    const H = CARD_H + OUTER_PAD * 2;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#F3F7F9';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    drawRoundedRect(ctx, CARD_X, OUTER_PAD, CARD_W, CARD_H, 16);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#DCECEF';
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    drawRoundedRect(ctx, CARD_X, OUTER_PAD, CARD_W, CARD_H, 16);
+    ctx.clip();
+    const topGrad = ctx.createLinearGradient(CARD_X, 0, CARD_X + CARD_W, 0);
+    topGrad.addColorStop(0, '#062C54');
+    topGrad.addColorStop(0.55, '#0097A7');
+    topGrad.addColorStop(1, '#FF5714');
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(CARD_X, OUTER_PAD, CARD_W, 10);
+    ctx.restore();
+
+    let y = OUTER_PAD + 38;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    let hy = y;
+    ctx.fillStyle = '#111827';
+    ctx.font = `700 40px ${FONT}`;
+    ctx.fillText(b.shopName || DEFAULT_SHOP_NAME, LEFT_X, hy, shopMaxW);
+    hy += 50;
+
+    ctx.fillStyle = '#374151';
+    ctx.font = `400 22px ${FONT}`;
+    addrLines.forEach(line => {
+      ctx.fillText(line, LEFT_X, hy);
+      hy += 29;
+    });
+    if (b.phone) {
+      ctx.fillText(`Phone no.: ${b.phone}`, LEFT_X, hy);
+      hy += 30;
+    }
+    if (b.email) {
+      ctx.fillText(`Email: ${b.email}`, LEFT_X, hy);
+      hy += 30;
+    }
+
+    if (logoImg) {
+      const maxLw = 172, maxLh = 148;
+      const sc = Math.min(maxLw / logoImg.width, maxLh / logoImg.height);
+      const dw = logoImg.width * sc;
+      const dh = logoImg.height * sc;
+      ctx.drawImage(logoImg, RIGHT_X - dw, y - 4, dw, dh);
+    }
+
+    y += headerBlockH;
+
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(LEFT_X, y);
+    ctx.lineTo(RIGHT_X, y);
+    ctx.stroke();
+
+    y += 18;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#00B0C8';
+    ctx.font = `700 34px ${FONT}`;
+    ctx.fillText('Service Bill', W / 2, y);
+    y += 50;
+
+    let ly = y;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText('Bill To', LEFT_X, ly);
+    ly += 33;
+    ctx.fillStyle = '#062C54';
+    ctx.font = `700 25px ${FONT}`;
+    ctx.fillText(partyName, LEFT_X, ly, CONTENT_W * 0.54);
+    ly += 34;
+    ctx.fillStyle = '#374151';
+    ctx.font = `400 21px ${FONT}`;
+    if (partyPhone) {
+      ctx.fillText(`Contact No.: ${partyPhone}`, LEFT_X, ly);
+      ly += 30;
+    }
+    billToAddrLines.forEach(line => {
+      ctx.fillText(line, LEFT_X, ly);
+      ly += 26;
+    });
+
+    let ry = y;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#111827';
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText('Invoice Details', RIGHT_X, ry);
+    ry += 33;
+    if (txn.tokenNo) {
+      ctx.fillStyle = '#062C54';
+      ctx.font = `700 24px ${FONT}`;
+      ctx.fillText(caps(txn.tokenNo), RIGHT_X, ry);
+      ry += 33;
+    }
+    ctx.fillStyle = '#374151';
+    ctx.font = `400 21px ${FONT}`;
+    ctx.fillText(`Date: ${fmtDateDDMMYYYY(ymd)}`, RIGHT_X, ry);
+    ry += 30;
+    if (timeStr) {
+      ctx.fillText(`Time: ${timeStr}`, RIGHT_X, ry);
+      ry += 30;
+    }
+
+    y += infoBlockH;
+
+    const thGrad = ctx.createLinearGradient(LEFT_X, y, RIGHT_X, y);
+    thGrad.addColorStop(0, '#0097A7');
+    thGrad.addColorStop(0.5, '#00B8D4');
+    thGrad.addColorStop(1, '#00BCE8');
+    ctx.fillStyle = thGrad;
+    ctx.fillRect(LEFT_X, y, CONTENT_W, 52);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 22px ${FONT}`;
+    ctx.textBaseline = 'middle';
+    const thMid = y + 26;
+    ctx.textAlign = 'left';
+    ctx.fillText('#', colHashX, thMid);
+    ctx.fillText('Item Name', colNameX, thMid);
+    ctx.textAlign = 'right';
+    ctx.fillText('Quantity', colQtyR, thMid);
+    ctx.fillText('Price/ Unit', colRateR, thMid);
+    ctx.fillText('Amount', colAmtR, thMid);
+    ctx.textBaseline = 'top';
+    y += 52;
+
+    const tableStartY = y;
+    rowLayouts.forEach((row, i) => {
+      if (i % 2 === 1) {
+        ctx.fillStyle = '#F7FBFD';
+        ctx.fillRect(LEFT_X, y, CONTENT_W, row.h);
+      }
+      ctx.fillStyle = '#111827';
+      ctx.font = `500 22px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(String(row.idx), colHashX, y + 14);
+      row.lines.forEach((ln, li) => {
+        ctx.fillText(ln, colNameX, y + 14 + li * 29);
+      });
+      ctx.textAlign = 'right';
+      ctx.font = `400 22px ${FONT}`;
+      ctx.fillText(String(row.qty), colQtyR, y + 14);
+      ctx.fillText(fmtBillRs(row.rate), colRateR, y + 14);
+      ctx.font = `600 22px ${FONT}`;
+      ctx.fillText(fmtBillRs(row.amt), colAmtR, y + 14);
+      y += row.h;
+      ctx.strokeStyle = '#E5E7EB';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(LEFT_X, y);
+      ctx.lineTo(RIGHT_X, y);
+      ctx.stroke();
+    });
+
+    y = Math.max(y + 12, tableStartY + tableBodyH);
+
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(LEFT_X, y);
+    ctx.lineTo(RIGHT_X, y);
+    ctx.stroke();
+
+    ctx.textBaseline = 'middle';
+    const totMid = y + 27;
+    ctx.fillStyle = '#111827';
+    ctx.font = `700 23px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('Total', colNameX, totMid);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(totalQty), colQtyR, totMid);
+    ctx.fillText(fmtBillRs(subtotal), colAmtR, totMid);
+    ctx.textBaseline = 'top';
+    y += 54;
+
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(LEFT_X, y);
+    ctx.lineTo(RIGHT_X, y);
+    ctx.stroke();
+    y += 24;
+
+    const splitTopY = y;
+    let lly = splitTopY;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = `700 21px ${FONT}`;
+    ctx.fillText('Invoice Amount In Words', LEFT_X, lly);
+    lly += 33;
+    ctx.fillStyle = '#1F2937';
+    ctx.font = `400 21px ${FONT}`;
+    wordsLines.forEach(ln => {
+      ctx.fillText(ln, LEFT_X, lly);
+      lly += 29;
+    });
+
+    if (termsLines.length) {
+      lly += 20;
+      ctx.fillStyle = '#111827';
+      ctx.font = `700 21px ${FONT}`;
+      ctx.fillText('Terms And Conditions', LEFT_X, lly);
+      lly += 32;
+      ctx.fillStyle = '#374151';
+      ctx.font = `400 20px ${FONT}`;
+      termsLines.forEach(ln => {
+        ctx.fillText(ln, LEFT_X, lly);
+        lly += 27;
+      });
+    }
+    if (noteLines.length) {
+      lly += 14;
+      ctx.fillStyle = '#062C54';
+      ctx.font = `600 19px ${FONT}`;
+      noteLines.forEach(ln => {
+        ctx.fillText(ln, LEFT_X, lly);
+        lly += 26;
+      });
+    }
+
+    const rtX = LEFT_X + leftSplitW + 24;
+    const rtW = RIGHT_X - rtX;
+    let rry = splitTopY;
+
+    const drawTotRow = (label, valText, opts = {}) => {
+      const rh = opts.bar ? 46 : 42;
+      if (opts.bar) {
+        ctx.fillStyle = '#00B4D8';
+        ctx.fillRect(rtX - 10, rry - 4, rtW + 10, rh);
+      }
+      ctx.textBaseline = 'middle';
+      const mid = rry - 4 + rh / 2;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = opts.bar ? '#FFFFFF' : (opts.labelColor || '#374151');
+      ctx.font = `${opts.bold || opts.bar ? '700' : '500'} ${opts.bar ? 23 : 21}px ${FONT}`;
+      ctx.fillText(label, rtX, mid);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = opts.bar ? '#FFFFFF' : (opts.valColor || '#111827');
+      ctx.font = `${opts.bold || opts.bar ? '700' : '500'} ${opts.bar ? 23 : 21}px ${FONT}`;
+      ctx.fillText(valText, RIGHT_X - 8, mid);
+      ctx.textBaseline = 'top';
+      rry += rh + (opts.bar ? 4 : 2);
+    };
+
+    drawTotRow('Sub Total', fmtBillRs(subtotal));
+    if (discount > 0.01) {
+      drawTotRow('Discount', '- ' + fmtBillRs(discount), { valColor: '#047857' });
+    }
+    drawTotRow('Total', fmtBillRs(total), { bar: true });
+    if (paid > 0.01) {
+      drawTotRow('Received', fmtBillRs(paid), { valColor: '#047857' });
+    }
+    drawTotRow('Balance', bal > 0.01 ? fmtBillRs(bal) : '₹ 0', {
+      valColor: bal > 0.01 ? '#111827' : '#15803d',
+      bold: bal <= 0.01
+    });
+
+    if (Math.abs(prevBal) > 0.01) {
+      const prevLabel = prevBal > 0.01 ? 'Previous Balance' : 'Previous Advance';
+      drawTotRow(prevLabel, (prevBal < 0 ? '- ' : '') + fmtBillRs(prevBal), {
+        valColor: prevBal > 0.01 ? '#111827' : '#0e7490'
+      });
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(rtX - 6, rry + 1);
+      ctx.lineTo(RIGHT_X, rry + 1);
+      ctx.stroke();
+      rry += 8;
+      drawTotRow('Current Balance', (combined < 0 ? '- ' : '') + fmtBillRs(combined), {
+        bold: true,
+        labelColor: '#062C54',
+        valColor: combined > 0.01 ? '#BE123C' : '#047857'
+      });
+    }
+    if (!isNewDraft && Math.abs(overallBal - combined) > 0.01) {
+      drawTotRow('Overall Due', (overallBal < 0 ? '- ' : '') + fmtBillRs(overallBal), {
+        labelColor: '#64748B',
+        valColor: overallBal > 0.01 ? '#BE123C' : '#15803D'
+      });
+    }
+    if (status === 'PAID' && bal <= 0.01) {
+      const badgeW = 148, badgeH = 34;
+      const bx = RIGHT_X - badgeW - 6;
+      drawRoundedRect(ctx, bx, rry + 4, badgeW, badgeH, 17);
+      ctx.fillStyle = '#DCFCE7';
+      ctx.fill();
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#15803D';
+      ctx.font = `700 17px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✓ RECEIVED', bx + badgeW / 2, rry + 4 + badgeH / 2);
+      ctx.textBaseline = 'top';
+      rry += 44;
+    }
+
+    y = splitTopY + lowerSplitH;
+
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(LEFT_X, y);
+    ctx.lineTo(RIGHT_X, y);
+    ctx.stroke();
+    y += 18;
+
+    const payableAmt = Math.abs(prevBal) > 0.01 ? Math.max(0, combined) : Math.max(0, bal);
+    if (qrUploadImg) {
+      const qBox = 162;
+      ctx.drawImage(qrUploadImg, LEFT_X + 6, y + 4, qBox, qBox);
+      ctx.fillStyle = '#111827';
+      ctx.font = `700 16px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText('UPI', LEFT_X + 10, y + qBox + 14);
+      drawRoundedRect(ctx, LEFT_X + 46, y + qBox + 11, 118, 26, 5);
+      ctx.fillStyle = '#0097A7';
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 13px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SCAN TO PAY', LEFT_X + 105, y + qBox + 24);
+      ctx.textBaseline = 'top';
+    } else if (b.upiId && b.upiId.trim()) {
+      const upiUri = buildUpiUri(b.upiId, b.shopName, payableAmt, txn.tokenNo);
+      const qBox = 166;
+      ctx.imageSmoothingEnabled = false;
+      const ok = drawQrToCanvas(ctx, upiUri, LEFT_X + 4, y + 2, qBox);
+      ctx.imageSmoothingEnabled = true;
+      if (ok) {
+        ctx.fillStyle = '#111827';
+        ctx.font = `700 16px ${FONT}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('UPI', LEFT_X + 10, y + qBox + 12);
+        drawRoundedRect(ctx, LEFT_X + 46, y + qBox + 9, 122, 26, 5);
+        ctx.fillStyle = '#0097A7';
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `700 13px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(payableAmt > 0.01 ? `PAY ${fmtBillRs(payableAmt)}` : 'SCAN TO PAY', LEFT_X + 107, y + qBox + 22);
+        ctx.textBaseline = 'top';
+      }
+    } else {
+      ctx.fillStyle = '#64748B';
+      ctx.font = `500 20px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText('Thank you for choosing', LEFT_X, y + 54);
+      ctx.fillStyle = '#062C54';
+      ctx.font = `700 22px ${FONT}`;
+      ctx.fillText(b.shopName || DEFAULT_SHOP_NAME, LEFT_X, y + 84, leftSplitW);
+    }
+
+    const sigCenterX = rtX + rtW / 2;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1F2937';
+    ctx.font = `500 21px ${FONT}`;
+    ctx.fillText(`For: ${b.shopName || DEFAULT_SHOP_NAME}`, sigCenterX, y + 18, rtW);
+
+    if (signImg) {
+      const maxSw = 230, maxSh = 86;
+      const ssc = Math.min(maxSw / signImg.width, maxSh / signImg.height);
+      const sdw = signImg.width * ssc;
+      const sdh = signImg.height * ssc;
+      ctx.drawImage(signImg, sigCenterX - sdw / 2, y + 52 + (maxSh - sdh) / 2, sdw, sdh);
+    }
+    const sigLineY = y + (showUpiQr ? 152 : 124);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(sigCenterX - 115, sigLineY);
+    ctx.lineTo(sigCenterX + 115, sigLineY);
+    ctx.stroke();
+
+    ctx.fillStyle = '#111827';
+    ctx.font = `700 21px ${FONT}`;
+    ctx.fillText(b.signLabel || DEFAULT_SIGN_LABEL, sigCenterX, sigLineY + 12, rtW);
+
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => {
+        const dataUrl = canvas.toDataURL('image/png', 0.95);
+        resolve({ blob, dataUrl });
+      }, 'image/png');
+    });
+  }
+
+  function downloadDataUrl(dataUrl, filename) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 250);
+  }
+
+  async function openPhotoBillModal(txn, phone, isNewDraft = false) {
+    if (!can('sendMessages')) {
+      showToast('Owner access only');
+      return;
+    }
+    const tokSlug = caps(txn.tokenNo || 'BILL').replace(/[^A-Z0-9_-]/g, '');
+    const fileName = `Service-Bill-${tokSlug || 'LAUNDRYWALA'}.png`;
+
+    const bg = document.createElement('div');
+    bg.className = 'pb-modal-bg';
+    bg.innerHTML = `
+      <div class="pb-modal">
+        <div class="pb-head">
+          <h4>Service Bill Photo ${txn.tokenNo ? `• ${esc(caps(txn.tokenNo))}` : ''}</h4>
+          <button type="button" id="pb-x" style="border:none;background:none;font-size:20px;color:#64748b;cursor:pointer;line-height:1;">✕</button>
+        </div>
+        <div class="pb-scroll">
+          <div id="pb-loading" style="padding:36px 12px;color:#475569;font-size:13px;font-weight:600;">Generating bill photo...</div>
+          <img id="pb-img" class="pb-img" alt="Service Bill" style="display:none;" />
+          <div class="pb-hint">Tap Share Photo → select WhatsApp → pick customer chat.</div>
+        </div>
+        <div class="pb-foot">
+          <button type="button" class="pb-btn-share" id="pb-share-btn" disabled>Share Photo on WhatsApp</button>
+          <div class="pb-btn-row">
+            <button type="button" class="pb-btn-sec" id="pb-dl-btn" disabled>Download PNG</button>
+            <button type="button" class="pb-btn-sec" id="pb-txt-btn">Send Text Instead</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.querySelector('#pb-x').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    bg.querySelector('#pb-txt-btn').onclick = () => {
+      const wa = waDigits(phone);
+      const txt = encodeURIComponent(buildBillWaText(txn, isNewDraft));
+      window.open(`https://wa.me/${wa}?text=${txt}`, '_blank', 'noopener');
+    };
+
+    try {
+      const { blob, dataUrl } = await generateServiceBillPNG(txn, isNewDraft);
+      const imgEl = bg.querySelector('#pb-img');
+      const loadEl = bg.querySelector('#pb-loading');
+      const shareBtn = bg.querySelector('#pb-share-btn');
+      const dlBtn = bg.querySelector('#pb-dl-btn');
+      if (!bg.isConnected) return;
+
+      imgEl.src = dataUrl;
+      imgEl.style.display = 'block';
+      loadEl.style.display = 'none';
+      shareBtn.disabled = false;
+      dlBtn.disabled = false;
+
+      dlBtn.onclick = () => {
+        downloadDataUrl(dataUrl, fileName);
+        showToast('Bill photo saved');
+      };
+
+      shareBtn.onclick = async () => {
+        try {
+          if (blob && typeof File === 'function' && navigator.share) {
+            const file = new File([blob], fileName, { type: 'image/png' });
+            const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+            if (canFiles) {
+              await navigator.share({
+                files: [file],
+                title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${txn.tokenNo || 'Service Bill'}`,
+                text: `Service Bill${txn.tokenNo ? ' ' + caps(txn.tokenNo) : ''} — ${fmtBillRs(txn.total || 0)}`
+              });
+              return;
+            }
+          }
+          downloadDataUrl(dataUrl, fileName);
+          showToast('Saved PNG — attach it in WhatsApp');
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          downloadDataUrl(dataUrl, fileName);
+          showToast('Saved PNG — attach it in WhatsApp');
+        }
+      };
+    } catch {
+      const loadEl = bg.querySelector('#pb-loading');
+      if (loadEl) loadEl.textContent = 'Could not generate bill photo. Use Send Text Instead.';
+    }
+  }
+
+  function compressImageFile(file, maxW, maxH, asPng) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const sc = Math.min(1, maxW / img.width, maxH / img.height);
+          const cw = Math.max(1, Math.round(img.width * sc));
+          const ch = Math.max(1, Math.round(img.height * sc));
+          const c = document.createElement('canvas');
+          c.width = cw; c.height = ch;
+          const ctx = c.getContext('2d');
+          if (!asPng) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, cw, ch);
+          }
+          ctx.drawImage(img, 0, 0, cw, ch);
+          let out = asPng ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85);
+          if (out.length > 180000) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, cw, ch);
+            ctx.drawImage(img, 0, 0, cw, ch);
+            out = c.toDataURL('image/jpeg', 0.72);
+          }
+          resolve(out);
+        };
+        img.onerror = () => reject(new Error('Invalid image'));
+        img.src = ev.target.result;
+      };
+      reader.onerror = () => reject(new Error('Read failed'));
+      reader.readAsDataURL(file);
+    });
+  }
+
   function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
   function fmtRs(n) {
     return '₹ ' + Math.abs(round2(n)).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -544,14 +1726,66 @@
 
   function openShopInfoModal() {
     const b = window.AppBranding;
+    let draftQr = b.qrImage || '';
+    let draftSign = b.signature || '';
+    let draftLogo = b.logo || '';
+
     const bg = document.createElement('div');
     bg.className = 'pos-modal-bg';
     bg.innerHTML = `
-      <form class="pos-modal" id="si-form">
-        <h4>Shop Bill Details <button type="button" id="si-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
-        <div class="field"><label>Shop Name *</label><input type="text" id="si-name" class="pos-input" value="${esc(b.shopName || 'Professional Laundrywala')}" required /></div>
-        <div class="field"><label>Shop Address</label><input type="text" id="si-addr" class="pos-input" placeholder="Shop no., landmark, area, city" value="${esc(b.address || '')}" /></div>
-        <div class="field"><label>Shop Phone Number</label><input type="tel" id="si-phone" class="pos-input" placeholder="e.g. 98XXXXXXXX" value="${esc(b.phone || '')}" /></div>
+      <form class="pos-modal" id="si-form" style="max-width:390px;max-height:88vh;">
+        <h4>Service Bill Settings <button type="button" id="si-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
+        <div class="field"><label>Shop Name *</label><input type="text" id="si-name" class="pos-input" value="${esc(b.shopName || DEFAULT_SHOP_NAME)}" required /></div>
+        <div class="field"><label>Shop Address</label><input type="text" id="si-addr" class="pos-input" value="${esc(b.address || '')}" placeholder="Shop no., landmark, area, city-pin" /></div>
+        <div class="pos-row2">
+          <div><label class="pos-field-label">Phone No.</label><input type="tel" id="si-phone" class="pos-input" value="${esc(b.phone || '')}" placeholder="8530016003" /></div>
+          <div><label class="pos-field-label">UPI ID (Dynamic QR)</label><input type="text" id="si-upi" class="pos-input" value="${esc(b.upiId || '')}" placeholder="name@okaxis" /></div>
+        </div>
+        <div class="field"><label>Email</label><input type="email" id="si-email" class="pos-input" value="${esc(b.email || '')}" placeholder="shop@gmail.com" /></div>
+        <div class="field"><label>Signature Label</label><input type="text" id="si-sign-lbl" class="pos-input" value="${esc(b.signLabel || DEFAULT_SIGN_LABEL)}" placeholder="For Professional Laundrywala" /></div>
+
+        <div class="field">
+          <label>Business Logo</label>
+          <div class="si-img-box">
+            <div class="si-thumb" id="si-logo-thumb">${draftLogo ? `<img src="${safeLogoSrc(draftLogo)}" alt="Logo" />` : 'LOGO'}</div>
+            <div class="si-img-actions">
+              <button type="button" class="si-mini-btn" id="si-logo-up">Upload Logo</button>
+              <button type="button" class="si-mini-btn danger" id="si-logo-rm" ${draftLogo ? '' : 'style="display:none;"'}>Remove</button>
+            </div>
+            <input type="file" id="si-logo-file" accept="image/*" style="display:none;" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Static UPI QR Image (Optional)</label>
+          <div class="si-img-box">
+            <div class="si-thumb" id="si-qr-thumb">${draftQr ? `<img src="${safeLogoSrc(draftQr)}" alt="QR" />` : 'QR'}</div>
+            <div class="si-img-actions">
+              <button type="button" class="si-mini-btn" id="si-qr-up">Upload QR</button>
+              <button type="button" class="si-mini-btn danger" id="si-qr-rm" ${draftQr ? '' : 'style="display:none;"'}>Remove</button>
+            </div>
+            <input type="file" id="si-qr-file" accept="image/*" style="display:none;" />
+          </div>
+          <small style="display:block;font-size:10.5px;color:#64748b;margin-top:3px;">Leave blank to auto-generate dynamic amount QR from UPI ID above.</small>
+        </div>
+
+        <div class="field">
+          <label>Signature Image (Optional)</label>
+          <div class="si-img-box">
+            <div class="si-thumb" id="si-sign-thumb">${draftSign ? `<img src="${safeLogoSrc(draftSign)}" alt="Sign" />` : 'SIGN'}</div>
+            <div class="si-img-actions">
+              <button type="button" class="si-mini-btn" id="si-sign-up">Upload Sign</button>
+              <button type="button" class="si-mini-btn danger" id="si-sign-rm" ${draftSign ? '' : 'style="display:none;"'}>Remove</button>
+            </div>
+            <input type="file" id="si-sign-file" accept="image/*" style="display:none;" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Terms And Conditions (one per line)</label>
+          <textarea id="si-terms" class="pos-textarea" rows="4">${esc(b.terms || '')}</textarea>
+        </div>
+
         <div class="mod-actions">
           <button type="button" class="btn-danger" id="si-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
           <button type="submit" class="btn-primary" id="si-save">Save Details</button>
@@ -564,32 +1798,75 @@
     bg.querySelector('#si-cancel').onclick = close;
     bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
 
+    const wireUpload = (upSel, fileSel, rmSel, thumbSel, label, maxW, maxH, asPng, setter) => {
+      bg.querySelector(upSel).onclick = () => bg.querySelector(fileSel).click();
+      bg.querySelector(fileSel).onchange = async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        try {
+          const url = await compressImageFile(f, maxW, maxH, asPng);
+          setter(url);
+          bg.querySelector(thumbSel).innerHTML = `<img src="${url}" alt="${label}" />`;
+          bg.querySelector(rmSel).style.display = '';
+        } catch { showToast('Could not read image'); }
+      };
+      bg.querySelector(rmSel).onclick = () => {
+        setter('');
+        bg.querySelector(thumbSel).textContent = label;
+        bg.querySelector(rmSel).style.display = 'none';
+      };
+    };
+
+    wireUpload('#si-logo-up', '#si-logo-file', '#si-logo-rm', '#si-logo-thumb', 'LOGO', 220, 220, true, v => { draftLogo = v; });
+    wireUpload('#si-qr-up', '#si-qr-file', '#si-qr-rm', '#si-qr-thumb', 'QR', 280, 280, false, v => { draftQr = v; });
+    wireUpload('#si-sign-up', '#si-sign-file', '#si-sign-rm', '#si-sign-thumb', 'SIGN', 320, 140, true, v => { draftSign = v; });
+
     bg.querySelector('#si-form').onsubmit = async (e) => {
       e.preventDefault();
       if (!AppDB.requireOnline()) return;
-      const shopName = bg.querySelector('#si-name').value.trim() || 'Professional Laundrywala';
+      const shopName = bg.querySelector('#si-name').value.trim() || DEFAULT_SHOP_NAME;
       const address = bg.querySelector('#si-addr').value.trim();
       const phone = bg.querySelector('#si-phone').value.trim();
+      const email = bg.querySelector('#si-email').value.trim();
+      const signLabel = bg.querySelector('#si-sign-lbl').value.trim() || DEFAULT_SIGN_LABEL;
+      const upiId = bg.querySelector('#si-upi').value.trim();
+      const terms = bg.querySelector('#si-terms').value.trim();
 
       const btn = bg.querySelector('#si-save');
       btn.disabled = true;
       btn.textContent = 'Saving...';
       try {
         await AppDB.collections.meta.doc('branding').set(
-          { shopName, address, phone, updatedAt: AppDB.serverTimestamp() },
+          {
+            shopName, address, phone, email, signLabel, upiId, terms,
+            logo: draftLogo,
+            qrImage: draftQr,
+            signature: draftSign,
+            updatedAt: AppDB.serverTimestamp()
+          },
           { merge: true }
         );
         window.AppBranding.shopName = shopName;
         window.AppBranding.address = address;
         window.AppBranding.phone = phone;
-        localStorage.setItem(SHOP_CACHE_KEY, JSON.stringify({ shopName, address, phone }));
+        window.AppBranding.email = email;
+        window.AppBranding.signLabel = signLabel;
+        window.AppBranding.upiId = upiId;
+        window.AppBranding.terms = terms;
+        window.AppBranding.logo = draftLogo;
+        window.AppBranding.qrImage = draftQr;
+        window.AppBranding.signature = draftSign;
+        if (draftLogo) localStorage.setItem(LOGO_CACHE_KEY, draftLogo);
+        else localStorage.removeItem(LOGO_CACHE_KEY);
+        persistBrandingCache();
         close();
-        showToast('Shop details saved');
+        showToast('Bill settings saved');
         refreshPosUI();
       } catch {
         btn.disabled = false;
         btn.textContent = 'Save Details';
-        showToast('Failed to save shop details');
+        showToast('Failed to save settings');
       }
     };
   }
@@ -938,9 +2215,10 @@
     const { prevBal, overallBal, unpaidTokens } = getPrevBalanceInfo(txn, isNewDraft);
     const combined = round2(prevBal + bal);
 
-    const lines = [`*${b.shopName || 'Professional Laundrywala'}*`];
+    const lines = [`*${b.shopName || DEFAULT_SHOP_NAME}*`];
     if (b.address) lines.push(b.address);
-    if (b.phone) lines.push(`Ph: ${b.phone}`);
+    if (b.phone) lines.push(`Phone no.: ${b.phone}`);
+    if (b.email) lines.push(`Email: ${b.email}`);
     lines.push(``);
     if (txn.tokenNo) lines.push(`*${caps(txn.tokenNo)}*`);
     lines.push(`Date: ${fmtDate(toYmd(txn.date || txn.createdAt))}`);
@@ -1393,6 +2671,7 @@
           if (idx >= 0) window.AppTxns[idx] = { ...window.AppTxns[idx], ...payload };
           showToast(tokenNo ? `${tokenNo} updated` : 'Updated');
         } else {
+          payload.timeStr = nowTimeStr();
           payload.source = 'POS';
           payload.createdBy = role;
           payload.createdAt = AppDB.serverTimestamp();
@@ -1451,9 +2730,9 @@
           balance: round2(total - paid),
           status: deriveStatus(total, paid)
         };
-        const wa = waDigits(phone);
-        const txt = encodeURIComponent(buildBillWaText(draftTxn, !isEdit));
-        window.open(`https://wa.me/${wa}?text=${txt}`, '_blank', 'noopener');
+        if (isEdit) draftTxn.timeStr = txn.timeStr || getTxnTimeStr(txn);
+        else draftTxn.timeStr = nowTimeStr();
+        openPhotoBillModal(draftTxn, phone, !isEdit);
       };
     }
 
@@ -1662,14 +2941,19 @@
         <div class="pos-rcpt">
           <div class="pos-rcpt-head">
             ${logoSrc ? `<img class="pos-rcpt-logo" src="${logoSrc}" alt="Logo" />` : ''}
-            <h3>${esc(b.shopName || 'Professional Laundrywala')}</h3>
-            ${b.address || b.phone ? `<div class="pos-rcpt-shopmeta">${b.address ? esc(b.address) : ''}${b.address && b.phone ? '<br>' : ''}${b.phone ? 'Ph: ' + esc(b.phone) : ''}</div>` : ''}
-            ${allowShopEdit ? `<button type="button" class="pos-shop-edit-link" id="td-shop-edit">${b.address || b.phone ? 'Edit Shop Info' : '+ Add Shop Address & Phone'}</button>` : ''}
-            <div style="margin-top:6px;">
+            <h3>${esc(b.shopName || DEFAULT_SHOP_NAME)}</h3>
+            <div class="pos-rcpt-shopmeta">
+              ${b.address ? esc(b.address) + '<br>' : ''}
+              ${b.phone ? 'Phone no.: ' + esc(b.phone) : ''}${b.phone && b.email ? '<br>' : ''}
+              ${b.email ? 'Email: ' + esc(b.email) : ''}
+            </div>
+            ${allowShopEdit ? `<button type="button" class="pos-shop-edit-link" id="td-shop-edit">Edit Bill Info / QR / Sign</button>` : ''}
+            <div style="margin-top:7px;font-size:13px;font-weight:700;color:#00A8C6;letter-spacing:0.03em;">Service Bill</div>
+            <div style="margin-top:4px;">
               ${txn.tokenNo ? `<span class="pos-rcpt-tok">${esc(caps(txn.tokenNo))}</span>` : ''}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:5px;">
-              ${fmtDate(ymd)} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'RECEIVED' : (status === 'UNPAID' ? 'NOT RECEIVED' : 'PARTIAL')}</span>
+              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'RECEIVED' : (status === 'UNPAID' ? 'NOT RECEIVED' : 'PARTIAL')}</span>
             </div>
           </div>
 
@@ -1706,7 +2990,7 @@
                 <span>${prevBal < 0 ? '-' : ''}${fmtRs(prevBal)}</span>
               </div>
               <div class="pos-tot-line" style="color:var(--brand-navy,#062C54);font-weight:700;font-size:14px;">
-                <span>Total Payable</span>
+                <span>Current Balance</span>
                 <span>${combined < 0 ? '-' : ''}${fmtRs(combined)}</span>
               </div>
             </div>` : ''}
@@ -1717,7 +3001,8 @@
               <strong style="color:${overallBal > 0.01 ? '#be123c' : '#047857'};">${overallBal < 0 ? '-' : ''}${fmtRs(overallBal)}</strong>
             </div>` : ''}
 
-          ${txn.note ? `<div style="font-size:11.5px;color:#475569;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;"><strong>Note:</strong> ${esc(caps(txn.note))}</div>` : ''}
+          <div style="font-size:11px;color:#475569;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;"><strong>In Words:</strong> ${esc(numberToWordsIN(total))}</div>
+          ${txn.note ? `<div style="font-size:11.5px;color:#475569;margin-top:5px;"><strong>Note:</strong> ${esc(caps(txn.note))}</div>` : ''}
           ${txn.createdBy ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:6px;">Added by ${esc(txn.createdBy)}${txn.updatedBy ? ` • Updated by ${esc(txn.updatedBy)}` : ''}</div>` : ''}
         </div>
 
@@ -1725,7 +3010,7 @@
           ${bal > 0.01 ? `<button type="button" class="pos-collect-btn" id="td-collect-btn">Collect Balance (${fmtRs(bal)})</button>` : ''}
           ${allowEdit ? `<button type="button" class="btn-primary" id="td-edit-btn">Edit</button>` : ''}
           ${allowDel ? `<button type="button" class="btn-danger" id="td-del-btn">Delete</button>` : ''}
-          ${allowWa ? `<button type="button" class="pos-wa-btn" id="td-wa-btn">Send Bill on WhatsApp</button>` : ''}
+          ${allowWa ? `<button type="button" class="pos-wa-btn" id="td-wa-btn">Share Bill Photo on WhatsApp</button>` : ''}
         </div>
       </div>
     `);
@@ -1751,17 +3036,13 @@
     }
     const wBtn = document.getElementById('td-wa-btn');
     if (wBtn) {
-      wBtn.onclick = () => {
-        const wa = waDigits(phone);
-        const txt = encodeURIComponent(buildBillWaText(txn, false));
-        window.open(`https://wa.me/${wa}?text=${txt}`, '_blank', 'noopener');
-      };
+      wBtn.onclick = () => openPhotoBillModal(txn, phone, false);
     }
   }
 
   function refreshPosUI() {
     renderTransactions();
-    if (activeTxnId && !document.getElementById('pos-form') && !document.querySelector('.pos-modal-bg')) {
+    if (activeTxnId && !document.getElementById('pos-form') && !document.querySelector('.pos-modal-bg') && !document.querySelector('.pb-modal-bg')) {
       const mod = document.getElementById('module-screen');
       if (mod && !mod.classList.contains('hidden')) openTxnDetail(activeTxnId);
     }
@@ -1787,14 +3068,16 @@
       if (d.logo) localStorage.setItem(LOGO_CACHE_KEY, d.logo);
       else localStorage.removeItem(LOGO_CACHE_KEY);
     }
-    if (typeof d.shopName === 'string') window.AppBranding.shopName = d.shopName || 'Professional Laundrywala';
-    if (typeof d.address === 'string') window.AppBranding.address = d.address;
-    if (typeof d.phone === 'string') window.AppBranding.phone = d.phone;
-    localStorage.setItem(SHOP_CACHE_KEY, JSON.stringify({
-      shopName: window.AppBranding.shopName,
-      address: window.AppBranding.address,
-      phone: window.AppBranding.phone
-    }));
+    if (typeof d.shopName === 'string' && d.shopName.trim()) window.AppBranding.shopName = d.shopName.trim();
+    if (typeof d.address === 'string' && d.address.trim()) window.AppBranding.address = d.address.trim();
+    if (typeof d.phone === 'string' && d.phone.trim()) window.AppBranding.phone = d.phone.trim();
+    if (typeof d.email === 'string' && d.email.trim()) window.AppBranding.email = d.email.trim();
+    if (typeof d.signLabel === 'string' && d.signLabel.trim()) window.AppBranding.signLabel = d.signLabel.trim();
+    if (typeof d.upiId === 'string') window.AppBranding.upiId = d.upiId.trim();
+    if (typeof d.qrImage === 'string') window.AppBranding.qrImage = d.qrImage;
+    if (typeof d.signature === 'string') window.AppBranding.signature = d.signature;
+    if (typeof d.terms === 'string') window.AppBranding.terms = d.terms;
+    persistBrandingCache();
     refreshPosUI();
   }, () => {});
 
