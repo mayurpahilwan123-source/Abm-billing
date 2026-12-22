@@ -153,6 +153,7 @@
   let showDcBar = localStorage.getItem(SHOW_DC_BAR_KEY) === '1';
   let txnFilter = 'ALL';
   let outletFilter = 'ALL';
+  let filtersOpen = false;
   let activeTxnId = null;
   let searchBound = false;
   const togglingIds = new Set();
@@ -312,8 +313,42 @@
       }
       .pos-sum-label { font-size: 10.5px; opacity: 0.78; letter-spacing: 0.03em; text-transform: uppercase; }
       .pos-sum-val { font-size: 18px; font-weight: 700; margin-top: 2px; }
+      .pos-filter-drawer {
+        background: #ffffff;
+        border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 13px;
+        padding: 9px 10px 8px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 12px rgba(6, 44, 84, 0.06);
+      }
+      .pos-filter-drawer.is-hidden { display: none !important; }
+      .pos-fd-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        margin-bottom: 8px;
+      }
+      .pos-fd-title {
+        font-size: 11px; font-weight: 700; color: #64748b;
+        text-transform: uppercase; letter-spacing: 0.05em;
+      }
+      .pos-fd-acts { display: flex; align-items: center; gap: 8px; }
+      .pos-fd-reset {
+        border: none; background: #FFF1F2; color: #BE123C; border-radius: 999px;
+        padding: 2px 9px; font-family: inherit; font-size: 10.5px; font-weight: 700;
+        cursor: pointer;
+      }
+      .pos-fd-reset.is-hidden { display: none !important; }
+      .pos-fd-close {
+        border: none; background: #F1F5F9; color: #475569; border-radius: 999px;
+        width: 24px; height: 24px; font-size: 12px; font-weight: 700; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      [data-action="filter-txns"].pos-funnel-active {
+        background: var(--brand-teal-light, #E0F7FA) !important;
+        border-color: var(--brand-teal, #0097A7) !important;
+        color: #006064 !important;
+      }
       .pos-filters {
-        display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 2px;
+        display: flex; gap: 6px; overflow-x: auto; margin-bottom: 2px; padding-bottom: 2px;
         scrollbar-width: none; -ms-overflow-style: none;
       }
       .pos-outlet-filters {
@@ -3438,15 +3473,23 @@
         </div>
         <span class="dc-home-pill zero" id="dc-home-pill">Open ›</span>
       </div>
-      <div class="pos-outlet-filters is-hidden" id="pos-outlet-filters"></div>
-      <div class="pos-filters" id="pos-txn-filters">
-        <button type="button" class="f-chip active" data-tf="ALL">All</button>
-        <button type="button" class="f-chip" data-tf="UNPAID">Unpaid</button>
-        <button type="button" class="f-chip" data-tf="PARTIAL">Partially</button>
-        <button type="button" class="f-chip" data-tf="PAID">Paid</button>
-        <button type="button" class="f-chip" data-tf="PROCESSING">Processing</button>
-        <button type="button" class="f-chip" data-tf="READY">Ready</button>
-        <button type="button" class="f-chip" data-tf="PAYMENT">Payments</button>
+      <div class="pos-filter-drawer ${filtersOpen ? '' : 'is-hidden'}" id="pos-filter-drawer">
+        <div class="pos-fd-head">
+          <span class="pos-fd-title">Filter Bills</span>
+          <div class="pos-fd-acts">
+            <button type="button" class="pos-fd-reset is-hidden" id="pos-fd-reset">Reset</button>
+            <button type="button" class="pos-fd-close" id="pos-fd-close" aria-label="Close filters">✕</button>
+          </div>
+        </div>
+        <div class="pos-outlet-filters is-hidden" id="pos-outlet-filters"></div>
+        <div class="pos-filters" id="pos-txn-filters">
+          <button type="button" class="f-chip active" data-tf="ALL">All</button>
+          <button type="button" class="f-chip" data-tf="UNPAID">Unpaid</button>
+          <button type="button" class="f-chip" data-tf="PARTIAL">Partially</button>
+          <button type="button" class="f-chip" data-tf="PAID">Paid</button>
+          <button type="button" class="f-chip" data-tf="PROCESSING">Processing</button>
+          <button type="button" class="f-chip" data-tf="READY">Ready</button>
+        </div>
       </div>
       <div id="pos-txn-list"></div>
     `;
@@ -3466,12 +3509,34 @@
       txnFilter = chip.dataset.tf;
       document.querySelectorAll('#pos-txn-filters .f-chip').forEach(b => b.classList.remove('active'));
       chip.classList.add('active');
+      syncFilterDrawerUI();
       renderTransactions();
     });
+
+    const fdClose = document.getElementById('pos-fd-close');
+    if (fdClose) {
+      fdClose.onclick = () => {
+        filtersOpen = false;
+        syncFilterDrawerUI();
+      };
+    }
+
+    const fdReset = document.getElementById('pos-fd-reset');
+    if (fdReset) {
+      fdReset.onclick = () => {
+        txnFilter = 'ALL';
+        outletFilter = 'ALL';
+        document.querySelectorAll('#pos-txn-filters .f-chip').forEach(b => b.classList.toggle('active', b.dataset.tf === 'ALL'));
+        renderHomeOutletFilters();
+        syncFilterDrawerUI();
+        renderTransactions();
+      };
+    }
 
     const dcBar = document.getElementById('dc-home-bar');
     if (dcBar) dcBar.onclick = () => openDcLotsScreen();
     renderHomeOutletFilters();
+    syncFilterDrawerUI();
     updateDcHomeBadge();
 
     bindSearch();
@@ -3484,6 +3549,17 @@
     if (!inp) return;
     inp.addEventListener('input', renderTransactions);
     searchBound = true;
+  }
+
+  function syncFilterDrawerUI() {
+    const drawer = document.getElementById('pos-filter-drawer');
+    if (drawer) drawer.classList.toggle('is-hidden', !filtersOpen);
+    const hasActive = txnFilter !== 'ALL' || outletFilter !== 'ALL';
+    const resetBtn = document.getElementById('pos-fd-reset');
+    if (resetBtn) resetBtn.classList.toggle('is-hidden', !hasActive);
+    document.querySelectorAll('[data-action="filter-txns"]').forEach(btn => {
+      btn.classList.toggle('pos-funnel-active', filtersOpen || hasActive);
+    });
   }
 
   function renderHomeOutletFilters() {
@@ -3507,6 +3583,7 @@
       btn.onclick = () => {
         outletFilter = btn.dataset.of;
         renderHomeOutletFilters();
+        syncFilterDrawerUI();
         renderTransactions();
       };
     });
@@ -6258,8 +6335,10 @@
     setHomeFilter: (tf, out) => {
       if (tf) txnFilter = tf;
       if (out) outletFilter = out;
+      if (txnFilter !== 'ALL' || outletFilter !== 'ALL') filtersOpen = true;
       document.querySelectorAll('#pos-txn-filters .f-chip').forEach(b => b.classList.toggle('active', b.dataset.tf === txnFilter));
       renderHomeOutletFilters();
+      syncFilterDrawerUI();
       renderTransactions();
     }
   };
@@ -6280,8 +6359,12 @@
   AppActions.register('share-bill-img', ({ id }) => { if (id) quickShareBillImage(id); });
   AppActions.register('send-ready-msg', ({ id }) => { if (id) sendReadyWhatsApp(id); });
   AppActions.register('filter-txns', () => {
-    const bar = document.getElementById('pos-txn-filters');
-    if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    filtersOpen = !filtersOpen;
+    syncFilterDrawerUI();
+    if (filtersOpen) {
+      const drawer = document.getElementById('pos-filter-drawer');
+      if (drawer) drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   });
 
   window.AppTodaySummary = {
