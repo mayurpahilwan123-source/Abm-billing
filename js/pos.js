@@ -6325,7 +6325,7 @@
     const fState = {
       partner: isEdit ? caps(existingLot.partnerName || dcPartners[0] || 'DRYCLEAN PARTNER 1') : (dcPartners[0] || 'DRYCLEAN PARTNER 1'),
       date: isEdit ? toYmd(existingLot.date || existingLot.createdAt) : todayLocal(),
-      daysBack: 3,
+      daysBack: 1,
       selectedMap: initSelectedMap,
       returns: existReturns,
       note: isEdit ? caps(existingLot.note || '') : ''
@@ -6353,7 +6353,8 @@
           <div class="pos-sec-head">
             <span class="pos-sec-title">${isEdit ? 'Dryclean Bills in Lot &amp; Unsent' : 'Unsent Dryclean Bills'}</span>
             <div style="display:flex;gap:5px;">
-              <button type="button" class="f-chip active" id="dcf-d3">Last 3 Days</button>
+              <button type="button" class="f-chip active" id="dcf-d1">Today</button>
+              <button type="button" class="f-chip" id="dcf-d3">3 Days</button>
               <button type="button" class="f-chip" id="dcf-d7">7 Days</button>
             </div>
           </div>
@@ -6466,7 +6467,7 @@
       if (!box) return;
 
       if (!currentCandidates.length) {
-        box.innerHTML = `<div style="text-align:center;color:#64748b;font-size:12px;padding:14px 4px;">No unsent dryclean bills in the last ${fState.daysBack} days.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:#64748b;font-size:12px;padding:14px 4px;">${fState.daysBack === 1 ? 'No unsent dryclean bills for this date.' : `No unsent dryclean bills in the last ${fState.daysBack} days.`}</div>`;
         updateSummary();
         return;
       }
@@ -6550,18 +6551,16 @@
     document.getElementById('dcf-date').onchange = (e) => { fState.date = e.target.value || todayLocal(); renderBills(); };
     document.getElementById('dcf-note').oninput = (e) => { fState.note = caps(e.target.value); };
 
-    document.getElementById('dcf-d3').onclick = () => {
-      fState.daysBack = 3;
-      document.getElementById('dcf-d3').classList.add('active');
-      document.getElementById('dcf-d7').classList.remove('active');
+    const setDcDays = (d) => {
+      fState.daysBack = d;
+      document.getElementById('dcf-d1').classList.toggle('active', d === 1);
+      document.getElementById('dcf-d3').classList.toggle('active', d === 3);
+      document.getElementById('dcf-d7').classList.toggle('active', d === 7);
       renderBills();
     };
-    document.getElementById('dcf-d7').onclick = () => {
-      fState.daysBack = 7;
-      document.getElementById('dcf-d7').classList.add('active');
-      document.getElementById('dcf-d3').classList.remove('active');
-      renderBills();
-    };
+    document.getElementById('dcf-d1').onclick = () => setDcDays(1);
+    document.getElementById('dcf-d3').onclick = () => setDcDays(3);
+    document.getElementById('dcf-d7').onclick = () => setDcDays(7);
 
     document.getElementById('dcf-selall').onclick = () => {
       const allChecked = currentCandidates.length > 0 && currentCandidates.every(c => fState.selectedMap[c.txnId]?.checked);
