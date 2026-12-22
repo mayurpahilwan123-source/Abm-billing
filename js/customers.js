@@ -385,4 +385,210 @@
             <option value="Other">Other</option>
           </select>
         </div>
-        <div cl
+        <div class="field">
+          <label>Note (Optional)</label>
+          <input type="text" id="py-note" class="p-mod-input" placeholder="e.g. GPay ref / settled bill" />
+        </div>
+        <div class="mod-actions">
+          <button type="button" class="btn-danger" id="py-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
+          <button type="submit" class="btn-primary" id="py-save">Save Payment</button>
+        </div>
+      </form>
+    `;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+    bg.querySelector('#py-cancel').onclick = close;
+
+    bg.querySelector('#pay-in-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!AppDB.requireOnline()) return;
+      const amount = round2(bg.querySelector('#py-amt').value);
+      const date = bg.querySelector('#py-date').value || todayLocal();
+      const paymentMode = bg.querySelector('#py-mode').value;
+      const note = bg.querySelector('#py-note').value.trim();
+      if (!amount || amount <= 0) return;
+
+      const btn = bg.querySelector('#py-save');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      try {
+        await AppDB.collections.txns.add({
+          type: 'PAYMENT',
+          partyId: party.id,
+          partyName: party.name,
+          amount,
+          date,
+          paymentMode,
+          note,
+          status: 'PAID',
+          expireAt: null,
+          createdBy: window.AppUser ? window.AppUser.role : 'Staff',
+          createdAt: AppDB.serverTimestamp()
+        });
+        close();
+        showToast(`Received ${fmtRs(amount)}`);
+      } catch {
+        btn.disabled = false;
+        btn.textContent = 'Save Payment';
+        showToast('Failed to save payment');
+      }
+    };
+  }
+
+  function openPartyDetail(partyId) {
+    const party = window.AppParties.find(p => p.id === partyId);
+    if (!party) { activePartyId = null; AppActions.closeScreen(); return; }
+    activePartyId = partyId;
+
+    const isOwner = window.AppUser && window.AppUser.role === 'Owner';
+    const bal = window.getPartyBalance(party.id);
+    const m = balMeta(bal);
+    const st = buildStatement(party);
+    const wa = waDigits(party.phone);
+    const callHref = party.phone ? `tel:${String(party.phone).replace(/\s+/g, '')}` : '';
+    const remindText = encodeURIComponent(
+      `Hello ${party.name},\n\nThis is a friendly reminder from Professional Laundrywala regarding your pending balance of ${fmtRs(bal)}.\n\nThank you!`
+    );
+    const remindHref = `https://wa.me/${wa}?text=${remindText}`;
+
+    AppActions.openScreen(`
+      <div class="mod-header">
+        <button class="mod-back" id="pd-back-btn">←</button>
+        <div class="mod-title">${esc(party.name)}</div>
+        <button type="button" class="p-edit-top" id="pd-edit-btn">Edit</button>
+      </div>
+      <div class="mod-body" style="padding-bottom:36px;">
+        <div class="p-hero">
+          <div class="p-info">
+            <div class="p-sub" style="margin:0;color:#475569;">${esc(party.phone || 'No phone number')}</div>
+            ${party.address ? `<div class="p-sub" style="margin-top:3px;">${esc(party.address)}</div>` : ''}
+            ${party.notes ? `<div class="p-sub" style="margin-top:3px;font-style:italic;">${esc(party.notes)}</div>` : ''}
+          </div>
+          <div class="p-bal-wrap">
+            <div style="font-size:10.5px;color:#64748b;">${m.label}</div>
+            <div class="p-bal ${m.cls}" style="font-size:18px;">${fmtRs(bal)}</div>
+          </div>
+        </div>
+
+        <div class="p-actions">
+          ${callHref ? `<a class="p-act-btn" href="${callHref}">Call</a>` : `<button type="button" class="p-act-btn" disabled style="opacity:0.45;">No Phone</button>`}
+          <a class="p-act-btn wa" href="${remindHref}" target="_blank" rel="noopener">Remind</a>
+          <button type="button" class="p-act-btn pay" id="pd-pay-btn">Receive ₹</button>
+        </div>
+
+        <div class="stmt-box">
+          <div class="stmt-head">
+            <h4>Party Statement</h4>
+            <span style="font-size:11px;color:#64748b;">${st.rows.length} entries</span>
+          </div>
+          <div class="stmt-dates">
+            <input type="date" id="st-from" value="${stmtFrom}" ${stmtAll ? 'disabled' : ''} />
+            <input type="date" id="st-to" value="${stmtTo}" ${stmtAll ? 'disabled' : ''} />
+            <button type="button" class="stmt-all-btn ${stmtAll ? 'active' : ''}" id="st-all-btn">All</button>
+          </div>
+          <div class="stmt-kpis">
+            <div class="stmt-kpi"><small>Opening</small><strong>${st.opening < 0 ? '-' : ''}${fmtRs(st.opening)}</strong></div>
+            <div class="stmt-kpi"><small>Billed / Paid</small><strong>${fmtRs(st.totalDr)} / ${fmtRs(st.totalCr)}</strong></div>
+            <div class="stmt-kpi"><small>Closing</small><strong>${st.closing < 0 ? '-' : ''}${fmtRs(st.closing)}</strong></div>
+          </div>
+          <table class="stmt-table">
+            <thead>
+              <tr>
+                <th>Date / Entry</th>
+                <th class="stmt-num">Bill</th>
+                <th class="stmt-num">Paid</th>
+                <th class="stmt-num">Bal</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Opening Balance</strong></td>
+                <td class="stmt-num">—</td>
+                <td class="stmt-num">—</td>
+                <td class="stmt-num"><strong>${st.opening < 0 ? '-' : ''}${fmtRs(st.opening)}</strong></td>
+              </tr>
+              ${st.rows.length ? st.rows.map(r => `
+                <tr>
+                  <td>
+                    <div>${fmtDate(r.ymd)} • ${esc(r.title)}${r.isPay && isOwner ? `<button type="button" class="stmt-del" data-del-pay="${esc(r.id)}" title="Delete">✕</button>` : ''}</div>
+                    ${r.note ? `<div style="font-size:10px;color:#64748b;">${esc(r.note)}</div>` : ''}
+                  </td>
+                  <td class="stmt-num">${r.dr ? fmtRs(r.dr) : '—'}</td>
+                  <td class="stmt-num" style="color:#047857;">${r.cr ? fmtRs(r.cr) : '—'}</td>
+                  <td class="stmt-num">${r.bal < 0 ? '-' : ''}${fmtRs(r.bal)}</td>
+                </tr>`).join('') : `
+                <tr><td colspan="4" style="text-align:center;color:#64748b;padding:16px 4px;">No transactions in this period</td></tr>`}
+            </tbody>
+          </table>
+          <button type="button" class="stmt-share" id="st-share-btn">Share Statement on WhatsApp</button>
+        </div>
+      </div>
+    `);
+
+    document.getElementById('pd-back-btn').onclick = () => { activePartyId = null; AppActions.closeScreen(); };
+    document.getElementById('pd-edit-btn').onclick = () => openPartyForm(party);
+    document.getElementById('pd-pay-btn').onclick = () => openPaymentModal(party);
+
+    document.getElementById('st-from').onchange = (e) => { stmtFrom = e.target.value || monthStartLocal(); stmtAll = false; openPartyDetail(partyId); };
+    document.getElementById('st-to').onchange = (e) => { stmtTo = e.target.value || todayLocal(); stmtAll = false; openPartyDetail(partyId); };
+    document.getElementById('st-all-btn').onclick = () => { stmtAll = !stmtAll; openPartyDetail(partyId); };
+
+    document.querySelectorAll('[data-del-pay]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        if (!confirm('Delete this payment entry?')) return;
+        try {
+          await AppDB.collections.txns.doc(btn.dataset.delPay).delete();
+          showToast('Payment deleted');
+        } catch {
+          showToast('Failed to delete payment');
+        }
+      };
+    });
+
+    document.getElementById('st-share-btn').onclick = () => {
+      const rangeText = stmtAll ? 'All Time' : `${fmtDate(stmtFrom)} to ${fmtDate(stmtTo)}`;
+      const msg = [
+        `*Professional Laundrywala — Statement*`,
+        `Customer: ${party.name}`,
+        `Period: ${rangeText}`,
+        ``,
+        `Opening Balance: ${st.opening < 0 ? '-' : ''}${fmtRs(st.opening)}`,
+        `Total Billed: ${fmtRs(st.totalDr)}`,
+        `Total Paid: ${fmtRs(st.totalCr)}`,
+        `*Closing Balance: ${st.closing < 0 ? '-' : ''}${fmtRs(st.closing)}*`,
+        ``,
+        `Thank you for your business!`
+      ].join('\n');
+      window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    };
+  }
+
+  function refreshUI() {
+    renderParties();
+    if (activePartyId && !document.getElementById('party-form')) {
+      const mod = document.getElementById('module-screen');
+      if (mod && !mod.classList.contains('hidden')) openPartyDetail(activePartyId);
+    }
+  }
+
+  AppActions.register('add-new-party', () => openPartyForm(null));
+  AppActions.register('add-party', () => openPartyForm(null));
+  AppActions.register('open-party', ({ id }) => { if (id) openPartyDetail(id); });
+  AppActions.register('party-statement', ({ id }) => { if (id) openPartyDetail(id); });
+
+  mountContainer();
+
+  AppDB.collections.parties.onSnapshot((snap) => {
+    window.AppParties = snap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    refreshUI();
+  }, () => showToast('Could not load parties'));
+
+  AppDB.collections.txns.onSnapshot((snap) => {
+    window.AppTxns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    refreshUI();
+  }, () => {});
+})();
