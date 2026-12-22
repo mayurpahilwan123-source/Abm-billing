@@ -11,11 +11,47 @@
   let stmtTo = todayLocal();
   let stmtAll = false;
 
+  // Idempotent Android-safe Auto-CAPS helper (preserves cursor & avoids Gboard composition glitches)
+  if (!window.bindAutoCaps) {
+    window.bindAutoCaps = function (container) {
+      const root = container || document;
+      root.querySelectorAll('input[data-caps="1"], textarea[data-caps="1"]').forEach((el) => {
+        if (el.dataset.capsBound === '1') return;
+        el.dataset.capsBound = '1';
+        el.setAttribute('autocapitalize', 'characters');
+        el.style.textTransform = 'uppercase';
+        let composing = false;
+        const applyCaps = () => {
+          const val = el.value;
+          const up = val.toUpperCase();
+          if (val === up) return;
+          const start = el.selectionStart;
+          const end = el.selectionEnd;
+          el.value = up;
+          try {
+            if (typeof start === 'number' && typeof end === 'number') {
+              el.setSelectionRange(start, end);
+            }
+          } catch {}
+        };
+        el.addEventListener('compositionstart', () => { composing = true; });
+        el.addEventListener('compositionend', () => { composing = false; applyCaps(); });
+        el.addEventListener('input', (e) => { if (!composing && !e.isComposing) applyCaps(); });
+        el.addEventListener('blur', applyCaps);
+      });
+    };
+  }
+
+  function caps(str) {
+    return String(str == null ? '' : str).toUpperCase();
+  }
+
   if (!document.getElementById('customers-module-css')) {
     const s = document.createElement('style');
     s.id = 'customers-module-css';
     s.textContent = `
       #customers-root { padding-bottom: 92px; }
+      input[data-caps="1"], textarea[data-caps="1"] { text-transform: uppercase; }
       .p-summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px; margin-bottom: 12px; background: linear-gradient(135deg, var(--brand-navy, #062C54) 0%, #0A417A 100%) !important; color: #fff !important; border: none !important; }
       .p-sum-label { font-size: 11px; opacity: 0.82; letter-spacing: 0.03em; }
       .p-sum-val { font-size: 21px; font-weight: 700; margin-top: 2px; }
@@ -28,7 +64,7 @@
       .party-card { cursor: pointer; padding: 13px 14px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
       .party-card:active { transform: scale(0.99); }
       .p-info { min-width: 0; flex: 1; }
-      .p-name { font-size: 14.5px; font-weight: 600; color: var(--brand-navy, #062C54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .p-name { font-size: 14.5px; font-weight: 600; color: var(--brand-navy, #062C54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
       .p-sub { font-size: 11.5px; color: #64748b; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .p-bal-wrap { text-align: right; flex-shrink: 0; }
       .p-bal { font-size: 14.5px; font-weight: 700; }
@@ -41,7 +77,7 @@
       .p-badge.clear { background: #dcfce7; color: #15803d; }
       .p-hero { padding: 16px; border-radius: 16px; background: #fff; border: 1px solid var(--brand-border, #DCECEF); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
       .p-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
-      .p-act-btn { height: 42px; border-radius: 11px; border: 1px solid var(--brand-border, #DCECEF); background: #fff; color: var(--brand-navy, #062C54); font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; text-decoration: none; }
+      .p-act-btn { height: 42px; border-radius: 11px; border: 1px solid var(--brand-border, #DCECEF); background: #fff; color: var(--brand-navy, #062C54); font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; text-decoration: none; white-space: nowrap; }
       .p-act-btn.pay { background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); color: #fff; }
       .p-act-btn.wa { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
       .stmt-box { background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 16px; padding: 14px; }
@@ -58,21 +94,69 @@
       .stmt-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
       .stmt-table th { text-align: left; padding: 7px 4px; border-bottom: 1.5px solid var(--brand-border, #DCECEF); color: #64748b; font-size: 10.5px; font-weight: 600; }
       .stmt-table td { padding: 8px 4px; border-bottom: 1px solid #eef4f6; vertical-align: top; color: var(--brand-navy, #062C54); }
+      .stmt-row-click { cursor: pointer; }
+      .stmt-row-click:active td { background: #f0fafb; }
       .stmt-num { text-align: right !important; white-space: nowrap; }
       .stmt-del { background: none; border: none; color: #dc2626; font-size: 13px; padding: 0 2px; margin-left: 4px; cursor: pointer; }
       .stmt-share { width: 100%; height: 42px; margin-top: 12px; border-radius: 11px; border: none; background: #16a34a; color: #fff; font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-      .p-modal-bg { position: fixed; inset: 0; background: rgba(6,44,84,0.48); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 18px; }
-      .p-modal { width: 100%; max-width: 340px; background: #fff; border-radius: 18px; padding: 18px; box-shadow: 0 20px 40px rgba(6,44,84,0.22); }
-      .p-modal h4 { margin: 0 0 12px; font-size: 16px; color: var(--brand-navy, #062C54); }
-      .p-mod-input { width: 100%; height: 42px; padding: 0 12px; border-radius: 10px; border: 1.5px solid #cbd5e1; font-family: inherit; font-size: 14px; box-sizing: border-box; color: var(--brand-navy, #062C54); background: #fff; }
       .p-edit-top { margin-left: auto; background: none; border: 1px solid var(--brand-border, #DCECEF); border-radius: 8px; padding: 5px 10px; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--brand-navy, #062C54); cursor: pointer; }
       .p-note-sm { display: block; font-size: 11px; color: #64748b; margin-top: 4px; }
+
+      /* Take Payment + Link Bills Modal */
+      .p-modal-bg { position: fixed; inset: 0; background: rgba(6,44,84,0.52); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 14px; }
+      .p-modal { width: 100%; max-width: 390px; max-height: 90vh; display: flex; flex-direction: column; background: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 20px 44px rgba(6,44,84,0.26); }
+      .p-modal-head { padding: 15px 16px 12px; border-bottom: 1px solid var(--brand-border, #DCECEF); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+      .p-modal-head h4 { margin: 0; font-size: 15.5px; color: var(--brand-navy, #062C54); font-weight: 700; }
+      .p-modal-due { font-size: 11.5px; color: #be123c; font-weight: 600; margin-top: 3px; }
+      .p-modal-due.clear { color: #15803d; }
+      .p-modal-due.adv { color: #0e7490; }
+      .p-modal-x { border: none; background: none; font-size: 19px; color: #64748b; cursor: pointer; padding: 0 2px; line-height: 1; }
+      .p-modal-scroll { padding: 14px 16px; overflow-y: auto; flex: 1; }
+      .p-modal-foot { padding: 11px 16px 14px; border-top: 1px solid var(--brand-border, #DCECEF); background: #fff; }
+      .p-mod-input { width: 100%; height: 42px; padding: 0 12px; border-radius: 10px; border: 1.5px solid #cbd5e1; font-family: inherit; font-size: 14px; box-sizing: border-box; color: var(--brand-navy, #062C54); background: #fff; }
+      .p-amt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+      .p-amt-head label { margin: 0 !important; font-size: 12px; font-weight: 600; color: #475569; }
+      .p-link-toggle {
+        border: 1.5px solid var(--brand-teal, #0097A7); background: var(--brand-teal-light, #E0F7FA);
+        color: var(--brand-navy, #062C54); border-radius: 999px; padding: 5px 11px;
+        font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+        display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+      }
+      .p-link-toggle.active { background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff; }
+      .lb-box { margin-top: 10px; border: 1.5px solid var(--brand-border, #DCECEF); border-radius: 13px; background: #f8fcfd; overflow: hidden; }
+      .lb-top { display: flex; justify-content: space-between; align-items: center; padding: 9px 11px; background: #eef6f8; border-bottom: 1px solid var(--brand-border, #DCECEF); gap: 8px; }
+      .lb-top span { font-size: 11.5px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .lb-selall { background: none; border: none; color: var(--brand-teal, #0097A7); font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; padding: 2px 4px; }
+      .lb-list { max-height: 220px; overflow-y: auto; }
+      .lb-row { display: grid; grid-template-columns: 24px 1fr auto; gap: 9px; align-items: center; padding: 10px 11px; border-bottom: 1px solid #e6f0f2; cursor: pointer; background: #fff; }
+      .lb-row:last-child { border-bottom: none; }
+      .lb-row.checked { background: #e8f8fa; }
+      .lb-chk {
+        width: 22px; height: 22px; border-radius: 6px; border: 2px solid #94a3b8;
+        background: #fff; display: inline-flex; align-items: center; justify-content: center;
+        font-size: 13px; font-weight: 800; color: #fff; transition: all 0.12s ease;
+      }
+      .lb-row.checked .lb-chk { background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); }
+      .lb-tok { font-size: 13.5px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .lb-meta { font-size: 11px; color: #64748b; margin-top: 1px; }
+      .lb-badge { display: inline-block; font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 999px; margin-left: 4px; vertical-align: middle; }
+      .lb-badge.UNPAID { background: #ffe4e6; color: #be123c; }
+      .lb-badge.PARTIAL { background: #fef3c7; color: #b45309; }
+      .lb-amt-col { text-align: right; white-space: nowrap; }
+      .lb-due { font-size: 13.5px; font-weight: 700; color: #be123c; }
+      .lb-of { font-size: 10px; color: #64748b; }
+      .lb-alloc { font-size: 10px; font-weight: 700; color: #047857; margin-top: 2px; }
+      .lb-summary { padding: 8px 11px; background: #eef6f8; border-top: 1px solid var(--brand-border, #DCECEF); font-size: 11.5px; font-weight: 600; color: var(--brand-navy, #062C54); line-height: 1.4; }
+      .p-mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+      .p-mode-btn { height: 36px; border-radius: 9px; border: 1.5px solid var(--brand-border, #DCECEF); background: #fff; color: var(--brand-navy, #062C54); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+      .p-mode-btn.active { background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff; }
+      .p-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     `;
     document.head.appendChild(s);
   }
 
   function esc(str) {
-    return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
   function pad(n) { return String(n).padStart(2, '0'); }
   function dateToYmd(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
@@ -101,10 +185,81 @@
     return '';
   }
   function tsMs(t) {
-    if (t.createdAt && typeof t.createdAt.toMillis === 'function') return t.createdAt.toMillis();
-    const y = toYmd(t.date || t.createdAt);
-    return Date.parse(y) || 0;
+    if (!t || !t.createdAt) return 0;
+    if (typeof t.createdAt.toMillis === 'function') return t.createdAt.toMillis();
+    if (typeof t.createdAt.seconds === 'number') return t.createdAt.seconds * 1000;
+    return Date.parse(toYmd(t.date || t.createdAt)) || 0;
   }
+  function parseTokenNum(val) {
+    const s = String(val == null ? '' : val).trim();
+    if (!/^\d+$/.test(s)) return null;
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  function deriveStatus(total, paid) {
+    if (paid >= total - 0.01) return 'PAID';
+    if (paid <= 0.01) return 'UNPAID';
+    return 'PARTIAL';
+  }
+  function safeExpireAt(total, paid, status) {
+    if (status === 'PAID' && Math.abs(round2(total - paid)) <= 0.01 && AppDB.getExpireAt) {
+      return AppDB.getExpireAt('PAID');
+    }
+    return null;
+  }
+  function getUnlinkedAmount(payTxn) {
+    if (!payTxn || payTxn.type !== 'PAYMENT') return 0;
+    if (payTxn.unlinkedAmount != null) return round2(payTxn.unlinkedAmount);
+    return round2(Number(payTxn.amount || 0) - Number(payTxn.linkedAmount || 0));
+  }
+
+  // Computes effective credits allocated from PAYMENT docs to bills without double-counting
+  // (also safely handles manual edits/toggles or deleted bills)
+  window.computeLinkedCredits = function (txnsList) {
+    const list = Array.isArray(txnsList) ? txnsList : window.AppTxns;
+    const billCap = {};
+    const payEffective = {};
+    const payReversed = {};
+    const billLinkedUsed = {};
+
+    list.forEach(t => {
+      if (t.type !== 'PAYMENT') {
+        billCap[t.id] = Math.max(0, round2(Number(t.paid || 0)));
+        billLinkedUsed[t.id] = 0;
+      }
+    });
+
+    const payments = list.filter(t => t.type === 'PAYMENT').slice().sort((a, b) => {
+      const da = toYmd(a.date || a.createdAt);
+      const db = toYmd(b.date || b.createdAt);
+      if (da !== db) return da.localeCompare(db);
+      return tsMs(a) - tsMs(b);
+    });
+
+    payments.forEach(p => {
+      let eff = getUnlinkedAmount(p);
+      let hadMismatch = false;
+      if (Array.isArray(p.linkedBills) && p.linkedBills.length) {
+        p.linkedBills.forEach(lb => {
+          const applied = Math.max(0, round2(Number(lb.applied || 0)));
+          if (applied <= 0.01) return;
+          if (!Object.prototype.hasOwnProperty.call(billCap, lb.txnId)) {
+            hadMismatch = true;
+            return;
+          }
+          const take = Math.min(billCap[lb.txnId], applied);
+          billCap[lb.txnId] = round2(billCap[lb.txnId] - take);
+          billLinkedUsed[lb.txnId] = round2((billLinkedUsed[lb.txnId] || 0) + take);
+          eff = round2(eff + take);
+          if (take < applied - 0.01) hadMismatch = true;
+        });
+      }
+      payEffective[p.id] = round2(eff);
+      payReversed[p.id] = hadMismatch;
+    });
+
+    return { billLinkedUsed, payEffective, payReversed };
+  };
 
   function getPartyTxns(partyId) {
     return window.AppTxns.filter(t => t.partyId === partyId);
@@ -114,10 +269,55 @@
     const party = window.AppParties.find(p => p.id === partyId);
     let bal = party ? Number(party.openingBalance || 0) : 0;
     getPartyTxns(partyId).forEach(t => {
-      if (t.type === 'PAYMENT') bal -= Number(t.amount || 0);
+      if (t.type === 'PAYMENT') bal -= getUnlinkedAmount(t);
       else bal += Number(t.total || 0) - Number(t.paid || 0);
     });
     return round2(bal);
+  };
+
+  // Shared atomic delete helper for PAYMENT entries (reverses linked bills cleanly)
+  window.deletePaymentEntry = async function (txnId) {
+    if (!AppDB.requireOnline()) return false;
+    const pay = window.AppTxns.find(t => t.id === txnId);
+    if (!pay || pay.type !== 'PAYMENT') return false;
+
+    const linked = Array.isArray(pay.linkedBills) ? pay.linkedBills.filter(lb => lb && lb.txnId && Number(lb.applied || 0) > 0) : [];
+    const msg = linked.length
+      ? `Delete this payment (${fmtRs(pay.amount)})? Linked bill(s) will be marked unpaid/partial again.`
+      : 'Delete this payment entry?';
+    if (!confirm(msg)) return false;
+
+    const role = (window.AppUser && window.AppUser.role) || 'Staff';
+    try {
+      const batch = AppDB.db.batch();
+      if (linked.length) {
+        linked.forEach(lb => {
+          const bill = window.AppTxns.find(t => t.id === lb.txnId);
+          if (!bill || bill.type === 'PAYMENT') return;
+          const total = round2(bill.total || 0);
+          const curPaid = round2(bill.paid || 0);
+          const newPaid = Math.max(0, round2(curPaid - Number(lb.applied || 0)));
+          const newBal = round2(total - newPaid);
+          const newStatus = deriveStatus(total, newPaid);
+          batch.update(AppDB.collections.txns.doc(bill.id), {
+            paid: newPaid,
+            balance: newBal,
+            status: newStatus,
+            paymentMode: newPaid > 0.01 ? (bill.paymentMode || 'Cash') : 'Unpaid',
+            expireAt: safeExpireAt(total, newPaid, newStatus),
+            updatedBy: role,
+            updatedAt: AppDB.serverTimestamp()
+          });
+        });
+      }
+      batch.delete(AppDB.collections.txns.doc(txnId));
+      await batch.commit();
+      showToast(linked.length ? 'Payment deleted & bills reopened' : 'Payment deleted');
+      return true;
+    } catch {
+      showToast('Failed to delete payment');
+      return false;
+    }
   };
 
   function balMeta(bal) {
@@ -205,11 +405,11 @@
 
     listEl.innerHTML = filtered.map(p => {
       const m = balMeta(p.bal);
-      const subParts = [p.phone, p.address].filter(Boolean);
+      const subParts = [p.phone, p.address ? caps(p.address) : ''].filter(Boolean);
       return `
         <article class="card party-card" data-action="open-party" data-id="${esc(p.id)}">
           <div class="p-info">
-            <div class="p-name">${esc(p.name)}</div>
+            <div class="p-name">${esc(caps(p.name))}</div>
             <div class="p-sub">${subParts.length ? esc(subParts.join(' • ')) : 'No contact details'}</div>
           </div>
           <div class="p-bal-wrap">
@@ -222,17 +422,19 @@
 
   function openPartyForm(party = null) {
     const isEdit = Boolean(party);
-    const isOwner = window.AppUser && window.AppUser.role === 'Owner';
+    const allowDelete = window.AppRoles
+      ? AppRoles.can('deleteParty')
+      : (window.AppUser && window.AppUser.role === 'Owner');
 
     AppActions.openScreen(`
       <div class="mod-header">
         <button class="mod-back" id="pf-back-btn">←</button>
-        <div class="mod-title">${isEdit ? 'Edit Party' : 'Add New Party'}</div>
+        <div class="mod-title">${isEdit ? 'EDIT PARTY' : 'ADD NEW PARTY'}</div>
       </div>
       <form class="mod-body" id="party-form">
         <div class="field">
           <label for="pt-name">Customer Name *</label>
-          <input type="text" id="pt-name" placeholder="e.g. Rajesh Patil" value="${esc(party?.name || '')}" required />
+          <input type="text" id="pt-name" data-caps="1" autocapitalize="characters" placeholder="E.G. RAJESH PATIL" value="${esc(caps(party?.name || ''))}" required />
         </div>
         <div class="field">
           <label for="pt-phone">Phone Number</label>
@@ -240,7 +442,7 @@
         </div>
         <div class="field">
           <label for="pt-addr">Flat / Wing &amp; Society</label>
-          <input type="text" id="pt-addr" placeholder="e.g. A-402, Pride World City" value="${esc(party?.address || '')}" />
+          <input type="text" id="pt-addr" data-caps="1" autocapitalize="characters" placeholder="E.G. A-402, PRIDE WORLD CITY" value="${esc(caps(party?.address || ''))}" />
         </div>
         <div class="field">
           <label for="pt-open">Opening Balance (₹)</label>
@@ -249,27 +451,31 @@
         </div>
         <div class="field">
           <label for="pt-notes">Notes (Optional)</label>
-          <input type="text" id="pt-notes" placeholder="e.g. Starch shirts, pickup Tue/Fri" value="${esc(party?.notes || '')}" />
+          <input type="text" id="pt-notes" data-caps="1" autocapitalize="characters" placeholder="E.G. STARCH SHIRTS, PICKUP TUE/FRI" value="${esc(caps(party?.notes || ''))}" />
         </div>
         <div class="mod-actions">
-          ${isEdit && isOwner ? '<button type="button" class="btn-danger" id="pt-del-btn">Delete</button>' : ''}
+          ${isEdit && allowDelete ? '<button type="button" class="btn-danger" id="pt-del-btn">Delete</button>' : ''}
           <button type="submit" class="btn-primary" id="pt-save-btn">${isEdit ? 'Update Party' : 'Save Party'}</button>
         </div>
       </form>
     `);
+
+    const formEl = document.getElementById('party-form');
+    window.bindAutoCaps(formEl);
 
     document.getElementById('pf-back-btn').onclick = () => {
       if (isEdit && activePartyId === party.id) openPartyDetail(party.id);
       else { activePartyId = null; AppActions.closeScreen(); }
     };
 
-    if (isEdit && isOwner) {
+    if (isEdit && allowDelete) {
       document.getElementById('pt-del-btn').onclick = async () => {
         if (!AppDB.requireOnline()) return;
         const bal = window.getPartyBalance(party.id);
+        const nm = caps(party.name);
         const msg = Math.abs(bal) > 0.01
-          ? `Delete "${party.name}"? They still have a balance of ${fmtRs(bal)}.`
-          : `Delete "${party.name}"?`;
+          ? `Delete "${nm}"? They still have a balance of ${fmtRs(bal)}.`
+          : `Delete "${nm}"?`;
         if (!confirm(msg)) return;
         try {
           await AppDB.collections.parties.doc(party.id).delete();
@@ -282,14 +488,14 @@
       };
     }
 
-    document.getElementById('party-form').onsubmit = async (e) => {
+    formEl.onsubmit = async (e) => {
       e.preventDefault();
       if (!AppDB.requireOnline()) return;
-      const name = document.getElementById('pt-name').value.trim();
+      const name = caps(document.getElementById('pt-name').value.trim());
       const phone = document.getElementById('pt-phone').value.trim();
-      const address = document.getElementById('pt-addr').value.trim();
+      const address = caps(document.getElementById('pt-addr').value.trim());
       const openingBalance = round2(document.getElementById('pt-open').value || 0);
-      const notes = document.getElementById('pt-notes').value.trim();
+      const notes = caps(document.getElementById('pt-notes').value.trim());
       if (!name) return;
 
       const btn = document.getElementById('pt-save-btn');
@@ -318,7 +524,10 @@
   }
 
   function buildStatement(party) {
-    const txns = getPartyTxns(party.id).slice().sort((a, b) => {
+    const partyTxns = getPartyTxns(party.id);
+    const { billLinkedUsed, payEffective, payReversed } = window.computeLinkedCredits(partyTxns);
+
+    const txns = partyTxns.slice().sort((a, b) => {
       const da = toYmd(a.date || a.createdAt);
       const db = toYmd(b.date || b.createdAt);
       if (da !== db) return da.localeCompare(db);
@@ -334,7 +543,9 @@
       const ymd = toYmd(t.date || t.createdAt);
       const isPay = t.type === 'PAYMENT';
       const dr = isPay ? 0 : round2(t.total || 0);
-      const cr = isPay ? round2(t.amount || 0) : round2(t.paid || 0);
+      const cr = isPay
+        ? round2(payEffective[t.id] != null ? payEffective[t.id] : getUnlinkedAmount(t))
+        : Math.max(0, round2(Number(t.paid || 0) - Number(billLinkedUsed[t.id] || 0)));
 
       if (!stmtAll && ymd < stmtFrom) {
         opening += dr - cr;
@@ -342,14 +553,25 @@
       }
       if (!stmtAll && ymd > stmtTo) return;
 
+      let title;
+      let subNote = t.note ? caps(t.note) : '';
+      if (isPay) {
+        const mode = caps(t.paymentMode || 'CASH');
+        const tokList = Array.isArray(t.linkedBills)
+          ? t.linkedBills.map(lb => lb.tokenNo ? caps(lb.tokenNo) : '').filter(Boolean)
+          : [];
+        title = tokList.length ? `PAYMENT (${mode}) • ${tokList.join(', ')}` : `PAYMENT (${mode})`;
+        if (payReversed[t.id]) {
+          const revNote = `RECEIVED ${fmtRs(t.amount)} (BILL EDITED/REOPENED)`;
+          subNote = subNote ? `${subNote} • ${revNote}` : revNote;
+        }
+      } else {
+        title = t.tokenNo ? caps(t.tokenNo) : 'SALE BILL';
+      }
+
       totalDr += dr;
       totalCr += cr;
-      rows.push({
-        id: t.id, ymd, isPay,
-        title: isPay ? `Payment (${t.paymentMode || 'Cash'})` : (t.tokenNo ? `Bill #${t.tokenNo}` : 'Sale Bill'),
-        note: t.note || '',
-        dr, cr
-      });
+      rows.push({ id: t.id, ymd, isPay, title, note: subNote, dr, cr });
     });
 
     let running = round2(opening);
@@ -361,76 +583,339 @@
     return { opening: round2(opening), rows, totalDr: round2(totalDr), totalCr: round2(totalCr), closing: running };
   }
 
+  function getUnpaidBillsForParty(partyId) {
+    return getPartyTxns(partyId)
+      .filter(t => t.type !== 'PAYMENT' && round2(Number(t.total || 0) - Number(t.paid || 0)) > 0.01)
+      .slice()
+      .sort((a, b) => {
+        const da = toYmd(a.date || a.createdAt);
+        const db = toYmd(b.date || b.createdAt);
+        if (da !== db) return da.localeCompare(db);
+        const ta = parseTokenNum(a.tokenNo) || 0;
+        const tb = parseTokenNum(b.tokenNo) || 0;
+        if (ta && tb && ta !== tb) return ta - tb;
+        return tsMs(a) - tsMs(b);
+      });
+  }
+
   function openPaymentModal(party) {
     const due = window.getPartyBalance(party.id);
+    const unpaidBills = getUnpaidBillsForParty(party.id);
+    const selectedIds = new Set();
+    let linkOpen = false;
+    let payMode = 'UPI';
+    let amtFollowsSel = true;
+
+    const dueLabel = due > 0.01
+      ? `<div class="p-modal-due">Current Due: ${fmtRs(due)}</div>`
+      : (due < -0.01 ? `<div class="p-modal-due adv">Advance: ${fmtRs(due)}</div>` : `<div class="p-modal-due clear">Account Settled</div>`);
+
     const bg = document.createElement('div');
     bg.className = 'p-modal-bg';
     bg.innerHTML = `
       <form class="p-modal" id="pay-in-form">
-        <h4>Receive Payment — ${esc(party.name)}</h4>
-        <div class="field">
-          <label>Amount (₹) *</label>
-          <input type="number" id="py-amt" class="p-mod-input" step="any" min="0.01" placeholder="0" value="${due > 0 ? due : ''}" required />
+        <div class="p-modal-head">
+          <div style="min-width:0;">
+            <h4>TAKE PAYMENT</h4>
+            <div style="font-size:12px;font-weight:600;color:#475569;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(caps(party.name))}</div>
+            ${dueLabel}
+          </div>
+          <button type="button" class="p-modal-x" id="py-x">✕</button>
         </div>
-        <div class="field">
-          <label>Date</label>
-          <input type="date" id="py-date" class="p-mod-input" value="${todayLocal()}" required />
+
+        <div class="p-modal-scroll">
+          <div class="field" style="margin-bottom:10px;">
+            <div class="p-amt-head">
+              <label for="py-amt">Amount Received (₹) *</label>
+              <button type="button" class="p-link-toggle" id="py-link-btn">
+                <span>🔗</span>
+                <span>Link Bills${unpaidBills.length ? ` (${unpaidBills.length})` : ''}</span>
+              </button>
+            </div>
+            <input type="number" id="py-amt" class="p-mod-input" step="any" min="0.01" placeholder="0" value="${due > 0 && !unpaidBills.length ? due : ''}" required />
+            <div id="lb-container"></div>
+          </div>
+
+          <div class="p-row2" style="margin-bottom:10px;">
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:600;color:#475569;margin-bottom:5px;" for="py-date">Date</label>
+              <input type="date" id="py-date" class="p-mod-input" value="${todayLocal()}" required style="height:39px;font-size:12.5px;" />
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:600;color:#475569;margin-bottom:5px;" for="py-note">Note (Optional)</label>
+              <input type="text" id="py-note" data-caps="1" autocapitalize="characters" class="p-mod-input" placeholder="E.G. GPAY REF" style="height:39px;font-size:12.5px;" />
+            </div>
+          </div>
+
+          <div>
+            <label style="display:block;font-size:11.5px;font-weight:600;color:#475569;margin-bottom:5px;">Payment Mode</label>
+            <div class="p-mode-grid" id="py-mode-grid">
+              <button type="button" class="p-mode-btn active" data-pm="UPI">UPI</button>
+              <button type="button" class="p-mode-btn" data-pm="Cash">Cash</button>
+              <button type="button" class="p-mode-btn" data-pm="Bank">Bank</button>
+              <button type="button" class="p-mode-btn" data-pm="Other">Other</button>
+            </div>
+          </div>
         </div>
-        <div class="field">
-          <label>Payment Mode</label>
-          <select id="py-mode" class="mod-select">
-            <option value="UPI">UPI</option>
-            <option value="Cash">Cash</option>
-            <option value="Bank">Bank Transfer</option>
-            <option value="Other">Other</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Note (Optional)</label>
-          <input type="text" id="py-note" class="p-mod-input" placeholder="e.g. GPay ref / settled bill" />
-        </div>
-        <div class="mod-actions">
-          <button type="button" class="btn-danger" id="py-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
-          <button type="submit" class="btn-primary" id="py-save">Save Payment</button>
+
+        <div class="p-modal-foot">
+          <div class="mod-actions" style="margin-top:0;">
+            <button type="button" class="btn-danger" id="py-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
+            <button type="submit" class="btn-primary" id="py-save">Save Payment</button>
+          </div>
         </div>
       </form>
     `;
+
     document.body.appendChild(bg);
+    window.bindAutoCaps(bg);
+
+    const amtInp = bg.querySelector('#py-amt');
+    const linkBtn = bg.querySelector('#py-link-btn');
+    const lbContainer = bg.querySelector('#lb-container');
+    const saveBtn = bg.querySelector('#py-save');
     const close = () => bg.remove();
-    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    bg.querySelector('#py-x').onclick = close;
     bg.querySelector('#py-cancel').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    bg.querySelector('#py-mode-grid').onclick = (e) => {
+      const b = e.target.closest('.p-mode-btn');
+      if (!b) return;
+      payMode = b.dataset.pm;
+      bg.querySelectorAll('.p-mode-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+    };
+
+    function getSelectedBills() {
+      return unpaidBills.filter(b => selectedIds.has(b.id));
+    }
+
+    function computeAllocation(amountVal) {
+      const sel = getSelectedBills();
+      let rem = Math.max(0, round2(amountVal || 0));
+      const allocMap = {};
+      const lines = [];
+      let linkedTotal = 0;
+
+      sel.forEach(b => {
+        const bTotal = round2(b.total || 0);
+        const bPaid = round2(b.paid || 0);
+        const bDue = round2(bTotal - bPaid);
+        const apply = Math.min(bDue, rem);
+        if (apply > 0.01) {
+          allocMap[b.id] = { apply: round2(apply), full: apply >= bDue - 0.01 };
+          lines.push({ txnId: b.id, tokenNo: b.tokenNo ? caps(b.tokenNo) : '', applied: round2(apply), bill: b });
+          linkedTotal = round2(linkedTotal + apply);
+          rem = round2(rem - apply);
+        }
+      });
+
+      return { allocMap, lines, linkedTotal, unlinked: round2(rem) };
+    }
+
+    function updateSaveLabel() {
+      const sel = getSelectedBills();
+      const amt = round2(amtInp.value || 0);
+      if (!sel.length) {
+        saveBtn.textContent = 'Save Payment';
+        return;
+      }
+      const selSum = round2(sel.reduce((s, b) => s + (round2(b.total || 0) - round2(b.paid || 0)), 0));
+      if (amt >= selSum - 0.01) {
+        saveBtn.textContent = `Mark ${sel.length} ${sel.length === 1 ? 'Bill' : 'Bills'} Paid`;
+      } else {
+        saveBtn.textContent = amt > 0 ? `Apply ${fmtRs(amt)}` : 'Select / Enter ₹';
+      }
+    }
+
+    function renderLinkBills() {
+      linkBtn.classList.toggle('active', linkOpen || selectedIds.size > 0);
+      if (selectedIds.size > 0) {
+        linkBtn.innerHTML = `<span>✓</span><span>${selectedIds.size} Linked</span>`;
+      } else {
+        linkBtn.innerHTML = `<span>🔗</span><span>Link Bills${unpaidBills.length ? ` (${unpaidBills.length})` : ''}</span>`;
+      }
+
+      if (!linkOpen) {
+        lbContainer.innerHTML = '';
+        updateSaveLabel();
+        return;
+      }
+
+      if (!unpaidBills.length) {
+        lbContainer.innerHTML = `
+          <div class="lb-box">
+            <div style="padding:14px;text-align:center;font-size:12px;color:#64748b;">
+              No unpaid bills found. Enter amount above to record payment / adjust opening balance.
+            </div>
+          </div>`;
+        updateSaveLabel();
+        return;
+      }
+
+      const sel = getSelectedBills();
+      const selSum = round2(sel.reduce((s, b) => s + (round2(b.total || 0) - round2(b.paid || 0)), 0));
+      const allChecked = unpaidBills.length > 0 && selectedIds.size === unpaidBills.length;
+      const curAmt = round2(amtInp.value || 0);
+      const alloc = computeAllocation(curAmt);
+
+      let summaryHtml = 'Tick bills above to auto-fill &amp; mark Paid in one tap';
+      if (sel.length) {
+        const extra = round2(curAmt - selSum);
+        if (Math.abs(extra) <= 0.01) {
+          summaryHtml = `Selected: ${sel.length} ${sel.length === 1 ? 'bill' : 'bills'} • ${fmtRs(selSum)} → All will be marked PAID`;
+        } else if (extra > 0.01) {
+          summaryHtml = `${fmtRs(selSum)} clears ${sel.length} ${sel.length === 1 ? 'bill' : 'bills'} • ${fmtRs(extra)} saved as Advance`;
+        } else {
+          summaryHtml = `Selected: ${fmtRs(selSum)} • Paying ${fmtRs(curAmt)} (oldest bills settled first)`;
+        }
+      }
+
+      lbContainer.innerHTML = `
+        <div class="lb-box">
+          <div class="lb-top">
+            <span>UNPAID BILLS (${unpaidBills.length})</span>
+            <button type="button" class="lb-selall" id="lb-selall-btn">${allChecked ? 'Clear All' : 'Select All'}</button>
+          </div>
+          <div class="lb-list">
+            ${unpaidBills.map(b => {
+              const bTotal = round2(b.total || 0);
+              const bPaid = round2(b.paid || 0);
+              const bDue = round2(bTotal - bPaid);
+              const st = b.status || deriveStatus(bTotal, bPaid);
+              const checked = selectedIds.has(b.id);
+              const al = alloc.allocMap[b.id];
+              const tok = b.tokenNo ? caps(b.tokenNo) : 'SALE BILL';
+              const allocText = checked && al
+                ? (al.full ? `→ PAID` : `→ PARTIAL ${fmtRs(al.apply)}`)
+                : '';
+              return `
+                <div class="lb-row ${checked ? 'checked' : ''}" data-bid="${esc(b.id)}">
+                  <span class="lb-chk">${checked ? '✓' : ''}</span>
+                  <div style="min-width:0;">
+                    <div class="lb-tok">${esc(tok)}<span class="lb-badge ${st}">${st === 'PARTIAL' ? 'PARTIAL' : 'UNPAID'}</span></div>
+                    <div class="lb-meta">${fmtDate(toYmd(b.date || b.createdAt))}</div>
+                  </div>
+                  <div class="lb-amt-col">
+                    <div class="lb-due">${fmtRs(bDue)}</div>
+                    ${st === 'PARTIAL' ? `<div class="lb-of">of ${fmtRs(bTotal)}</div>` : ''}
+                    ${allocText ? `<div class="lb-alloc">${allocText}</div>` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+          <div class="lb-summary">${summaryHtml}</div>
+        </div>
+      `;
+
+      lbContainer.querySelector('#lb-selall-btn').onclick = () => {
+        if (allChecked) selectedIds.clear();
+        else unpaidBills.forEach(b => selectedIds.add(b.id));
+        const newSum = round2(getSelectedBills().reduce((s, b) => s + (round2(b.total || 0) - round2(b.paid || 0)), 0));
+        amtFollowsSel = true;
+        amtInp.value = newSum > 0 ? newSum : '';
+        renderLinkBills();
+      };
+
+      lbContainer.querySelectorAll('.lb-row').forEach(row => {
+        row.onclick = () => {
+          const id = row.dataset.bid;
+          if (selectedIds.has(id)) selectedIds.delete(id);
+          else selectedIds.add(id);
+          const newSum = round2(getSelectedBills().reduce((s, b) => s + (round2(b.total || 0) - round2(b.paid || 0)), 0));
+          amtFollowsSel = true;
+          amtInp.value = newSum > 0 ? newSum : '';
+          renderLinkBills();
+        };
+      });
+
+      updateSaveLabel();
+    }
+
+    linkBtn.onclick = () => {
+      linkOpen = !linkOpen;
+      renderLinkBills();
+    };
+
+    amtInp.addEventListener('input', () => {
+      amtFollowsSel = false;
+      if (linkOpen) renderLinkBills();
+      else updateSaveLabel();
+    });
 
     bg.querySelector('#pay-in-form').onsubmit = async (e) => {
       e.preventDefault();
       if (!AppDB.requireOnline()) return;
-      const amount = round2(bg.querySelector('#py-amt').value);
+      const amount = round2(amtInp.value);
       const date = bg.querySelector('#py-date').value || todayLocal();
-      const paymentMode = bg.querySelector('#py-mode').value;
-      const note = bg.querySelector('#py-note').value.trim();
-      if (!amount || amount <= 0) return;
+      const note = caps(bg.querySelector('#py-note').value.trim());
+      if (!amount || amount <= 0) {
+        showToast('Enter payment amount or select bills');
+        return;
+      }
+      if (selectedIds.size > 400) {
+        showToast('Please link up to 400 bills at a time');
+        return;
+      }
 
-      const btn = bg.querySelector('#py-save');
-      btn.disabled = true;
-      btn.textContent = 'Saving...';
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+
+      const role = (window.AppUser && window.AppUser.role) || 'Staff';
+      const alloc = computeAllocation(amount);
+
       try {
-        await AppDB.collections.txns.add({
+        const batch = AppDB.db.batch();
+        alloc.lines.forEach(item => {
+          const b = item.bill;
+          const bTotal = round2(b.total || 0);
+          const bPaid = round2(b.paid || 0);
+          const newPaid = round2(bPaid + item.applied);
+          const newBal = round2(bTotal - newPaid);
+          const newStatus = deriveStatus(bTotal, newPaid);
+          batch.update(AppDB.collections.txns.doc(b.id), {
+            paid: newPaid,
+            balance: newBal,
+            status: newStatus,
+            paymentMode: payMode,
+            expireAt: safeExpireAt(bTotal, newPaid, newStatus),
+            updatedBy: role,
+            updatedAt: AppDB.serverTimestamp()
+          });
+        });
+
+        const payRef = AppDB.collections.txns.doc();
+        const payData = {
           type: 'PAYMENT',
           partyId: party.id,
-          partyName: party.name,
+          partyName: caps(party.name),
           amount,
+          linkedAmount: alloc.linkedTotal,
+          unlinkedAmount: alloc.unlinked,
+          linkedBills: alloc.lines.map(l => ({ txnId: l.txnId, tokenNo: l.tokenNo, applied: l.applied })),
           date,
-          paymentMode,
+          paymentMode: payMode,
           note,
           status: 'PAID',
           expireAt: null,
-          createdBy: window.AppUser ? window.AppUser.role : 'Staff',
+          createdBy: role,
           createdAt: AppDB.serverTimestamp()
-        });
+        };
+        batch.set(payRef, payData);
+        await batch.commit();
+
         close();
-        showToast(`Received ${fmtRs(amount)}`);
+        if (alloc.lines.length) {
+          showToast(`Updated ${alloc.lines.length} ${alloc.lines.length === 1 ? 'bill' : 'bills'} (${fmtRs(amount)})`);
+        } else {
+          showToast(`Received ${fmtRs(amount)}`);
+        }
+        if (activePartyId === party.id) openPartyDetail(party.id);
       } catch {
-        btn.disabled = false;
-        btn.textContent = 'Save Payment';
+        saveBtn.disabled = false;
+        updateSaveLabel();
         showToast('Failed to save payment');
       }
     };
@@ -441,29 +926,34 @@
     if (!party) { activePartyId = null; AppActions.closeScreen(); return; }
     activePartyId = partyId;
 
-    const isOwner = window.AppUser && window.AppUser.role === 'Owner';
+    const allowDelTxn = window.AppRoles
+      ? AppRoles.can('deleteTxn')
+      : (window.AppUser && window.AppUser.role === 'Owner');
     const bal = window.getPartyBalance(party.id);
     const m = balMeta(bal);
     const st = buildStatement(party);
     const wa = waDigits(party.phone);
     const callHref = party.phone ? `tel:${String(party.phone).replace(/\s+/g, '')}` : '';
+    const pName = caps(party.name);
+    const pAddr = party.address ? caps(party.address) : '';
+    const pNotes = party.notes ? caps(party.notes) : '';
     const remindText = encodeURIComponent(
-      `Hello ${party.name},\n\nThis is a friendly reminder from Professional Laundrywala regarding your pending balance of ${fmtRs(bal)}.\n\nThank you!`
+      `Hello ${pName},\n\nThis is a friendly reminder from Professional Laundrywala regarding your pending balance of ${fmtRs(bal)}.\n\nThank you!`
     );
     const remindHref = `https://wa.me/${wa}?text=${remindText}`;
 
     AppActions.openScreen(`
       <div class="mod-header">
         <button class="mod-back" id="pd-back-btn">←</button>
-        <div class="mod-title">${esc(party.name)}</div>
+        <div class="mod-title" style="text-transform:uppercase;">${esc(pName)}</div>
         <button type="button" class="p-edit-top" id="pd-edit-btn">Edit</button>
       </div>
       <div class="mod-body" style="padding-bottom:36px;">
         <div class="p-hero">
           <div class="p-info">
             <div class="p-sub" style="margin:0;color:#475569;">${esc(party.phone || 'No phone number')}</div>
-            ${party.address ? `<div class="p-sub" style="margin-top:3px;">${esc(party.address)}</div>` : ''}
-            ${party.notes ? `<div class="p-sub" style="margin-top:3px;font-style:italic;">${esc(party.notes)}</div>` : ''}
+            ${pAddr ? `<div class="p-sub" style="margin-top:3px;">${esc(pAddr)}</div>` : ''}
+            ${pNotes ? `<div class="p-sub" style="margin-top:3px;font-style:italic;">${esc(pNotes)}</div>` : ''}
           </div>
           <div class="p-bal-wrap">
             <div style="font-size:10.5px;color:#64748b;">${m.label}</div>
@@ -474,7 +964,7 @@
         <div class="p-actions">
           ${callHref ? `<a class="p-act-btn" href="${callHref}">Call</a>` : `<button type="button" class="p-act-btn" disabled style="opacity:0.45;">No Phone</button>`}
           <a class="p-act-btn wa" href="${remindHref}" target="_blank" rel="noopener">Remind</a>
-          <button type="button" class="p-act-btn pay" id="pd-pay-btn">Receive ₹</button>
+          <button type="button" class="p-act-btn pay" id="pd-pay-btn">Take Payment</button>
         </div>
 
         <div class="stmt-box">
@@ -503,15 +993,15 @@
             </thead>
             <tbody>
               <tr>
-                <td><strong>Opening Balance</strong></td>
+                <td><strong>OPENING BALANCE</strong></td>
                 <td class="stmt-num">—</td>
                 <td class="stmt-num">—</td>
                 <td class="stmt-num"><strong>${st.opening < 0 ? '-' : ''}${fmtRs(st.opening)}</strong></td>
               </tr>
               ${st.rows.length ? st.rows.map(r => `
-                <tr>
+                <tr class="stmt-row-click" data-open-txn="${esc(r.id)}">
                   <td>
-                    <div>${fmtDate(r.ymd)} • ${esc(r.title)}${r.isPay && isOwner ? `<button type="button" class="stmt-del" data-del-pay="${esc(r.id)}" title="Delete">✕</button>` : ''}</div>
+                    <div>${fmtDate(r.ymd)} • ${esc(r.title)}${r.isPay && allowDelTxn ? `<button type="button" class="stmt-del" data-del-pay="${esc(r.id)}" title="Delete">✕</button>` : ''}</div>
                     ${r.note ? `<div style="font-size:10px;color:#64748b;">${esc(r.note)}</div>` : ''}
                   </td>
                   <td class="stmt-num">${r.dr ? fmtRs(r.dr) : '—'}</td>
@@ -535,14 +1025,19 @@
     document.getElementById('st-all-btn').onclick = () => { stmtAll = !stmtAll; openPartyDetail(partyId); };
 
     document.querySelectorAll('[data-del-pay]').forEach(btn => {
-      btn.onclick = async () => {
-        if (!AppDB.requireOnline()) return;
-        if (!confirm('Delete this payment entry?')) return;
-        try {
-          await AppDB.collections.txns.doc(btn.dataset.delPay).delete();
-          showToast('Payment deleted');
-        } catch {
-          showToast('Failed to delete payment');
+      btn.onclick = async (e) => {
+        e.stopPropagation();
+        await window.deletePaymentEntry(btn.dataset.delPay);
+      };
+    });
+
+    document.querySelectorAll('[data-open-txn]').forEach(row => {
+      row.onclick = (e) => {
+        if (e.target.closest('[data-del-pay]')) return;
+        const id = row.dataset.openTxn;
+        if (id && window.AppActions) {
+          activePartyId = null;
+          AppActions.trigger('open-txn', { id });
         }
       };
     });
@@ -551,7 +1046,7 @@
       const rangeText = stmtAll ? 'All Time' : `${fmtDate(stmtFrom)} to ${fmtDate(stmtTo)}`;
       const msg = [
         `*Professional Laundrywala — Statement*`,
-        `Customer: ${party.name}`,
+        `Customer: ${pName}`,
         `Period: ${rangeText}`,
         ``,
         `Opening Balance: ${st.opening < 0 ? '-' : ''}${fmtRs(st.opening)}`,
@@ -567,7 +1062,7 @@
 
   function refreshUI() {
     renderParties();
-    if (activePartyId && !document.getElementById('party-form')) {
+    if (activePartyId && !document.getElementById('party-form') && !document.querySelector('.p-modal-bg')) {
       const mod = document.getElementById('module-screen');
       if (mod && !mod.classList.contains('hidden')) openPartyDetail(activePartyId);
     }

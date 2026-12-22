@@ -1,17 +1,54 @@
 (function () {
-  window.AppItems = [];
+  if (window.__itemsModuleLoaded) return;
+  window.__itemsModuleLoaded = true;
+
+  window.AppItems = window.AppItems || [];
   let activeCategory = 'ALL';
 
   const CATEGORIES = ['DRYCLEAN', 'WASH & IRON', 'WASH & FOLD', 'STEAM PRESS', 'IRON ONLY', 'OTHER'];
 
-  // Scoped styles for item cards and module form
+  if (!window.bindAutoCaps) {
+    window.bindAutoCaps = function (container) {
+      const root = container || document;
+      root.querySelectorAll('input[data-caps="1"], textarea[data-caps="1"]').forEach((el) => {
+        if (el.dataset.capsBound === '1') return;
+        el.dataset.capsBound = '1';
+        el.setAttribute('autocapitalize', 'characters');
+        el.style.textTransform = 'uppercase';
+        let composing = false;
+        const applyCaps = () => {
+          const val = el.value;
+          const up = val.toUpperCase();
+          if (val === up) return;
+          const start = el.selectionStart;
+          const end = el.selectionEnd;
+          el.value = up;
+          try {
+            if (typeof start === 'number' && typeof end === 'number') {
+              el.setSelectionRange(start, end);
+            }
+          } catch {}
+        };
+        el.addEventListener('compositionstart', () => { composing = true; });
+        el.addEventListener('compositionend', () => { composing = false; applyCaps(); });
+        el.addEventListener('input', (e) => { if (!composing && !e.isComposing) applyCaps(); });
+        el.addEventListener('blur', applyCaps);
+      });
+    };
+  }
+
+  function caps(str) {
+    return String(str == null ? '' : str).toUpperCase();
+  }
+
   if (!document.getElementById('items-module-css')) {
     const s = document.createElement('style');
     s.id = 'items-module-css';
     s.textContent = `
+      input[data-caps="1"], textarea[data-caps="1"] { text-transform: uppercase; }
       .item-card { cursor: pointer; }
       .item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-      .item-name { font-size: 14.5px; font-weight: 600; color: #1e293b; }
+      .item-name { font-size: 14.5px; font-weight: 600; color: #1e293b; text-transform: uppercase; }
       .cat-pill { background: #e0f2fe; color: #0369a1; font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
       .item-meta { display: flex; gap: 28px; }
       .item-meta small { display: block; font-size: 11px; color: #64748b; }
@@ -32,7 +69,7 @@
   }
 
   function esc(str) {
-    return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
   function renderItems() {
@@ -41,7 +78,7 @@
 
     const q = (document.getElementById('item-search')?.value || '').trim().toLowerCase();
     const filtered = window.AppItems.filter(it => {
-      const catMatch = activeCategory === 'ALL' || it.category === activeCategory;
+      const catMatch = activeCategory === 'ALL' || caps(it.category) === activeCategory;
       const textMatch = !q ||
         (it.name || '').toLowerCase().includes(q) ||
         (it.code || '').toLowerCase().includes(q) ||
@@ -61,12 +98,12 @@
     container.innerHTML = filtered.map(it => `
       <article class="card item-card" data-action="edit-item" data-id="${esc(it.id)}">
         <div class="item-top">
-          <h3 class="item-name">${esc(it.name)}</h3>
-          ${it.category ? `<span class="cat-pill">${esc(it.category)}</span>` : ''}
+          <h3 class="item-name">${esc(caps(it.name))}</h3>
+          ${it.category ? `<span class="cat-pill">${esc(caps(it.category))}</span>` : ''}
         </div>
         <div class="item-meta">
           <div><small>Sale Price</small><strong>₹ ${Number(it.price || 0)}</strong></div>
-          ${it.code ? `<div><small>Code</small><strong>${esc(it.code)}</strong></div>` : ''}
+          ${it.code ? `<div><small>Code</small><strong>${esc(caps(it.code))}</strong></div>` : ''}
         </div>
       </article>
     `).join('');
@@ -74,17 +111,19 @@
 
   function openItemForm(item = null) {
     const isEdit = Boolean(item);
-    const isOwner = window.AppUser && window.AppUser.role === 'Owner';
+    const isOwner = window.AppRoles
+      ? AppRoles.can('manageItems')
+      : (window.AppUser && window.AppUser.role === 'Owner');
 
     AppActions.openScreen(`
       <div class="mod-header">
         <button class="mod-back" id="item-back-btn">←</button>
-        <div class="mod-title">${isEdit ? 'Edit Item' : 'Add New Item'}</div>
+        <div class="mod-title">${isEdit ? 'EDIT ITEM' : 'ADD NEW ITEM'}</div>
       </div>
       <form class="mod-body" id="item-form">
         <div class="field">
           <label for="it-name">Item Name *</label>
-          <input type="text" id="it-name" placeholder="e.g. Shirt, Saree Dryclean" value="${esc(item?.name || '')}" required />
+          <input type="text" id="it-name" data-caps="1" autocapitalize="characters" placeholder="E.G. SHIRT, SAREE DRYCLEAN" value="${esc(caps(item?.name || ''))}" required />
         </div>
         <div class="field">
           <label for="it-price">Sale Price (₹) *</label>
@@ -93,12 +132,12 @@
         <div class="field">
           <label for="it-cat">Category</label>
           <select id="it-cat" class="mod-select">
-            ${CATEGORIES.map(c => `<option value="${c}" ${item?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+            ${CATEGORIES.map(c => `<option value="${c}" ${caps(item?.category) === c ? 'selected' : ''}>${c}</option>`).join('')}
           </select>
         </div>
         <div class="field">
           <label for="it-code">Item Code (Optional)</label>
-          <input type="text" id="it-code" placeholder="e.g. DC01" value="${esc(item?.code || '')}" />
+          <input type="text" id="it-code" data-caps="1" autocapitalize="characters" placeholder="E.G. DC01" value="${esc(caps(item?.code || ''))}" />
         </div>
         <div class="mod-actions">
           ${isEdit && isOwner ? '<button type="button" class="btn-danger" id="item-del-btn">Delete</button>' : ''}
@@ -107,27 +146,30 @@
       </form>
     `);
 
+    const formEl = document.getElementById('item-form');
+    window.bindAutoCaps(formEl);
+
     document.getElementById('item-back-btn').onclick = () => AppActions.closeScreen();
 
     if (isEdit && isOwner) {
       document.getElementById('item-del-btn').onclick = async () => {
         if (!AppDB.requireOnline()) return;
-        if (!confirm(`Delete "${item.name}"?`)) return;
+        if (!confirm(`Delete "${caps(item.name)}"?`)) return;
         await AppDB.collections.items.doc(item.id).delete();
         AppActions.closeScreen();
         showToast('Item deleted');
       };
     }
 
-    document.getElementById('item-form').onsubmit = async (e) => {
+    formEl.onsubmit = async (e) => {
       e.preventDefault();
       if (!AppDB.requireOnline()) return;
 
       const btn = document.getElementById('item-save-btn');
-      const name = document.getElementById('it-name').value.trim();
+      const name = caps(document.getElementById('it-name').value.trim());
       const price = Number(document.getElementById('it-price').value);
-      const category = document.getElementById('it-cat').value;
-      const code = document.getElementById('it-code').value.trim().toUpperCase();
+      const category = caps(document.getElementById('it-cat').value);
+      const code = caps(document.getElementById('it-code').value.trim());
 
       if (!name || isNaN(price)) return;
       btn.disabled = true;
@@ -144,7 +186,7 @@
           showToast('Item added');
         }
         AppActions.closeScreen();
-      } catch (err) {
+      } catch {
         btn.disabled = false;
         btn.textContent = isEdit ? 'Update Item' : 'Save Item';
         showToast('Failed to save item');
@@ -177,7 +219,6 @@
     });
   }
 
-  // Register button actions
   AppActions.register('add-new-item', () => openItemForm(null));
   AppActions.register('edit-item', ({ id }) => {
     const found = window.AppItems.find(x => x.id === id);
@@ -185,11 +226,9 @@
   });
   AppActions.register('filter-items', toggleFilterBar);
 
-  // Live search
   const searchInput = document.getElementById('item-search');
   if (searchInput) searchInput.addEventListener('input', renderItems);
 
-  // Live Firestore listener
   AppDB.collections.items.onSnapshot((snap) => {
     window.AppItems = snap.docs
       .map(d => ({ id: d.id, ...d.data() }))
