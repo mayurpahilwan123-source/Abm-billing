@@ -310,4 +310,29 @@
     if (t.includes('export')) return { svg: ICONS.export };
     if (t.includes('store') || t.includes('online')) return { svg: ICONS.store };
     if (t.includes('rate') || t.includes('price') || t.includes('bulk')) return { svg: ICONS.tag };
-    if (t.includes('stock') || t.includes('item') || t.includes('detail')) return { svg:
+    if (t.includes('stock') || t.includes('item') || t.includes('detail')) return { svg: ICONS.list};
+}
+
+  function polishQuickLinks() {
+    const headings = document.querySelectorAll('#tab-home h2, #tab-home h3, #tab-home h4, #tab-home .card-title, #tab-items h2, #tab-items h3, #tab-items h4, #tab-items .card-title');
+    headings.forEach((h) => {
+      if (!h.textContent || !h.textContent.toLowerCase().includes('quick links')) return;
+      const card = h.closest('.card') || h.parentElement;
+      if (!card) return;
+
+      card.querySelectorAll('button').forEach((btn) => {
+        const iconBox = btn.firstElementChild;
+        if (!iconBox || iconBox.tagName === 'SPAN') return;
+        const label = btn.textContent.trim();
+        const { svg, accent } = pickIcon(label);
+
+        iconBox.classList.add('ql-premium-icon');
+        if (accent) iconBox.classList.add('is-accent');
+        iconBox.innerHTML = svg;
+      });
+    });
+  }
+
+  setupLogoBox();
+  polishQuickLinks();
+})();
