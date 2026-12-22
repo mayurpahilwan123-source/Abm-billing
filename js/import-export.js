@@ -259,6 +259,28 @@
         text-align: center;
       }
       .ie-file-input { display: none; }
+      .ie-bk-chips {
+        display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px;
+        scrollbar-width: none; -ms-overflow-style: none;
+      }
+      .ie-bk-chips::-webkit-scrollbar { display: none; }
+      .ie-bk-chip {
+        border: 1px solid var(--brand-border, #DCECEF); background: #F8FCFD;
+        color: var(--brand-navy, #062C54); border-radius: 999px;
+        padding: 5px 11px; font-family: inherit; font-size: 11px; font-weight: 700;
+        white-space: nowrap; cursor: pointer; flex-shrink: 0;
+      }
+      .ie-bk-chip.active {
+        background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); color: #fff;
+      }
+      .ie-bk-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+      .ie-bk-dates label { display: block; font-size: 10.5px; font-weight: 600; color: #64748b; margin-bottom: 3px; }
+      .ie-bk-meta-pill {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+        background: #F3F9FA; border: 1px solid #DCECEF; color: var(--brand-navy, #062C54);
+        margin-bottom: 10px;
+      }
       .ie-menu-card {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
         padding: 13px 14px; margin-bottom: 10px; cursor: pointer;
@@ -2147,8 +2169,309 @@
     }
   }
 
+  const LAST_BACKUP_KEY = 'avm_last_backup_at';
+  const bkState = {
+    preset: '30D', // 7D | 30D | 1Y | CUSTOM | ALL
+    from: '',
+    to: ''
+  };
+
+  function dateToYmdLocal(d) {
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+  function docDateToYmd(val) {
+    if (!val) return '';
+    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)) return val.slice(0, 10);
+    if (typeof val.toDate === 'function') return dateToYmdLocal(val.toDate());
+    if (val instanceof Date) return dateToYmdLocal(val);
+    return '';
+  }
+  function applyBackupPreset(preset) {
+    const now = new Date();
+    const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    const today = dateToYmdLocal(now);
+    bkState.preset = preset;
+    if (preset === '7D') {
+      bkState.from = dateToYmdLocal(new Date(y, m, d - 6));
+      bkState.to = today;
+    } else if (preset === '30D') {
+      bkState.from = dateToYmdLocal(new Date(y, m, d - 29));
+      bkState.to = today;
+    } else if (preset === '1Y') {
+      bkState.from = dateToYmdLocal(new Date(y - 1, m, d));
+      bkState.to = today;
+    } else if (preset === 'ALL') {
+      bkState.from = '';
+      bkState.to = '';
+    } else if (preset === 'CUSTOM') {
+      if (!bkState.from) bkState.from = dateToYmdLocal(new Date(y, m, d - 29));
+      if (!bkState.to) bkState.to = today;
+    }
+  }
+  applyBackupPreset('30D');
+
+  function serializeForBackup(val) {
+    if (val == null) return val;
+    if (typeof val === 'object') {
+      if (typeof val.toMillis === 'function') {
+        return { __fbTs: val.toMillis() };
+      }
+      if (val instanceof Date) {
+        return { __fbTs: val.getTime() };
+      }
+      if (Array.isArray(val)) return val.map(serializeForBackup);
+      const out = {};
+      Object.keys(val).forEach(k => { out[k] = serializeForBackup(val[k]); });
+      return out;
+    }
+    return val;
+  }
+
+  function deserializeFromBackup(val) {
+    if (val == null) return val;
+    if (typeof val === 'object') {
+      if (Object.prototype.hasOwnProperty.call(val, '__fbTs') && typeof val.__fbTs === 'number') {
+        if (window.firebase && firebase.firestore && firebase.firestore.Timestamp && firebase.firestore.Timestamp.fromMillis) {
+          return firebase.firestore.Timestamp.fromMillis(val.__fbTs);
+        }
+        return new Date(val.__fbTs);
+      }
+      if (Array.isArray(val)) return val.map(deserializeFromBackup);
+      const out = {};
+      Object.keys(val).forEach(k => { out[k] = deserializeFromBackup(val[k]); });
+      return out;
+    }
+    return val;
+  }
+
+  function formatLastBackupLabel() {
+    const raw = localStorage.getItem(LAST_BACKUP_KEY) || '';
+    if (!raw) return 'Never backed up yet';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return 'Never backed up yet';
+    return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  async function downloadJsonBackup(progEl) {
+    if (!AppDB.requireOnline()) return;
+    if (progEl) progEl.textContent = 'Reading latest cloud data...';
+
+    try {
+      const [txnsSnap, partiesSnap, itemsSnap, dcSnap, metaSnap] = await Promise.all([
+        AppDB.collections.txns.get(),
+        AppDB.collections.parties.get(),
+        AppDB.collections.items.get(),
+        AppDB.db.collection('billing_dc_lots').get().catch(() => ({ docs: [] })),
+        AppDB.collections.meta.get().catch(() => ({ docs: [] }))
+      ]);
+
+      const useRange = bkState.preset !== 'ALL' && (bkState.from || bkState.to);
+      const fromYmd = bkState.from || '0000-01-01';
+      const toYmdStr = bkState.to || '9999-12-31';
+
+      const inRange = (d) => {
+        if (!useRange) return true;
+        const ymd = docDateToYmd(d.date || d.createdAt);
+        if (!ymd) return true;
+        return ymd >= fromYmd && ymd <= toYmdStr;
+      };
+
+      const txns = [];
+      txnsSnap.docs.forEach(doc => {
+        const data = doc.data() || {};
+        if (inRange(data)) txns.push({ id: doc.id, data: serializeForBackup(data) });
+      });
+
+      const dcLots = [];
+      dcSnap.docs.forEach(doc => {
+        const data = doc.data() || {};
+        if (inRange(data)) dcLots.push({ id: doc.id, data: serializeForBackup(data) });
+      });
+
+      const parties = partiesSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
+      const items = itemsSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
+      const meta = metaSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
+
+      const exportedAt = new Date().toISOString();
+      const payload = {
+        app: 'AVM_LAUNDRYWALA_BACKUP',
+        version: 1,
+        exportedAt,
+        interval: bkState.preset,
+        range: useRange ? { from: fromYmd, to: toYmdStr } : { from: 'ALL', to: 'ALL' },
+        counts: {
+          txns: txns.length,
+          parties: parties.length,
+          items: items.length,
+          dcLots: dcLots.length,
+          meta: meta.length
+        },
+        collections: { txns, parties, items, dcLots, meta }
+      };
+
+      const slug = bkState.preset === 'ALL'
+        ? 'AllTime'
+        : (bkState.preset === 'CUSTOM' ? `${fromYmd}_to_${toYmdStr}` : bkState.preset);
+      const fname = `avm-backup-${slug}-${todayLocal()}.json`;
+      downloadFile(fname, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8;');
+
+      try { localStorage.setItem(LAST_BACKUP_KEY, exportedAt); } catch {}
+      try {
+        await AppDB.collections.meta.doc('backup_info').set(
+          { lastBackupAt: exportedAt, lastInterval: bkState.preset, updatedAt: AppDB.serverTimestamp() },
+          { merge: true }
+        );
+      } catch {}
+
+      if (progEl) progEl.textContent = `Backed up ${txns.length} bills, ${parties.length} parties, ${items.length} items, ${dcLots.length} DC lots.`;
+      toast(`Backup saved: ${fname}`);
+    } catch {
+      if (progEl) progEl.textContent = '';
+      toast('Backup failed — please check connection');
+    }
+  }
+
+  async function restoreJsonBackupFile(file, progEl) {
+    if (!AppDB.requireOnline()) return;
+    if (!file) return;
+    if (progEl) progEl.textContent = 'Reading backup file...';
+
+    let parsed;
+    try {
+      const text = await file.text();
+      parsed = JSON.parse(text);
+    } catch {
+      if (progEl) progEl.textContent = '';
+      toast('Invalid JSON backup file');
+      return;
+    }
+
+    const cols = parsed && parsed.collections;
+    if (!cols || typeof cols !== 'object') {
+      if (progEl) progEl.textContent = '';
+      toast('Unrecognized backup format');
+      return;
+    }
+
+    const txnsList = Array.isArray(cols.txns) ? cols.txns : [];
+    const partiesList = Array.isArray(cols.parties) ? cols.parties : [];
+    const itemsList = Array.isArray(cols.items) ? cols.items : [];
+    const dcList = Array.isArray(cols.dcLots) ? cols.dcLots : [];
+    const metaList = Array.isArray(cols.meta) ? cols.meta : [];
+
+    const totalInFile = txnsList.length + partiesList.length + itemsList.length + dcList.length + metaList.length;
+    if (!totalInFile) {
+      if (progEl) progEl.textContent = '';
+      toast('Backup file has no records');
+      return;
+    }
+
+    const ok = confirm(
+      `Restore from "${file.name}"?\n\n` +
+      `Found: ${txnsList.length} bills, ${partiesList.length} parties, ${itemsList.length} items, ${dcList.length} DC lots, ${metaList.length} settings.\n\n` +
+      `Existing records with matching IDs will be SKIPPED so nothing is overwritten.`
+    );
+    if (!ok) {
+      if (progEl) progEl.textContent = '';
+      return;
+    }
+
+    if (progEl) progEl.textContent = 'Checking existing records...';
+
+    try {
+      const [txSnap, ptSnap, itSnap, dcSnap, mtSnap] = await Promise.all([
+        AppDB.collections.txns.get(),
+        AppDB.collections.parties.get(),
+        AppDB.collections.items.get(),
+        AppDB.db.collection('billing_dc_lots').get().catch(() => ({ docs: [] })),
+        AppDB.collections.meta.get().catch(() => ({ docs: [] }))
+      ]);
+
+      const existTx = new Set(txSnap.docs.map(d => d.id));
+      const existPt = new Set(ptSnap.docs.map(d => d.id));
+      const existIt = new Set(itSnap.docs.map(d => d.id));
+      const existDc = new Set(dcSnap.docs.map(d => d.id));
+      const existMt = new Set(mtSnap.docs.map(d => d.id));
+
+      const ops = [];
+      let skipped = 0;
+
+      const queueMissing = (list, existSet, colRef) => {
+        list.forEach(entry => {
+          if (!entry || !entry.id || !entry.data || typeof entry.data !== 'object') return;
+          const docId = String(entry.id);
+          if (existSet.has(docId)) {
+            skipped++;
+            return;
+          }
+          existSet.add(docId);
+          ops.push({ ref: colRef.doc(docId), data: deserializeFromBackup(entry.data) });
+        });
+      };
+
+      queueMissing(partiesList, existPt, AppDB.collections.parties);
+      queueMissing(itemsList, existIt, AppDB.collections.items);
+      queueMissing(txnsList, existTx, AppDB.collections.txns);
+      queueMissing(dcList, existDc, AppDB.db.collection('billing_dc_lots'));
+      queueMissing(metaList, existMt, AppDB.collections.meta);
+
+      if (!ops.length) {
+        if (progEl) progEl.textContent = `Nothing to restore — all ${skipped} records already exist.`;
+        toast('All backup records already exist');
+        return;
+      }
+
+      let restored = 0;
+      for (let i = 0; i < ops.length; i += 350) {
+        const chunk = ops.slice(i, i + 350);
+        const batch = AppDB.db.batch();
+        chunk.forEach(op => batch.set(op.ref, op.data));
+        await batch.commit();
+        restored += chunk.length;
+        if (progEl) progEl.textContent = `Restoring ${restored} / ${ops.length}...`;
+      }
+
+      if (progEl) progEl.textContent = `Restored ${restored} missing record(s) (${skipped} existing skipped).`;
+      toast(`Restored ${restored} record(s)`);
+    } catch {
+      if (progEl) progEl.textContent = '';
+      toast('Restore failed — check Firestore permissions');
+    }
+  }
+
   function renderBackupTab(host) {
+    const showCustomDates = bkState.preset === 'CUSTOM';
     host.innerHTML = `
+      <div class="ie-card">
+        <h4>Data Backup &amp; Restore (JSON)</h4>
+        <p class="ie-muted">Full cloud backup covering bills, parties, items, DC lots &amp; settings. Restoring skips existing IDs so live data is never overwritten.</p>
+        <div class="ie-bk-meta-pill">Last backup: <span>${esc(formatLastBackupLabel())}</span></div>
+        <div class="ie-bk-chips" id="ie-bk-presets">
+          <button type="button" class="ie-bk-chip ${bkState.preset === '7D' ? 'active' : ''}" data-bkp="7D">7 Days</button>
+          <button type="button" class="ie-bk-chip ${bkState.preset === '30D' ? 'active' : ''}" data-bkp="30D">30 Days / 1 Month</button>
+          <button type="button" class="ie-bk-chip ${bkState.preset === '1Y' ? 'active' : ''}" data-bkp="1Y">1 Year</button>
+          <button type="button" class="ie-bk-chip ${bkState.preset === 'CUSTOM' ? 'active' : ''}" data-bkp="CUSTOM">Custom Range</button>
+          <button type="button" class="ie-bk-chip ${bkState.preset === 'ALL' ? 'active' : ''}" data-bkp="ALL">All Time</button>
+        </div>
+        ${showCustomDates ? `
+          <div class="ie-bk-dates">
+            <div>
+              <label for="ie-bk-from">From Date</label>
+              <input type="date" id="ie-bk-from" class="ie-input" value="${esc(bkState.from)}" style="height:36px;" />
+            </div>
+            <div>
+              <label for="ie-bk-to">To Date</label>
+              <input type="date" id="ie-bk-to" class="ie-input" value="${esc(bkState.to)}" style="height:36px;" />
+            </div>
+          </div>` : ''}
+        <div class="ie-btn-row">
+          <button type="button" class="ie-btn orange" id="ie-bk-download">↓ Download JSON</button>
+          <button type="button" class="ie-btn navy" id="ie-bk-restore">↑ Restore Backup</button>
+        </div>
+        <input type="file" id="ie-bk-file" class="ie-file-input" accept=".json,application/json" />
+        <div class="ie-progress" id="ie-bk-progress"></div>
+      </div>
+
       <div class="ie-card">
         <h4>Export Backups (CSV)</h4>
         <p class="ie-muted">Download Excel/Google Sheets compatible backups anytime.</p>
@@ -2157,6 +2480,40 @@
         <button type="button" class="ie-btn full" id="ie-exp-items">Export Items CSV (${window.AppItems.length})</button>
       </div>
     `;
+
+    const progEl = host.querySelector('#ie-bk-progress');
+    host.querySelector('#ie-bk-presets').onclick = (e) => {
+      const b = e.target.closest('.ie-bk-chip');
+      if (!b) return;
+      applyBackupPreset(b.dataset.bkp);
+      renderBackupTab(host);
+    };
+    const fromInp = host.querySelector('#ie-bk-from');
+    if (fromInp) fromInp.onchange = (e) => { bkState.from = e.target.value; };
+    const toInp = host.querySelector('#ie-bk-to');
+    if (toInp) toInp.onchange = (e) => { bkState.to = e.target.value; };
+
+    const dlBtn = host.querySelector('#ie-bk-download');
+    dlBtn.onclick = async () => {
+      dlBtn.disabled = true;
+      await downloadJsonBackup(progEl);
+      dlBtn.disabled = false;
+      const metaSpan = host.querySelector('.ie-bk-meta-pill span');
+      if (metaSpan) metaSpan.textContent = formatLastBackupLabel();
+    };
+
+    const resBtn = host.querySelector('#ie-bk-restore');
+    const fileInp = host.querySelector('#ie-bk-file');
+    resBtn.onclick = () => fileInp.click();
+    fileInp.onchange = async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      resBtn.disabled = true;
+      await restoreJsonBackupFile(f, progEl);
+      resBtn.disabled = false;
+    };
+
     host.querySelector('#ie-exp-parties').onclick = exportPartiesCSV;
     host.querySelector('#ie-exp-txns').onclick = exportTxnsCSV;
     host.querySelector('#ie-exp-items').onclick = exportItemsCSV;
@@ -2436,6 +2793,15 @@
     state.metaLoaded = true;
     if (!state.unsubDispatch) attachDispatchListener(state.dispatchPath);
   });
+
+  AppDB.collections.meta.doc('backup_info').onSnapshot((doc) => {
+    if (!doc.exists) return;
+    const d = doc.data() || {};
+    if (d.lastBackupAt) {
+      try { localStorage.setItem(LAST_BACKUP_KEY, String(d.lastBackupAt)); } catch {}
+      if (state.modalOpen && state.activeTab === 'backup') renderActiveTab();
+    }
+  }, () => {});
 
   AppDB.collections.parties.onSnapshot((snap) => {
     state.latestParties = snap.docs.map(d => ({ id: d.id, ...d.data() }));

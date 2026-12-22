@@ -98,7 +98,11 @@
       .stmt-row-click:active td { background: #f0fafb; }
       .stmt-num { text-align: right !important; white-space: nowrap; }
       .stmt-del { background: none; border: none; color: #dc2626; font-size: 13px; padding: 0 2px; margin-left: 4px; cursor: pointer; }
-      .stmt-share { width: 100%; height: 42px; margin-top: 12px; border-radius: 11px; border: none; background: #16a34a; color: #fff; font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+      .stmt-foot-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+      .stmt-foot-btns.single { grid-template-columns: 1fr; }
+      .stmt-pdf-btn { width: 100%; height: 42px; border-radius: 11px; border: none; background: var(--brand-navy, #062C54); color: #fff; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+      .stmt-pdf-btn:active { transform: scale(0.98); }
+      .stmt-share { width: 100%; height: 42px; border-radius: 11px; border: none; background: #16a34a; color: #fff; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
       .p-edit-top { margin-left: auto; background: none; border: 1px solid var(--brand-border, #DCECEF); border-radius: 8px; padding: 5px 10px; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--brand-navy, #062C54); cursor: pointer; }
       .p-note-sm { display: block; font-size: 11px; color: #64748b; margin-top: 4px; }
 
@@ -929,6 +933,9 @@
     const allowDelTxn = window.AppRoles
       ? AppRoles.can('deleteTxn')
       : (window.AppUser && window.AppUser.role === 'Owner');
+    const allowPdfStmt = window.AppRoles
+      ? AppRoles.can('viewReports')
+      : (window.AppUser && window.AppUser.role === 'Owner');
     const bal = window.getPartyBalance(party.id);
     const m = balMeta(bal);
     const st = buildStatement(party);
@@ -1011,7 +1018,10 @@
                 <tr><td colspan="4" style="text-align:center;color:#64748b;padding:16px 4px;">No transactions in this period</td></tr>`}
             </tbody>
           </table>
-          <button type="button" class="stmt-share" id="st-share-btn">Share Statement on WhatsApp</button>
+          <div class="stmt-foot-btns ${allowPdfStmt ? '' : 'single'}">
+            ${allowPdfStmt ? '<button type="button" class="stmt-pdf-btn" id="st-pdf-btn">📄 PDF Statement</button>' : ''}
+            <button type="button" class="stmt-share" id="st-share-btn">Share on WhatsApp</button>
+          </div>
         </div>
       </div>
     `);
@@ -1041,6 +1051,18 @@
         }
       };
     });
+
+    const pdfBtn = document.getElementById('st-pdf-btn');
+    if (pdfBtn) {
+      pdfBtn.onclick = () => {
+        if (window.AppReports && typeof window.AppReports.openCustomerStatement === 'function') {
+          activePartyId = null;
+          window.AppReports.openCustomerStatement(party.id);
+        } else {
+          showToast('Reports module not loaded');
+        }
+      };
+    }
 
     document.getElementById('st-share-btn').onclick = () => {
       const rangeText = stmtAll ? 'All Time' : `${fmtDate(stmtFrom)} to ${fmtDate(stmtTo)}`;
