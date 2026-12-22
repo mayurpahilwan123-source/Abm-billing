@@ -2203,6 +2203,15 @@
     if (sub) sub.textContent = isVis ? 'Visible on Home screen' : 'Hidden on Home screen';
   }
 
+  function syncDcBarToggleUI(strip) {
+    if (!strip) return;
+    const isVis = window.AppDcBarToggle ? window.AppDcBarToggle.isVisible() : (localStorage.getItem('avm_show_dc_bar') === '1');
+    const sw = strip.querySelector('.ie-switch');
+    if (sw) sw.classList.toggle('is-on', isVis);
+    const sub = strip.querySelector('.ie-today-sub');
+    if (sub) sub.textContent = isVis ? 'Visible on Home screen' : 'Hidden on Home screen';
+  }
+
   function injectIntoShowAllSheet() {
     const sheet = document.getElementById('sheet-home-more');
     if (!sheet || sheet.tagName === 'BUTTON' || sheet.closest('#tab-home')) return;
@@ -2298,6 +2307,47 @@
       }
     }
     syncTodayToggleUI(strip);
+
+    // 3) Add "Dryclean Lots Live Tracker" ON/OFF toggle strip right below Today's Billed / Collected
+    let dcStrip = document.getElementById('ie-sheet-dc-btn');
+    if (!dcStrip) {
+      dcStrip = document.createElement('div');
+      dcStrip.id = 'ie-sheet-dc-btn';
+      dcStrip.className = 'ie-today-strip';
+      dcStrip.style.marginTop = '8px';
+      dcStrip.setAttribute('role', 'switch');
+      dcStrip.setAttribute('tabindex', '0');
+      dcStrip.innerHTML = `
+        <div class="ie-today-text">
+          <strong>Dryclean Lots Live Tracker</strong>
+          <small class="ie-today-sub">Hidden on Home screen</small>
+        </div>
+        <div class="ie-switch" aria-hidden="true"></div>
+      `;
+      dcStrip.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        let nowVis;
+        if (window.AppDcBarToggle && typeof window.AppDcBarToggle.toggle === 'function') {
+          nowVis = window.AppDcBarToggle.toggle();
+        } else {
+          nowVis = localStorage.getItem('avm_show_dc_bar') !== '1';
+          localStorage.setItem('avm_show_dc_bar', nowVis ? '1' : '0');
+          const dcEl = document.getElementById('dc-home-bar');
+          if (dcEl) dcEl.classList.toggle('is-hidden', !nowVis);
+        }
+        syncDcBarToggleUI(dcStrip);
+        toast(nowVis ? 'Dryclean tracker ON' : 'Dryclean tracker OFF');
+      };
+      if (strip && strip.parentElement) {
+        strip.after(dcStrip);
+      } else if (iconGrid !== sheetPanel && iconGrid.parentElement) {
+        iconGrid.after(dcStrip);
+      } else {
+        sheetPanel.appendChild(dcStrip);
+      }
+    }
+    syncDcBarToggleUI(dcStrip);
   }
 
   function injectEntryButtons() {

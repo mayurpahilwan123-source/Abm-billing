@@ -149,6 +149,8 @@
 
   const SHOW_TODAY_KEY = 'avm_show_today_strip';
   let showTodayStrip = localStorage.getItem(SHOW_TODAY_KEY) === '1';
+  const SHOW_DC_BAR_KEY = 'avm_show_dc_bar';
+  let showDcBar = localStorage.getItem(SHOW_DC_BAR_KEY) === '1';
   let txnFilter = 'ALL';
   let outletFilter = 'ALL';
   let activeTxnId = null;
@@ -933,6 +935,7 @@
         border: 1.5px solid #FDA4AF; cursor: pointer;
         box-shadow: 0 3px 10px rgba(225, 29, 72, 0.08);
       }
+      .dc-home-bar.is-hidden { display: none !important; }
       .dc-home-bar:active { transform: scale(0.99); filter: brightness(0.97); }
       .dc-home-bar.all-rec {
         background: linear-gradient(135deg, #F0FDF4 0%, #FFFFFF 100%);
@@ -1065,8 +1068,34 @@
       .dc-rc-state {
         font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; margin-left: 4px;
       }
+      .dc-recheck-row.partial {
+        border-color: #FDBA74; border-left-color: #EA580C;
+        background: #FFF7ED;
+      }
       .dc-rc-state.pending { background: #FFE4E6; color: #BE123C; }
+      .dc-rc-state.partial { background: #FFEDD5; color: #C2410C; }
       .dc-rc-state.ok { background: #DCFCE7; color: #15803D; }
+      .dc-rc-stepper {
+        display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
+        background: #fff; border: 1.5px solid #CBD5E1; border-radius: 9px; padding: 2px;
+      }
+      .dc-recheck-row.done .dc-rc-stepper { border-color: #86EFAC; background: #F0FDF4; }
+      .dc-recheck-row.partial .dc-rc-stepper { border-color: #FDBA74; background: #FFF7ED; }
+      .dc-rc-step-btn {
+        width: 26px; height: 26px; border: none; border-radius: 6px;
+        background: #F1F5F9; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 15px; font-weight: 700; line-height: 1;
+        display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+      }
+      .dc-rc-step-btn:active { transform: scale(0.9); background: #E2E8F0; }
+      .dc-rc-step-btn:disabled { opacity: 0.35; cursor: default; }
+      .dc-rc-step-val {
+        min-width: 38px; padding: 0 4px; border: none; background: transparent;
+        font-family: inherit; font-size: 12px; font-weight: 700; text-align: center;
+        color: var(--brand-navy, #062C54); cursor: pointer; white-space: nowrap;
+      }
+      .dc-recheck-row.done .dc-rc-step-val { color: #15803D; }
+      .dc-recheck-row.partial .dc-rc-step-val { color: #C2410C; }
     `;
     document.head.appendChild(s);
   }
@@ -3397,7 +3426,7 @@
           <div class="pos-sum-val" id="pos-sum-collected">₹ 0</div>
         </div>
       </div>
-      <div class="dc-home-bar" id="dc-home-bar" role="button" tabindex="0">
+      <div class="dc-home-bar ${showDcBar ? '' : 'is-hidden'}" id="dc-home-bar" role="button" tabindex="0">
         <div class="dc-home-left">
           <div class="dc-home-ico">
             <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
@@ -3590,10 +3619,7 @@
       }
       metaParts.push(fmtDate(ymd));
       if (itemCount) metaParts.push(`${round2(itemCount)} pcs`);
-      const dcInfo = dcBillMap.get(String(t.id));
-      if (dcInfo) {
-        metaParts.push(`<span class="txn-dc-pill ${dcInfo.allReceived ? 'is-rec' : 'is-out'}">${esc(dcInfo.label)}</span>`);
-      }
+      // DC tracker pill hidden on Home sale cards to keep list clean (track directly in DC Lots)
 
       let statusControl = '';
       if (total <= 0.01) {
@@ -5159,23 +5185,38 @@
     return fallback;
   }
 
-  // Single source of truth: strictly ALL RECEIVED = green, even 1 unreceived = reddish
+  function getEntryRecPcs(e) {
+    if (!e) return 0;
+    const total = Math.max(0, round2(Number(e.pcs || 0)));
+    if (typeof e.receivedPcs === 'number' && Number.isFinite(e.receivedPcs)) {
+      return Math.max(0, Math.min(total, round2(e.receivedPcs)));
+    }
+    return e.checkedBack ? total : 0;
+  }
+
+  function isEntryFullyReceived(e) {
+    if (!e) return false;
+    const total = Math.max(0, round2(Number(e.pcs || 0)));
+    return total > 0 && getEntryRecPcs(e) >= total - 0.01;
+  }
+
+  // Single source of truth: strictly ALL RECEIVED = green, even 1 unreceived cloth = reddish
   function getDcLotStatusInfo(lot) {
     const entries = (lot && Array.isArray(lot.entries)) ? lot.entries : [];
     const total = entries.length;
-    const checked = entries.filter(e => Boolean(e && e.checkedBack)).length;
+    const checked = entries.filter(e => isEntryFullyReceived(e)).length;
     const pending = Math.max(0, total - checked);
     const totalPcs = round2(entries.reduce((s, e) => s + Number((e && e.pcs) || 0), 0));
-    const recPcs = round2(entries.reduce((s, e) => s + (e && e.checkedBack ? Number(e.pcs || 0) : 0), 0));
+    const recPcs = round2(entries.reduce((s, e) => s + getEntryRecPcs(e), 0));
     const pendingPcs = Math.max(0, round2(totalPcs - recPcs));
-    const allReceived = total > 0 && pending === 0;
+    const allReceived = total > 0 && pendingPcs <= 0.01;
     const isPending = !allReceived;
 
     let label = 'PENDING';
     if (allReceived) {
       label = '✓ RECEIVED';
-    } else if (checked > 0) {
-      label = `PARTIAL ${checked}/${total}`;
+    } else if (recPcs > 0.01) {
+      label = `PARTIAL ${recPcs}/${totalPcs} pcs`;
     } else {
       label = `NOT RECEIVED (${pending})`;
     }
@@ -5453,16 +5494,17 @@
       txnId: r.txnId || '',
       partyName: caps(r.partyName || 'RE-WASH / RETURN'),
       pcs: round2(r.pcs || 1),
-      checkedBack: Boolean(r.checkedBack)
+      receivedPcs: getEntryRecPcs(r),
+      checkedBack: isEntryFullyReceived(r)
     }));
 
     const initSelectedMap = {};
-    const checkedBackKeep = {};
+    const recPcsKeep = {};
     existNormal.forEach(e => {
       if (!e.txnId) return;
       const tid = String(e.txnId);
       initSelectedMap[tid] = { checked: true, pcs: round2(e.pcs || 1) };
-      checkedBackKeep[tid] = Boolean(e.checkedBack);
+      recPcsKeep[tid] = getEntryRecPcs(e);
     });
 
     const fState = {
@@ -5744,28 +5786,34 @@
       currentCandidates.forEach(c => {
         const st = fState.selectedMap[c.txnId];
         if (st && st.checked && Number(st.pcs) > 0) {
+          const totPcs = round2(st.pcs);
+          const keptRec = isEdit ? Math.min(totPcs, Math.max(0, round2(recPcsKeep[String(c.txnId)] || 0))) : 0;
           entries.push({
             txnId: c.txnId,
             tokenNo: c.tokenNo,
             outlet: c.outlet,
             partyName: c.partyName,
             billDate: c.date,
-            pcs: round2(st.pcs),
+            pcs: totPcs,
+            receivedPcs: keptRec,
             isReturn: false,
-            checkedBack: isEdit ? Boolean(checkedBackKeep[String(c.txnId)]) : false
+            checkedBack: totPcs > 0 && keptRec >= totPcs - 0.01
           });
         }
       });
       fState.returns.forEach(r => {
+        const totPcs = round2(r.pcs);
+        const keptRec = Math.min(totPcs, Math.max(0, getEntryRecPcs(r)));
         entries.push({
           txnId: r.txnId || '',
           tokenNo: r.tokenNo,
           outlet: r.outlet || '',
           partyName: r.partyName,
           billDate: fState.date,
-          pcs: round2(r.pcs),
+          pcs: totPcs,
+          receivedPcs: keptRec,
           isReturn: true,
-          checkedBack: Boolean(r.checkedBack)
+          checkedBack: totPcs > 0 && keptRec >= totPcs - 0.01
         });
       });
 
@@ -5780,7 +5828,7 @@
 
       try {
         const totalPcs = round2(entries.reduce((s, e) => s + Number(e.pcs || 0), 0));
-        const allRec = entries.length > 0 && entries.every(e => Boolean(e.checkedBack));
+        const allRec = entries.length > 0 && entries.every(e => isEntryFullyReceived(e));
 
         if (isEdit) {
           await dcLotsCol().doc(existingLot.id).update({
@@ -5857,26 +5905,37 @@
         </div>
 
         <div class="dc-card" style="padding:10px 12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <strong style="font-size:13px;color:var(--brand-navy,#062C54);">Recheck Clothes (${info.checked}/${info.total})</strong>
-            <span style="font-size:10.5px;color:#64748b;">Tap each row when back</span>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;">
+            <strong style="font-size:13px;color:var(--brand-navy,#062C54);">Recheck Clothes (${info.recPcs}/${info.totalPcs} pcs)</strong>
+            <span style="font-size:10.5px;color:#64748b;">Tap row or adjust −/+</span>
           </div>
           <div id="dcd-entries">
             ${entries.map((e, idx) => {
-              const done = Boolean(e && e.checkedBack);
+              const tot = Math.max(0, round2(Number((e && e.pcs) || 0)));
+              const rec = getEntryRecPcs(e);
+              const done = tot > 0 && rec >= tot - 0.01;
+              const partial = rec > 0.01 && !done;
+              const rowCls = done ? 'done' : (partial ? 'partial' : '');
+              const stCls = done ? 'ok' : (partial ? 'partial' : 'pending');
+              const stTxt = done ? 'REC' : (partial ? `PARTIAL ${rec}/${tot}` : 'PENDING');
+              const chkColor = done ? '#16A34A' : (partial ? '#EA580C' : '#E11D48');
               return `
-                <div class="dc-recheck-row ${done ? 'done' : ''}" data-eidx="${idx}">
-                  <div style="display:flex;align-items:center;gap:9px;min-width:0;">
-                    <input type="checkbox" ${done ? 'checked' : ''} style="width:19px;height:19px;accent-color:${done ? '#16A34A' : '#E11D48'};pointer-events:none;" />
+                <div class="dc-recheck-row ${rowCls}" data-eidx="${idx}">
+                  <div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1;">
+                    <input type="checkbox" ${done ? 'checked' : ''} style="width:19px;height:19px;accent-color:${chkColor};pointer-events:none;flex-shrink:0;" />
                     <div style="min-width:0;">
                       <div class="dc-rc-name" style="font-size:13px;font-weight:700;color:var(--brand-navy,#062C54);">
                         ${esc(caps(e.partyName || 'CUSTOMER'))} ${e.isReturn ? '<span class="dc-ret-tag">RETURN</span>' : ''}
-                        <span class="dc-rc-state ${done ? 'ok' : 'pending'}">${done ? 'REC' : 'PENDING'}</span>
+                        <span class="dc-rc-state ${stCls}">${esc(stTxt)}</span>
                       </div>
-                      <div style="font-size:11px;color:#64748b;">Token: <strong>${esc(formatTokenWithOutlet(e.tokenNo, e.outlet) || '—')}</strong></div>
+                      <div style="font-size:11px;color:#64748b;">Token: <strong>${esc(formatTokenWithOutlet(e.tokenNo, e.outlet) || '—')}</strong>${partial ? ` • <span style="color:#BE123C;font-weight:700;">${round2(tot - rec)} pending</span>` : ''}</div>
                     </div>
                   </div>
-                  <strong style="font-size:13px;color:${done ? '#15803D' : '#BE123C'};white-space:nowrap;">${round2(e.pcs)} pcs</strong>
+                  <div class="dc-rc-stepper" data-stepper="1">
+                    <button type="button" class="dc-rc-step-btn" data-dact="dec" ${rec <= 0.01 ? 'disabled' : ''} aria-label="Decrease received">−</button>
+                    <button type="button" class="dc-rc-step-val" data-dact="edit" title="Tap to enter received count">${rec}/${tot}</button>
+                    <button type="button" class="dc-rc-step-btn" data-dact="inc" ${done ? 'disabled' : ''} aria-label="Increase received">+</button>
+                  </div>
                 </div>`;
             }).join('')}
           </div>
@@ -5895,31 +5954,83 @@
     document.getElementById('dcd-back').onclick = () => { activeDcLotId = null; openDcLotsScreen(); };
     document.getElementById('dcd-edit-btn').onclick = () => openDcLotForm(lot);
 
+    async function saveEntryRecPcs(idx, nextRecVal) {
+      if (!AppDB.requireOnline()) return;
+      const updated = entries.map((e, i) => {
+        if (i !== idx) return e;
+        const tot = Math.max(0, round2(Number(e.pcs || 0)));
+        const clamped = Math.max(0, Math.min(tot, round2(nextRecVal)));
+        return { ...e, receivedPcs: clamped, checkedBack: tot > 0 && clamped >= tot - 0.01 };
+      });
+      const nextAllRec = updated.length > 0 && updated.every(e => isEntryFullyReceived(e));
+      const nextRecStamp = nextAllRec ? (lot.receivedAtStr || `${fmtDate(todayLocal())} ${nowTimeStr()}`) : '';
+      try {
+        await dcLotsCol().doc(lot.id).update({
+          entries: updated,
+          status: nextAllRec ? 'RECEIVED' : 'SENT',
+          receivedAtStr: nextRecStamp,
+          updatedAt: AppDB.serverTimestamp()
+        });
+        if (nextAllRec) showToast(`${lot.lotNo} complete — all items received!`);
+      } catch (err) {
+        showToast(dcErrMsg(err, 'Could not update received count'));
+      }
+    }
+
     document.querySelectorAll('#dcd-entries .dc-recheck-row').forEach(row => {
-      row.onclick = async () => {
-        if (!AppDB.requireOnline()) return;
-        const idx = Number(row.dataset.eidx);
-        const updated = entries.map((e, i) => i === idx ? { ...e, checkedBack: !Boolean(e.checkedBack) } : e);
-        const nextAllRec = updated.length > 0 && updated.every(e => Boolean(e.checkedBack));
-        const nextRecStamp = nextAllRec ? (lot.receivedAtStr || `${fmtDate(todayLocal())} ${nowTimeStr()}`) : '';
-        try {
-          await dcLotsCol().doc(lot.id).update({
-            entries: updated,
-            status: nextAllRec ? 'RECEIVED' : 'SENT',
-            receivedAtStr: nextRecStamp,
-            updatedAt: AppDB.serverTimestamp()
-          });
-          if (nextAllRec) showToast(`${lot.lotNo} complete — all items received!`);
-        } catch (err) {
-          showToast(dcErrMsg(err, 'Could not update tick'));
-        }
+      const idx = Number(row.dataset.eidx);
+      const entry = entries[idx];
+      const tot = Math.max(0, round2(Number((entry && entry.pcs) || 0)));
+      const curRec = getEntryRecPcs(entry);
+
+      row.onclick = (e) => {
+        if (e.target.closest('[data-stepper]')) return;
+        const nextVal = (tot > 0 && curRec >= tot - 0.01) ? 0 : tot;
+        saveEntryRecPcs(idx, nextVal);
       };
+
+      const decBtn = row.querySelector('[data-dact="dec"]');
+      const incBtn = row.querySelector('[data-dact="inc"]');
+      const editBtn = row.querySelector('[data-dact="edit"]');
+
+      if (decBtn) {
+        decBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (curRec <= 0.01) return;
+          const step = curRec % 1 !== 0 ? (curRec - Math.floor(curRec)) : 1;
+          saveEntryRecPcs(idx, Math.max(0, round2(curRec - step)));
+        };
+      }
+      if (incBtn) {
+        incBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (curRec >= tot - 0.01) return;
+          saveEntryRecPcs(idx, Math.min(tot, round2(curRec + 1)));
+        };
+      }
+      if (editBtn) {
+        editBtn.onclick = (e) => {
+          e.stopPropagation();
+          const raw = prompt(`Received clothes for ${caps(entry.partyName || 'CUSTOMER')} (out of ${tot}):`, String(curRec));
+          if (raw == null) return;
+          const parsed = Number(String(raw).trim());
+          if (!Number.isFinite(parsed) || parsed < 0) {
+            showToast('Enter a valid number');
+            return;
+          }
+          saveEntryRecPcs(idx, Math.min(tot, round2(parsed)));
+        };
+      }
     });
 
     document.getElementById('dcd-toggle-rec').onclick = async () => {
       if (!AppDB.requireOnline()) return;
       const markAll = !info.allReceived;
-      const updatedEntries = entries.map(e => ({ ...e, checkedBack: markAll }));
+      const updatedEntries = entries.map(e => ({
+        ...e,
+        receivedPcs: markAll ? Math.max(0, round2(Number(e.pcs || 0))) : 0,
+        checkedBack: markAll
+      }));
       const recStamp = markAll ? `${fmtDate(todayLocal())} ${nowTimeStr()}` : '';
       try {
         await dcLotsCol().doc(lot.id).update({
@@ -5944,10 +6055,13 @@
       ];
       entries.forEach((e, i) => {
         const tok = formatTokenWithOutlet(e.tokenNo, e.outlet) || '—';
-        lines.push(`${i + 1}. ${tok} — ${caps(e.partyName)} (${round2(e.pcs)} pcs)${e.isReturn ? ' [RETURN]' : ''}${e.checkedBack ? ' ✓' : ' (PENDING)'}`);
+        const tot = round2(e.pcs);
+        const rec = getEntryRecPcs(e);
+        const stTxt = rec >= tot - 0.01 ? ' ✓' : (rec > 0.01 ? ` (${rec}/${tot} REC)` : ' (PENDING)');
+        lines.push(`${i + 1}. ${tok} — ${caps(e.partyName)} (${tot} pcs)${e.isReturn ? ' [RETURN]' : ''}${stTxt}`);
       });
       lines.push(`----------------------------`);
-      lines.push(`*Total Clothes: ${info.totalPcs} pcs*`);
+      lines.push(`*Total Clothes: ${info.totalPcs} pcs* (Received: ${info.recPcs} pcs)`);
       window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener');
     };
 
@@ -6026,7 +6140,12 @@
       const info = getDcLotStatusInfo(l);
       const entries = Array.isArray(l.entries) ? l.entries : [];
       const retCnt = entries.filter(e => e.isReturn).length;
-      const tokPreview = entries.slice(0, 5).map(e => `${e.tokenNo || e.partyName}(${round2(e.pcs)})${e.isReturn ? '↺' : ''}${e.checkedBack ? '✓' : ''}`).join(', ') + (entries.length > 5 ? ` +${entries.length - 5} more` : '');
+      const tokPreview = entries.slice(0, 5).map(e => {
+        const tot = round2(e.pcs);
+        const rec = getEntryRecPcs(e);
+        const flag = rec >= tot - 0.01 ? '✓' : (rec > 0.01 ? `(${rec}/${tot})` : '');
+        return `${e.tokenNo || e.partyName}(${tot})${e.isReturn ? '↺' : ''}${flag}`;
+      }).join(', ') + (entries.length > 5 ? ` +${entries.length - 5} more` : '');
 
       let matchHtml = '';
       if (q) {
@@ -6037,9 +6156,12 @@
         );
         if (matchedEntries.length) {
           matchHtml = matchedEntries.slice(0, 3).map(me => {
-            const done = Boolean(me.checkedBack);
+            const tot = round2(me.pcs);
+            const rec = getEntryRecPcs(me);
+            const done = tot > 0 && rec >= tot - 0.01;
+            const statusStr = done ? 'RECEIVED ✓' : (rec > 0.01 ? `${rec}/${tot} RECEIVED (${round2(tot - rec)} PENDING)` : 'NOT RECEIVED');
             const tokLabel = formatTokenWithOutlet(me.tokenNo, me.outlet) || '—';
-            return `<div class="dc-lot-match ${done ? 'is-rec' : ''}">Match: ${esc(tokLabel)} • ${esc(caps(me.partyName || ''))} (${round2(me.pcs)} pcs)${me.isReturn ? ' [RETURN]' : ''} — ${done ? 'RECEIVED ✓' : 'NOT RECEIVED'}</div>`;
+            return `<div class="dc-lot-match ${done ? 'is-rec' : ''}">Match: ${esc(tokLabel)} • ${esc(caps(me.partyName || ''))} (${tot} pcs)${me.isReturn ? ' [RETURN]' : ''} — ${statusStr}</div>`;
           }).join('');
         }
       }
@@ -6048,9 +6170,9 @@
         <div class="dc-lot-card ${info.allReceived ? 'is-rec' : ''}" data-lid="${esc(l.id)}">
           <div class="dc-lot-top">
             <div class="dc-lot-no">${esc(caps(l.lotNo || 'DC'))} • ${esc(caps(l.partnerName || 'PARTNER'))}</div>
-            <span class="dc-lot-badge ${info.allReceived ? 'RECEIVED' : (info.checked > 0 ? 'PARTIAL' : 'PENDING')}">${esc(info.label)}</span>
+            <span class="dc-lot-badge ${info.allReceived ? 'RECEIVED' : (info.recPcs > 0.01 ? 'PARTIAL' : 'PENDING')}">${esc(info.label)}</span>
           </div>
-          <div class="dc-lot-meta">${fmtDate(l.date)}${l.timeStr ? ' • ' + esc(l.timeStr) : ''} • <strong>${info.totalPcs} clothes</strong> (${info.checked}/${info.total} items rec${retCnt ? `, ${retCnt} return` : ''})</div>
+          <div class="dc-lot-meta">${fmtDate(l.date)}${l.timeStr ? ' • ' + esc(l.timeStr) : ''} • <strong>${info.recPcs}/${info.totalPcs} pcs rec</strong>${retCnt ? ` • ${retCnt} return` : ''}</div>
           ${tokPreview ? `<div class="dc-lot-tokens">${esc(tokPreview)}</div>` : ''}
           ${matchHtml}
         </div>`;
@@ -6173,6 +6295,20 @@
     toggle: () => {
       window.AppTodaySummary.setVisible(!showTodayStrip);
       return showTodayStrip;
+    }
+  };
+
+  window.AppDcBarToggle = {
+    isVisible: () => showDcBar,
+    setVisible: (val) => {
+      showDcBar = Boolean(val);
+      localStorage.setItem(SHOW_DC_BAR_KEY, showDcBar ? '1' : '0');
+      const el = document.getElementById('dc-home-bar');
+      if (el) el.classList.toggle('is-hidden', !showDcBar);
+    },
+    toggle: () => {
+      window.AppDcBarToggle.setVisible(!showDcBar);
+      return showDcBar;
     }
   };
 
