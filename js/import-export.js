@@ -996,20 +996,22 @@
   const VYAPAR_ALIASES = {
     date: ['date', 'invoice date', 'bill date', 'txn date', 'order date', 'transaction date'],
     tokenNo: ['invoice/token no', 'token no', 'token no.', 'token', 'invoice no', 'invoice no.', 'invoice number', 'bill no', 'bill no.', 'ref no', 'ref no.', 'order no', 'receipt no'],
+    outlet: ['outlet', 'shop', 'shop / outlet', 'branch', 'store', 'shop name'],
     partyName: ['party name', 'customer name', 'party', 'customer', 'name', 'billing name'],
     phone: ['phone no', 'phone no.', 'phone', 'mobile', 'mobile no', 'mobile no.', 'contact', 'contact no', 'party phone'],
     address: ['address', 'party address', 'billing address', 'shipping address', 'flat', 'society'],
     itemName: ['item name', 'item', 'product', 'service', 'particulars', 'garment', 'item description'],
+    category: ['category', 'item category', 'service type', 'group'],
     qty: ['quantity', 'qty', 'count', 'pcs', 'nos'],
     unit: ['unit', 'uom'],
     rate: ['rate', 'price/unit', 'price / unit', 'unit price', 'price', 'sale price'],
-    amount: ['amount', 'line total', 'item amount', 'taxable amount'],
-    total: ['total amount', 'total', 'invoice amount', 'grand total', 'bill amount', 'txn amount'],
-    paid: ['received', 'paid', 'received amount', 'paid amount', 'amount received', 'received/paid', 'paid/received'],
+    amount: ['item amount', 'amount', 'line total', 'taxable amount'],
+    total: ['bill total', 'total amount', 'total', 'invoice amount', 'grand total', 'bill amount', 'txn amount'],
+    paid: ['paid', 'received', 'received amount', 'paid amount', 'amount received', 'received/paid', 'paid/received'],
     balance: ['balance due', 'balance', 'due', 'pending', 'pending amount', 'payment status/balance due', 'unpaid amount'],
-    status: ['payment status', 'status', 'payment status/balance due'],
+    status: ['status', 'payment status', 'payment status/balance due'],
     txnType: ['transaction type', 'txn type', 'type', 'voucher type'],
-    payMode: ['payment type', 'payment mode', 'mode'],
+    payMode: ['payment mode', 'payment type', 'mode'],
     note: ['description', 'note', 'notes', 'remarks', 'narration']
   };
 
@@ -1082,13 +1084,16 @@
 
   function isDuplicateTxn(bill) {
     const tok = caps(bill.tokenNo || '').trim();
+    const out = caps(bill.outlet || '').trim();
     const pKey = normNameKey(bill.partyName);
     return window.AppTxns.some(t => {
       if (t.type === 'PAYMENT') return false;
       const tTok = caps(t.tokenNo || '').trim();
+      const tOut = caps(t.outlet || '').trim();
       const tP = normNameKey(t.partyName);
-      if (tok && tTok && tok === tTok && pKey === tP) return true;
-      if (!tok && t.date === bill.date && pKey === tP && Math.abs(round2(t.total) - round2(bill.total)) <= 0.01) return true;
+      const outMatch = !out || !tOut || out === tOut;
+      if (tok && tTok && tok === tTok && outMatch && pKey === tP) return true;
+      if (!tok && t.date === bill.date && outMatch && pKey === tP && Math.abs(round2(t.total) - round2(bill.total)) <= 0.01) return true;
       return false;
     });
   }
@@ -1096,8 +1101,12 @@
   // --- Group CSV rows into bills according to mapping ---
   function buildVyaparPreview(dataRows, colMap, unpaidOnly, skipNonSale) {
     const get = (row, field) => (colMap[field] != null && row[colMap[field]] != null) ? String(row[colMap[field]]).trim() : '';
+    const defaultOutlet = (window.AppOutlets && typeof window.AppOutlets.getDefault === 'function')
+      ? window.AppOutlets.getDefault()
+      : 'AVM 1';
     const groups = new Map();
     let skippedTypeRows = 0;
+    let skippedCancelledCount = 0;
 
     dataRows.forEach((row, idx) => {
       const txnType = normalizeHeader(get(row, 'txnType'));
@@ -1105,6 +1114,12 @@
         skippedTypeRows++;
         return;
       }
+      const statusCell = caps(get(row, 'status'));
+      if (/CANCEL|VOID/.test(statusCell)) {
+        skippedCancelledCount++;
+        return;
+      }
+
       const rawParty = get(row, 'partyName');
       const rawPhone = cleanPhoneDisplay(get(row, 'phone'));
       const partyName = caps(rawParty || (rawPhone ? 'CUSTOMER ' + rawPhone.slice(-4) : ''));
@@ -1112,8 +1127,10 @@
 
       const date = parseFlexibleDate(get(row, 'date'));
       const tokenNo = caps(get(row, 'tokenNo'));
+      const outlet = caps(get(row, 'outlet')) || defaultOutlet;
       const address = caps(get(row, 'address'));
       const itemName = caps(get(row, 'itemName'));
+      const itemCat = caps(get(row, 'category'));
       const qtyRaw = parseAmount(get(row, 'qty'));
       const qty = qtyRaw > 0 ? qtyRaw : 1;
       const rateRaw = parseAmount(get(row, 'rate'));
@@ -1121,14 +1138,13 @@
       const totalRaw = parseAmount(get(row, 'total'));
       const paidRaw = get(row, 'paid') !== '' ? parseAmount(get(row, 'paid')) : null;
       const balCell = get(row, 'balance');
-      const statusCell = caps(get(row, 'status'));
       const payMode = caps(get(row, 'payMode'));
       const note = caps(get(row, 'note'));
 
-      const key = tokenNo ? `TOK:${tokenNo}|P:${partyName}` : `ROW:${idx}|D:${date}|P:${partyName}`;
+      const key = tokenNo ? `OUT:${outlet}|TOK:${tokenNo}|P:${partyName}` : `ROW:${idx}|D:${date}|P:${partyName}`;
       if (!groups.has(key)) {
         groups.set(key, {
-          key, date, tokenNo, partyName, phone: rawPhone, address, payMode,
+          key, date, tokenNo, outlet, partyName, phone: rawPhone, address, payMode,
           items: [], rowSum: 0, headerTotal: 0, paidVal: null, balVal: null, statusText: '', notes: []
         });
       }
@@ -1155,7 +1171,7 @@
         g.items.push({
           itemId: '',
           name: itemName,
-          category: 'VYAPAR',
+          category: itemCat || 'VYAPAR',
           code: '',
           qty: round2(qty),
           rate: round2(rate),
@@ -1169,13 +1185,16 @@
     let dupCount = 0;
     let skippedPaidCount = 0;
     let maxTok = 0;
+    const maxTokByOutlet = {};
     const newPartiesMap = new Map();
     const existingSnapshot = (state.partiesLoaded ? state.latestParties : window.AppParties).slice();
 
     groups.forEach(g => {
-      const hasMultiLineSum = g.items.length > 1 && g.rowSum > 0;
-      const total = round2(hasMultiLineSum ? Math.max(g.rowSum, g.headerTotal) : (g.headerTotal || g.rowSum));
+      // Preserve recorded Bill Total from CSV when present; fall back to item sum only if Bill Total is blank/0
+      const total = round2(g.headerTotal > 0.01 ? g.headerTotal : g.rowSum);
       if (total <= 0.01) return;
+      const subtotal = round2(g.rowSum > total + 0.01 ? g.rowSum : total);
+      const discount = round2(Math.max(0, subtotal - total));
 
       let paid = 0;
       let balance = total;
@@ -1222,12 +1241,13 @@
       const billObj = {
         date: g.date,
         tokenNo: g.tokenNo,
+        outlet: g.outlet,
         partyName: g.partyName,
         phone: g.phone,
         address: g.address,
         items: g.items,
-        subtotal: total,
-        discount: 0,
+        subtotal,
+        discount,
         total,
         paid,
         balance,
@@ -1242,7 +1262,11 @@
       }
 
       const tn = parseTokenNum(g.tokenNo);
-      if (tn && tn > maxTok) maxTok = tn;
+      if (tn) {
+        if (tn > maxTok) maxTok = tn;
+        const oKey = g.outlet || defaultOutlet;
+        if (!maxTokByOutlet[oKey] || tn > maxTokByOutlet[oKey]) maxTokByOutlet[oKey] = tn;
+      }
 
       const cand = { dispatchId: '', name: g.partyName, phone: g.phone, address: g.address };
       if (!findMatchingParty(cand, existingSnapshot)) {
@@ -1261,8 +1285,10 @@
       newPartiesCount: newPartiesMap.size,
       dupCount,
       skippedPaidCount,
+      skippedCancelledCount,
       skippedTypeRows,
       maxTok,
+      maxTokByOutlet,
       totalUnpaidSum
     };
   }
@@ -1797,7 +1823,7 @@
           </div>
           <div class="ie-muted" style="margin-bottom:8px;">
             Duplicates skipped: <strong>${pv.dupCount}</strong> •
-            Paid skipped: <strong>${pv.skippedPaidCount}</strong>
+            Paid skipped: <strong>${pv.skippedPaidCount}</strong>${pv.skippedCancelledCount ? ` • Cancelled skipped: <strong>${pv.skippedCancelledCount}</strong>` : ''}
             ${pv.maxTok > 0 ? `<br>Highest token captured: <strong>${pv.maxTok}</strong> → next bill auto-starts at <strong>${pv.maxTok + 1}</strong>` : ''}
           </div>
           <div class="ie-toggle-row">
@@ -1814,9 +1840,11 @@
             <div class="ie-map-grid">
               ${mapSelect('date', 'Date')}
               ${mapSelect('tokenNo', 'Token / Invoice No')}
+              ${mapSelect('outlet', 'Shop / Outlet')}
               ${mapSelect('partyName', 'Party Name')}
               ${mapSelect('phone', 'Phone No')}
               ${mapSelect('itemName', 'Item Name')}
+              ${mapSelect('category', 'Category')}
               ${mapSelect('qty', 'Quantity')}
               ${mapSelect('rate', 'Rate')}
               ${mapSelect('amount', 'Line Amount')}
@@ -1832,7 +1860,7 @@
               ${sampleRows.map(b => `
                 <div class="ie-check-row" style="grid-template-columns:1fr auto;cursor:default;">
                   <div>
-                    <div class="ie-check-name">${esc(b.partyName)} ${b.tokenNo ? `• ${esc(b.tokenNo)}` : ''}</div>
+                    <div class="ie-check-name">${esc(b.partyName)} ${b.tokenNo ? `• ${esc(b.tokenNo)}` : ''}${b.outlet ? ` (${esc(b.outlet)})` : ''}</div>
                     <div class="ie-check-sub">${esc(b.date)} • ${b.items.length} item(s) • Total ${fmtRs(b.total)}${b.paid > 0 ? ` • Paid ${fmtRs(b.paid)}` : ''}</div>
                   </div>
                   <span class="ie-tag due">${b.status === 'PAID' ? 'PAID' : 'DUE ' + fmtRs(b.balance)}</span>
@@ -1962,18 +1990,20 @@
               data: {
                 type: 'SALE',
                 tokenNo: b.tokenNo,
+                outlet: b.outlet || 'AVM 1',
                 date: b.date,
                 partyId,
                 partyName: b.partyName,
                 partyPhone: b.phone,
                 items: b.items,
                 subtotal: b.subtotal,
-                discount: 0,
+                discount: b.discount || 0,
                 total: b.total,
                 paid: b.paid,
                 balance: b.balance,
                 paymentMode: b.paymentMode,
                 status: b.status,
+                serviceStatus: b.status === 'PAID' ? 'READY' : 'PROCESSING',
                 note: b.note,
                 source: 'VYAPAR',
                 expireAt: safeExpireAt(b.total, b.paid, b.status),
@@ -1994,18 +2024,35 @@
             if (prog) prog.textContent = `Saving ${written} / ${ops.length} records...`;
           }
 
-          // Auto-capture highest numeric token number so next POS bill increments +1
+          // Auto-capture highest numeric token number (both shared & per-outlet) so next POS bill increments +1
           if (pv.maxTok > 0) {
             const cRef = AppDB.collections.meta.doc('counters');
+            const outMaxMap = pv.maxTokByOutlet || {};
             await AppDB.db.runTransaction(async (tx) => {
               const doc = await tx.get(cRef);
-              const cur = doc.exists ? (Number(doc.data().lastBillNo) || 0) : 0;
-              if (pv.maxTok > cur) {
-                tx.set(cRef, { lastBillNo: pv.maxTok, updatedAt: AppDB.serverTimestamp() }, { merge: true });
+              const d = doc.exists ? (doc.data() || {}) : {};
+              const cur = Number(d.lastBillNo) || 0;
+              const curByOut = (d.byOutlet && typeof d.byOutlet === 'object') ? { ...d.byOutlet } : {};
+              let changed = false;
+              const upd = { updatedAt: AppDB.serverTimestamp() };
+              if (pv.maxTok > cur) { upd.lastBillNo = pv.maxTok; changed = true; }
+              Object.keys(outMaxMap).forEach(ok => {
+                if (outMaxMap[ok] > (Number(curByOut[ok]) || 0)) {
+                  curByOut[ok] = outMaxMap[ok];
+                  changed = true;
+                }
+              });
+              if (changed) {
+                upd.byOutlet = curByOut;
+                tx.set(cRef, upd, { merge: true });
               }
             });
-            window.AppCounters = window.AppCounters || {};
+            window.AppCounters = window.AppCounters || { lastBillNo: 0, byOutlet: {} };
+            window.AppCounters.byOutlet = window.AppCounters.byOutlet || {};
             window.AppCounters.lastBillNo = Math.max(Number(window.AppCounters.lastBillNo) || 0, pv.maxTok);
+            Object.keys(outMaxMap).forEach(ok => {
+              window.AppCounters.byOutlet[ok] = Math.max(Number(window.AppCounters.byOutlet[ok]) || 0, outMaxMap[ok]);
+            });
           }
 
           toast(`Imported ${pv.bills.length} Vyapar bill(s)${pv.maxTok ? ` • Next token: ${pv.maxTok + 1}` : ''}`);
@@ -3241,8 +3288,8 @@
     }
   }
 
-  // Live Firestore listeners
-  AppDB.collections.meta.doc('dispatch_sync').onSnapshot((doc) => {
+  // Live Firestore listeners (using shared metaSync & partiesSync to avoid duplicate reads)
+  const onDispatchMetaDoc = (doc) => {
     const d = doc.exists ? (doc.data() || {}) : {};
     if (d.collectionPath && isValidCollectionPath(d.collectionPath)) {
       const changed = d.collectionPath !== state.dispatchPath;
@@ -3259,22 +3306,33 @@
       syncDispatchNow({ manual: false });
     }
     updateEntryBadges();
-  }, () => {
+  };
+  const onDispatchMetaErr = () => {
     state.metaLoaded = true;
     if (!state.unsubDispatch) attachDispatchListener(state.dispatchPath);
-  });
+  };
+  if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+    AppDB.metaSync.onDoc('dispatch_sync', onDispatchMetaDoc, onDispatchMetaErr);
+  } else {
+    AppDB.collections.meta.doc('dispatch_sync').onSnapshot(onDispatchMetaDoc, onDispatchMetaErr);
+  }
 
-  AppDB.collections.meta.doc('backup_info').onSnapshot((doc) => {
+  const onBackupInfoDoc = (doc) => {
     if (!doc.exists) return;
     const d = doc.data() || {};
     if (d.lastBackupAt) {
       try { localStorage.setItem(LAST_BACKUP_KEY, String(d.lastBackupAt)); } catch {}
       if (state.modalOpen && state.activeTab === 'backup') renderActiveTab();
     }
-  }, () => {});
+  };
+  if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+    AppDB.metaSync.onDoc('backup_info', onBackupInfoDoc);
+  } else {
+    AppDB.collections.meta.doc('backup_info').onSnapshot(onBackupInfoDoc, () => {});
+  }
 
-  AppDB.collections.parties.onSnapshot((snap) => {
-    state.latestParties = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const onPartiesUpdate = (list) => {
+    state.latestParties = Array.isArray(list) ? list.slice() : [];
     state.partiesLoaded = true;
     injectEntryButtons();
     if (state.autoSync && state.metaLoaded && state.dispatchLoaded && state.dispatchDocs.length) {
@@ -3283,5 +3341,12 @@
     if (state.pushToDispatch && state.metaLoaded && state.dispatchLoaded) {
       pushBillingPartiesToDispatch({ manual: false });
     }
-  }, () => {});
+  };
+  if (AppDB.partiesSync && typeof AppDB.partiesSync.onChange === 'function') {
+    AppDB.partiesSync.onChange(onPartiesUpdate);
+  } else {
+    AppDB.collections.parties.onSnapshot((snap) => {
+      onPartiesUpdate(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, () => {});
+  }
 })();
