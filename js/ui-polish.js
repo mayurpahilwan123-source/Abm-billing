@@ -2,32 +2,71 @@
   const LOGO_CACHE_KEY = 'avm_brand_logo';
   let currentLogoUrl = localStorage.getItem(LOGO_CACHE_KEY) || '';
 
-  // 1. Inject minimal, premium styles
+  // 1. Complete Brand Theme (Deep Navy + Brand Teal + Hanger Orange) & Elevated UI
   if (!document.getElementById('ui-polish-css')) {
     const style = document.createElement('style');
     style.id = 'ui-polish-css';
     style.textContent = `
-      /* Minimal Logo Upload Box */
+      :root {
+        --brand-navy: #062C54;
+        --brand-teal: #0097A7;
+        --brand-teal-light: #E0F7FA;
+        --brand-orange: #FF5714;
+        --brand-orange-dark: #E04306;
+        --brand-bg: #F3F9FA;
+        --brand-border: #DCECEF;
+      }
+
+      /* Global App Background & Typography */
+      body, #app-shell, .app-shell, main {
+        background-color: var(--brand-bg) !important;
+        color: var(--brand-navy);
+      }
+
+      /* Login Screen Branding */
+      #login-screen {
+        background: linear-gradient(160deg, #F3F9FA 0%, #E0F7FA 100%) !important;
+      }
+      .login-btn {
+        background: linear-gradient(135deg, var(--brand-navy) 0%, #0A417A 100%) !important;
+        color: #ffffff !important;
+        border: none !important;
+        box-shadow: 0 6px 16px rgba(6, 44, 84, 0.22) !important;
+      }
+
+      /* Header */
+      #app-shell header, header {
+        background: rgba(255, 255, 255, 0.96) !important;
+        border-bottom: 1px solid var(--brand-border) !important;
+        color: var(--brand-navy) !important;
+      }
+      #app-shell header h1, #app-shell header h2, #app-shell header .brand-name {
+        color: var(--brand-navy) !important;
+        font-weight: 700 !important;
+      }
+      #app-shell header button, #app-shell header svg {
+        color: var(--brand-navy);
+      }
+
+      /* Logo Upload Box */
       .logo-upload-box {
-        width: 38px;
-        height: 38px;
-        min-width: 38px;
-        border-radius: 10px;
-        border: 1.5px dashed #94a3b8;
-        background: #f8fafc;
-        color: #64748b;
+        width: 40px;
+        height: 40px;
+        min-width: 40px;
+        border-radius: 11px;
+        border: 1.5px dashed #7FA8B4;
+        background: #ffffff;
+        color: var(--brand-navy);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding: 0;
         cursor: pointer;
         overflow: hidden;
-        transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+        transition: all 0.15s ease;
         flex-shrink: 0;
       }
-      .logo-upload-box:active {
-        transform: scale(0.95);
-      }
+      .logo-upload-box:active { transform: scale(0.95); }
       .logo-upload-box span {
         font-size: 9px;
         font-weight: 700;
@@ -36,7 +75,7 @@
         user-select: none;
       }
       .logo-upload-box.has-logo {
-        border: 1px solid #e2e8f0;
+        border: 1px solid var(--brand-border);
         background: #ffffff;
         padding: 2px;
       }
@@ -44,15 +83,15 @@
         width: 100%;
         height: 100%;
         object-fit: contain;
-        border-radius: 7px;
+        border-radius: 8px;
         display: block;
       }
 
-      /* Logo Options Mini Modal */
+      /* Logo Modal */
       .logo-modal-bg {
         position: fixed;
         inset: 0;
-        background: rgba(15, 23, 42, 0.45);
+        background: rgba(6, 44, 84, 0.45);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -63,36 +102,32 @@
         width: 100%;
         max-width: 280px;
         background: #ffffff;
-        border-radius: 16px;
+        border-radius: 18px;
         padding: 18px;
-        box-shadow: 0 20px 40px rgba(15, 23, 42, 0.18);
+        box-shadow: 0 20px 40px rgba(6, 44, 84, 0.2);
         text-align: center;
       }
       .logo-modal-card h4 {
         margin: 0 0 14px;
         font-size: 15px;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--brand-navy);
       }
-      .logo-modal-btns {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
+      .logo-modal-btns { display: flex; flex-direction: column; gap: 8px; }
       .logo-modal-btn {
         height: 42px;
         border-radius: 10px;
-        border: 1px solid #e2e8f0;
-        background: #f8fafc;
-        color: #0f172a;
+        border: 1px solid var(--brand-border);
+        background: var(--brand-bg);
+        color: var(--brand-navy);
         font-family: inherit;
         font-size: 13.5px;
         font-weight: 600;
         cursor: pointer;
       }
       .logo-modal-btn.primary {
-        background: #0f172a;
-        border-color: #0f172a;
+        background: var(--brand-navy);
+        border-color: var(--brand-navy);
         color: #ffffff;
       }
       .logo-modal-btn.danger {
@@ -101,46 +136,161 @@
         border-color: #fecaca;
       }
 
-      /* Minimal Premium Quick Link Icons (Home & Items tabs) */
-      .ql-premium-icon {
-        width: 44px !important;
-        height: 44px !important;
-        border-radius: 13px !important;
-        background: #f8fafc !important;
-        border: 1px solid #e2e8f0 !important;
-        color: #1e293b !important;
+      /* Role Banner */
+      #role-banner-text { color: var(--brand-navy) !important; font-weight: 500; }
+
+      /* Segmented Pill Tabs (Transaction Details / Party Details) */
+      .pill-btn {
+        background: #ffffff !important;
+        color: var(--brand-navy) !important;
+        border: 1px solid var(--brand-border) !important;
+        font-weight: 600 !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
-        transition: background 0.15s ease, transform 0.12s ease !important;
+        gap: 7px !important;
+        transition: all 0.18s ease !important;
+        box-shadow: 0 2px 6px rgba(6, 44, 84, 0.04) !important;
+      }
+      .pill-btn.active {
+        background: var(--brand-navy) !important;
+        color: #ffffff !important;
+        border-color: var(--brand-navy) !important;
+        box-shadow: 0 4px 12px rgba(6, 44, 84, 0.22), inset 0 -2.5px 0 var(--brand-orange) !important;
+      }
+      .pill-tab-ico {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+      }
+
+      /* Elevated White Cards */
+      .card {
+        background: #ffffff !important;
+        border: 1px solid var(--brand-border) !important;
+        border-radius: 16px !important;
+        box-shadow: 0 4px 14px rgba(6, 44, 84, 0.05) !important;
+      }
+
+      /* Quick Links Heading Accent */
+      .ql-heading-enhanced {
+        display: flex !important;
+        align-items: center !important;
+        gap: 7px !important;
+        color: var(--brand-navy) !important;
+        font-weight: 700 !important;
+      }
+      .ql-bolt {
+        width: 15px;
+        height: 15px;
+        color: var(--brand-orange);
+        flex-shrink: 0;
+      }
+      .ql-heading-line {
+        flex: 1;
+        height: 1.5px;
+        margin-left: 8px;
+        background: linear-gradient(90deg, rgba(0, 151, 167, 0.35), rgba(255, 87, 20, 0.35), transparent);
+        border-radius: 99px;
+      }
+
+      /* Elevated Pill/Squircle Quick Link Icon Tiles */
+      .ql-premium-icon {
+        width: 56px !important;
+        height: 46px !important;
+        border-radius: 14px !important;
+        background: #ffffff !important;
+        border: 1px solid #E2EEF1 !important;
+        color: var(--brand-navy) !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        box-shadow: 0 4px 12px rgba(6, 44, 84, 0.08) !important;
+        transition: transform 0.14s ease, box-shadow 0.14s ease !important;
         position: relative !important;
-        overflow: hidden !important;
+        overflow: visible !important;
+        margin-bottom: 6px !important;
       }
       .ql-premium-icon::before,
       .ql-premium-icon::after {
         display: none !important;
         content: none !important;
       }
-      .ql-premium-icon.is-accent {
-        background: #fef2f2 !important;
-        border-color: #fecdd3 !important;
-        color: #e11d48 !important;
-      }
       button:active .ql-premium-icon {
         transform: scale(0.94);
-        background: #f1f5f9 !important;
+        box-shadow: 0 2px 6px rgba(6, 44, 84, 0.08) !important;
       }
       .ql-premium-icon svg {
-        width: 20px !important;
-        height: 20px !important;
-        stroke: currentColor !important;
-        fill: none !important;
-        stroke-width: 1.8 !important;
-        stroke-linecap: round !important;
-        stroke-linejoin: round !important;
+        width: 24px !important;
+        height: 24px !important;
         position: relative !important;
         z-index: 1 !important;
+      }
+
+      /* Search Inputs & Filter Buttons */
+      input[type="search"], input[type="text"], #item-search {
+        border-color: var(--brand-border) !important;
+        color: var(--brand-navy) !important;
+      }
+      input:focus, select:focus {
+        outline: none !important;
+        border-color: var(--brand-teal) !important;
+        box-shadow: 0 0 0 3px rgba(0, 151, 167, 0.14) !important;
+      }
+      [data-action*="filter"] {
+        color: var(--brand-navy) !important;
+        border-color: var(--brand-border) !important;
+        background: #ffffff !important;
+      }
+
+      /* Primary Floating Action Buttons (Add New Sale / Add New Item) */
+      [data-action="add-new-sale"],
+      [data-action="add-new-item"],
+      .fab, .fab-btn {
+        background: linear-gradient(135deg, var(--brand-orange) 0%, var(--brand-orange-dark) 100%) !important;
+        color: #ffffff !important;
+        border: none !important;
+        box-shadow: 0 8px 20px rgba(255, 87, 20, 0.34) !important;
+      }
+
+      /* Items Module & Filters Brand Alignment */
+      .cat-pill {
+        background: var(--brand-teal-light) !important;
+        color: var(--brand-navy) !important;
+      }
+      .f-chip.active {
+        background: var(--brand-teal) !important;
+        border-color: var(--brand-teal) !important;
+        color: #ffffff !important;
+      }
+      .btn-primary {
+        background: var(--brand-teal) !important;
+        color: #ffffff !important;
+      }
+      .item-name, .mod-title {
+        color: var(--brand-navy) !important;
+      }
+
+      /* Bottom Navigation Bar */
+      nav, .bottom-nav {
+        background: #ffffff !important;
+        border-top: 1px solid var(--brand-border) !important;
+      }
+      .nav-btn {
+        color: #64748b !important;
+      }
+      .nav-btn.active {
+        color: var(--brand-teal) !important;
+        font-weight: 600 !important;
+      }
+      .nav-btn.active svg {
+        stroke: var(--brand-teal) !important;
+      }
+
+      /* Toast */
+      .toast {
+        background: var(--brand-navy) !important;
+        color: #ffffff !important;
       }
     `;
     document.head.appendChild(style);
@@ -151,13 +301,11 @@
     const header = document.querySelector('#app-shell header') || document.querySelector('header');
     if (!header || document.getElementById('brand-logo-box')) return;
 
-    // Locate the existing AVM rhombus element inside header
     let target = null;
     const candidates = header.querySelectorAll('div, span, svg');
     for (const el of candidates) {
       if (el.textContent && el.textContent.trim().toUpperCase() === 'AVM') {
         target = el;
-        // If nested inside a small wrapper (like a rotated rhombus div), grab that wrapper
         if (el.parentElement && el.parentElement !== header && el.parentElement.textContent.trim().toUpperCase() === 'AVM') {
           target = el.parentElement;
         }
@@ -195,20 +343,16 @@
 
     async function saveLogo(dataUrl) {
       renderLogo(dataUrl);
-      if (dataUrl) {
-        localStorage.setItem(LOGO_CACHE_KEY, dataUrl);
-      } else {
-        localStorage.removeItem(LOGO_CACHE_KEY);
-      }
+      if (dataUrl) localStorage.setItem(LOGO_CACHE_KEY, dataUrl);
+      else localStorage.removeItem(LOGO_CACHE_KEY);
+
       if (window.AppDB && AppDB.collections && AppDB.collections.meta && navigator.onLine) {
         try {
           await AppDB.collections.meta.doc('branding').set(
             { logo: dataUrl || '', updatedAt: AppDB.serverTimestamp() },
             { merge: true }
           );
-          if (typeof showToast === 'function') {
-            showToast(dataUrl ? 'Logo updated' : 'Logo removed');
-          }
+          if (typeof showToast === 'function') showToast(dataUrl ? 'Logo updated' : 'Logo removed');
         } catch (err) {
           if (typeof showToast === 'function') showToast('Saved locally; sync failed');
         }
@@ -239,11 +383,8 @@
     box.addEventListener('click', () => {
       const isOwner = window.AppUser && window.AppUser.role === 'Owner';
       if (!isOwner) return;
-      if (currentLogoUrl) {
-        openLogoModal();
-      } else {
-        fileInput.click();
-      }
+      if (currentLogoUrl) openLogoModal();
+      else fileInput.click();
     });
 
     fileInput.addEventListener('change', () => {
@@ -260,10 +401,8 @@
           const canvas = document.createElement('canvas');
           canvas.width = Math.round(img.width * scale);
           canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/png', 0.9);
-          saveLogo(dataUrl);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          saveLogo(canvas.toDataURL('image/png', 0.9));
         };
         img.src = ev.target.result;
       };
@@ -272,7 +411,6 @@
 
     renderLogo(currentLogoUrl);
 
-    // Live sync logo across devices via Firestore
     if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
       AppDB.collections.meta.doc('branding').onSnapshot((doc) => {
         if (!doc.exists) return;
@@ -286,37 +424,104 @@
     }
   }
 
-  // 3. Upgrade Quick Links Icons (Home & Items Tabs) to Minimal Line SVGs
+  // 3. Add Crisp Icons to Pill Tabs (Transaction Details / Party Details)
+  function polishPillTabs() {
+    const txnIcon = '<svg class="pill-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>';
+    const partyIcon = '<svg class="pill-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="3.5"/><path d="M21 21v-2a3.5 3.5 0 0 0-2.5-3.3"/><path d="M15.5 3.7a3.5 3.5 0 0 1 0 6.6"/></svg>';
+
+    document.querySelectorAll('.pill-btn').forEach((btn) => {
+      if (btn.querySelector('.pill-tab-ico')) return;
+      const txt = btn.textContent.trim();
+      if (txt.toLowerCase().includes('transaction')) {
+        btn.innerHTML = `${txnIcon}<span>${txt}</span>`;
+      } else if (txt.toLowerCase().includes('party')) {
+        btn.innerHTML = `${partyIcon}<span>${txt}</span>`;
+      }
+    });
+  }
+
+  // 4. Custom Duotone Brand Icons (Matching Reference Style)
   const ICONS = {
-    addTxn: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>',
-    report: '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/></svg>',
-    settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
-    showAll: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
-    import: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-    export: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
-    box: '<svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
-    store: '<svg viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9v1a3 3 0 0 0 6 0V9m0 1a3 3 0 0 0 6 0V9m0 1a3 3 0 0 0 6 0V9"/><path d="M5 12v8h14v-8"/></svg>',
-    tag: '<svg viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
-    list: '<svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>'
+    // Receipt with ₹ and Orange '+' badge
+    addTxn: `<svg viewBox="0 0 28 28" fill="none">
+      <rect x="4" y="3" width="16" height="20" rx="3" stroke="#062C54" stroke-width="2" fill="#F0FAFB"/>
+      <path d="M8.5 8.5h7M8.5 11.8h7M10.5 8.5c2 0 3.2 1 3.2 2.5s-1.2 2.5-3.2 2.5h-2l4.2 4.5" stroke="#062C54" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="20.5" cy="20.5" r="5.5" fill="#FF5714" stroke="#ffffff" stroke-width="1.6"/>
+      <path d="M20.5 18v5M18 20.5h5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>`,
+
+    // Document with bar chart and Navy/Teal clock badge
+    saleReport: `<svg viewBox="0 0 28 28" fill="none">
+      <path d="M6 4.5A2.5 2.5 0 0 1 8.5 2h7.2L21 7.3V22.5a2.5 2.5 0 0 1-2.5 2.5h-10A2.5 2.5 0 0 1 6 22.5v-18Z" stroke="#062C54" stroke-width="2" fill="#F0FAFB"/>
+      <path d="M15.5 2.5V7.5H20.5" stroke="#062C54" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10 19v-4M13.5 19v-7M17 19v-2" stroke="#0097A7" stroke-width="2.1" stroke-linecap="round"/>
+      <circle cx="20.5" cy="20.5" r="5.2" fill="#062C54" stroke="#ffffff" stroke-width="1.6"/>
+      <path d="M20.5 18v2.6l1.7 1.1" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+
+    // Crisp Gear
+    settings: `<svg viewBox="0 0 28 28" fill="none">
+      <circle cx="14" cy="14" r="3.6" stroke="#062C54" stroke-width="2" fill="#E0F7FA"/>
+      <path d="M22.3 16.5a1.8 1.8 0 0 0 .36 2l.07.07a2.2 2.2 0 1 1-3.1 3.1l-.07-.07a1.8 1.8 0 0 0-2-.36 1.8 1.8 0 0 0-1.1 1.65v.1a2.2 2.2 0 0 1-4.4 0v-.1a1.8 1.8 0 0 0-1.16-1.65 1.8 1.8 0 0 0-2 .36l-.07.07a2.2 2.2 0 1 1-3.1-3.1l.07-.07a1.8 1.8 0 0 0 .36-2 1.8 1.8 0 0 0-1.65-1.1h-.1a2.2 2.2 0 0 1 0-4.4h.1a1.8 1.8 0 0 0 1.65-1.16 1.8 1.8 0 0 0-.36-2l-.07-.07a2.2 2.2 0 1 1 3.1-3.1l.07.07a1.8 1.8 0 0 0 2 .36h.08A1.8 1.8 0 0 0 11.8 4.4v-.1a2.2 2.2 0 0 1 4.4 0v.1a1.8 1.8 0 0 0 1.1 1.65 1.8 1.8 0 0 0 2-.36l.07-.07a2.2 2.2 0 1 1 3.1 3.1l-.07.07a1.8 1.8 0 0 0-.36 2v.08a1.8 1.8 0 0 0 1.65 1.1h.1a2.2 2.2 0 0 1 0 4.4h-.1a1.8 1.8 0 0 0-1.65 1.13Z" stroke="#062C54" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+
+    // Crisp Eye (Show All)
+    showAll: `<svg viewBox="0 0 28 28" fill="none">
+      <path d="M3.5 14C5.8 9.2 9.6 6.8 14 6.8S22.2 9.2 24.5 14C22.2 18.8 18.4 21.2 14 21.2S5.8 18.8 3.5 14Z" stroke="#062C54" stroke-width="2" fill="#F0FAFB" stroke-linejoin="round"/>
+      <circle cx="14" cy="14" r="3.4" fill="#062C54"/>
+      <circle cx="15.1" cy="12.9" r="1" fill="#00BCD4"/>
+    </svg>`,
+
+    // Items Tab: Import
+    import: `<svg viewBox="0 0 28 28" fill="none">
+      <path d="M5 17.5v3A2.5 2.5 0 0 0 7.5 23h13a2.5 2.5 0 0 0 2.5-2.5v-3" stroke="#062C54" stroke-width="2" stroke-linecap="round"/>
+      <path d="M14 5v11.5M9.5 12.5 14 17l4.5-4.5" stroke="#0097A7" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+
+    // Items Tab: Export
+    export: `<svg viewBox="0 0 28 28" fill="none">
+      <path d="M5 17.5v3A2.5 2.5 0 0 0 7.5 23h13a2.5 2.5 0 0 0 2.5-2.5v-3" stroke="#062C54" stroke-width="2" stroke-linecap="round"/>
+      <path d="M14 16.5V5M9.5 9.5 14 5l4.5 4.5" stroke="#FF5714" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+
+    // Items Tab: Store / Catalog
+    store: `<svg viewBox="0 0 28 28" fill="none">
+      <path d="M4.5 11 6.5 5h15l2 6" stroke="#062C54" stroke-width="2" stroke-linejoin="round" fill="#E0F7FA"/>
+      <path d="M4.5 11v1.2a3.2 3.2 0 0 0 6.3 0V11m0 1.2a3.2 3.2 0 0 0 6.4 0V11m0 1.2a3.2 3.2 0 0 0 6.3 0V11" stroke="#062C54" stroke-width="1.9"/>
+      <path d="M6.5 15v8h15v-8" stroke="#062C54" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="11.5" y="17.5" width="5" height="5.5" rx="1" fill="#FF5714"/>
+    </svg>`,
+
+    // Items Tab: Price / Rate Tag
+    tag: `<svg viewBox="0 0 28 28" fill="none">
+      <path d="M14.2 4.5H6.5A2 2 0 0 0 4.5 6.5v7.7a2 2 0 0 0 .58 1.41l8.6 8.6a2 2 0 0 0 2.83 0l7.7-7.7a2 2 0 0 0 0-2.83l-8.6-8.6a2 2 0 0 0-1.41-.58Z" stroke="#062C54" stroke-width="2" fill="#F0FAFB" stroke-linejoin="round"/>
+      <circle cx="9.8" cy="9.8" r="1.8" fill="#FF5714"/>
+    </svg>`,
+
+    // Items Tab: Package / Item Details
+    box: `<svg viewBox="0 0 28 28" fill="none">
+      <path d="M14 3.5 23 8.5v11L14 24.5 5 19.5v-11L14 3.5Z" stroke="#062C54" stroke-width="2" fill="#F0FAFB" stroke-linejoin="round"/>
+      <path d="M5.5 8.8 14 13.8l8.5-5M14 13.8v10.4" stroke="#0097A7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`
   };
 
   function pickIcon(label) {
     const t = label.toLowerCase();
-    if (t.includes('add')) return { svg: ICONS.addTxn, accent: true };
-    if (t.includes('report') || t.includes('summary') || t.includes('sale')) return { svg: ICONS.report };
-    if (t.includes('setting')) return { svg: ICONS.settings };
-    if (t.includes('show all') || t.includes('more')) return { svg: ICONS.showAll };
-    if (t.includes('import')) return { svg: ICONS.import };
-    if (t.includes('export')) return { svg: ICONS.export };
-    if (t.includes('store') || t.includes('online')) return { svg: ICONS.store };
-    if (t.includes('rate') || t.includes('price') || t.includes('bulk')) return { svg: ICONS.tag };
-    if (t.includes('stock') || t.includes('item') || t.includes('detail')) return { svg: ICONS.list};
+    if (t.includes('add')) return ICONS.addTxn;
+    if (t.includes('report') || t.includes('summary') || t.includes('sale')) return ICONS.box;
 }
 
   function polishQuickLinks() {
     const headings = document.querySelectorAll('#tab-home h2, #tab-home h3, #tab-home h4, #tab-home .card-title, #tab-items h2, #tab-items h3, #tab-items h4, #tab-items .card-title');
     headings.forEach((h) => {
       if (!h.textContent || !h.textContent.toLowerCase().includes('quick links')) return;
+
+      // Add subtle lightning icon + gradient accent line to Quick Links title
+      if (!h.classList.contains('ql-heading-enhanced')) {
+        h.classList.add('ql-heading-enhanced');
+        h.innerHTML = `<svg class="ql-bolt" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg><span>Quick Links</span><span class="ql-heading-line"></span>`;
+      }
+
       const card = h.closest('.card') || h.parentElement;
       if (!card) return;
 
@@ -324,15 +529,13 @@
         const iconBox = btn.firstElementChild;
         if (!iconBox || iconBox.tagName === 'SPAN') return;
         const label = btn.textContent.trim();
-        const { svg, accent } = pickIcon(label);
-
         iconBox.classList.add('ql-premium-icon');
-        if (accent) iconBox.classList.add('is-accent');
-        iconBox.innerHTML = svg;
+        iconBox.innerHTML = pickIcon(label);
       });
     });
   }
 
   setupLogoBox();
+  polishPillTabs();
   polishQuickLinks();
 })();
