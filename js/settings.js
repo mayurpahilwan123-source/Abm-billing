@@ -50,6 +50,7 @@
 
   let activeTab = 'staff';
   let settingsOpen = false;
+  let authConfigSynced = false;
 
   function esc(str) {
     return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -333,46 +334,111 @@
     return { userEl, pinEl };
   }
 
-  // Intercept login submit in capture phase before app.js hardcoded check
-  document.addEventListener('submit', (e) => {
-    const form = e.target;
-    if (!form || !form.closest('#login-screen')) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
+  function setLoginError(msg) {
+    const errEl = document.getElementById('login-error');
+    if (errEl) {
+      if (msg) {
+        errEl.textContent = msg;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+    }
+    if (msg) toast(msg);
+  }
 
+  function applyAuthDocData(d) {
+    if (!d || typeof d !== 'object') return;
+    if (d.ownerUsername) authConfig.ownerUsername = String(d.ownerUsername).trim().toLowerCase();
+    if (d.ownerPin) authConfig.ownerPin = String(d.ownerPin).trim();
+    if (Array.isArray(d.staffAccounts)) authConfig.staffAccounts = d.staffAccounts;
+    if (d.staffPerms && typeof d.staffPerms === 'object') {
+      authConfig.staffPerms = { ...getDefaultPerms(), ...d.staffPerms };
+      if (window.AppRoles && typeof AppRoles.setPerms === 'function') {
+        AppRoles.setPerms(authConfig.staffPerms);
+      }
+    }
+    authConfigSynced = true;
+    persistAuthCache();
+  }
+
+  function checkCredentials(uname, pin) {
+    if (uname === String(authConfig.ownerUsername || 'owner').trim().toLowerCase() && pin === String(authConfig.ownerPin || '1234').trim()) {
+      return { ok: true, user: { role: 'Owner', username: authConfig.ownerUsername, name: 'OWNER' }, msg: 'Welcome, Owner' };
+    }
+    const match = (authConfig.staffAccounts || []).find(s => String(s.username || '').trim().toLowerCase() === uname);
+    if (match) {
+      if (match.active === false) {
+        return { ok: false, error: 'Access revoked — contact Owner' };
+      }
+      if (pin === String(match.pin || '').trim()) {
+        return {
+          ok: true,
+          user: { role: 'Staff', username: match.username, name: caps(match.name || match.username), staffId: match.id },
+          msg: `Welcome, ${caps(match.name || 'STAFF')}`
+        };
+      }
+    }
+    return { ok: false, error: 'Invalid username or password/PIN' };
+  }
+
+  let loginBusy = false;
+  async function handleCustomLogin(form) {
+    if (loginBusy || !form) return;
     const { userEl, pinEl } = findLoginInputs(form);
     const uname = String(userEl ? userEl.value : '').trim().toLowerCase();
     const pin = String(pinEl ? pinEl.value : '').trim();
 
     if (!uname || !pin) {
-      toast('Enter username and password/PIN');
+      setLoginError('Enter username and password/PIN');
       return;
     }
 
-    // Check Owner
-    if (uname === String(authConfig.ownerUsername || 'owner').toLowerCase() && pin === String(authConfig.ownerPin || '1234')) {
+    let res = checkCredentials(uname, pin);
+
+    // If not matched locally (e.g. new device or updated PIN not yet synced), fetch live auth_config once
+    if (!res.ok && navigator.onLine) {
+      loginBusy = true;
+      const submitBtn = form.querySelector('.login-btn, button[type="submit"]');
+      const origTxt = submitBtn ? submitBtn.textContent : '';
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Checking...'; }
+      try {
+        const snap = await AppDB.collections.meta.doc('auth_config').get();
+        if (snap.exists) applyAuthDocData(snap.data());
+        res = checkCredentials(uname, pin);
+      } catch {}
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origTxt || 'Sign In'; }
+      loginBusy = false;
+    }
+
+    if (res.ok) {
+      setLoginError('');
       if (pinEl) pinEl.value = '';
-      applyLoggedInUser({ role: 'Owner', username: authConfig.ownerUsername, name: 'OWNER' });
-      toast('Welcome, Owner');
-      return;
+      applyLoggedInUser(res.user);
+      toast(res.msg);
+    } else {
+      setLoginError(res.error);
     }
+  }
 
-    // Check Staff accounts
-    const match = authConfig.staffAccounts.find(s => String(s.username || '').trim().toLowerCase() === uname);
-    if (match) {
-      if (match.active === false) {
-        toast('Access revoked — contact Owner');
-        return;
-      }
-      if (pin === String(match.pin || '').trim()) {
-        if (pinEl) pinEl.value = '';
-        applyLoggedInUser({ role: 'Staff', username: match.username, name: caps(match.name || match.username), staffId: match.id });
-        toast(`Welcome, ${caps(match.name || 'STAFF')}`);
-        return;
-      }
-    }
+  // Intercept BOTH Sign In button click AND form submit in capture phase before app.js hardcoded check
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('#login-screen .login-btn, #login-screen button[type="submit"]');
+    if (!btn) return;
+    const form = btn.closest('form') || document.querySelector('#login-screen form');
+    if (!form) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    handleCustomLogin(form);
+  }, true);
 
-    toast('Invalid username or password/PIN');
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form || !form.closest('#login-screen')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    handleCustomLogin(form);
   }, true);
 
   // Clear custom session on logout button click
@@ -1493,17 +1559,7 @@
   // Live Firestore listener for auth_config
   AppDB.collections.meta.doc('auth_config').onSnapshot((doc) => {
     if (!doc.exists) return;
-    const d = doc.data() || {};
-    if (d.ownerUsername) authConfig.ownerUsername = String(d.ownerUsername).trim().toLowerCase();
-    if (d.ownerPin) authConfig.ownerPin = String(d.ownerPin).trim();
-    if (Array.isArray(d.staffAccounts)) authConfig.staffAccounts = d.staffAccounts;
-    if (d.staffPerms && typeof d.staffPerms === 'object') {
-      authConfig.staffPerms = { ...getDefaultPerms(), ...d.staffPerms };
-      if (window.AppRoles && typeof AppRoles.setPerms === 'function') {
-        AppRoles.setPerms(authConfig.staffPerms);
-      }
-    }
-    persistAuthCache();
+    applyAuthDocData(doc.data() || {});
     checkActiveStaffRevocation();
     if (settingsOpen) renderSettingsBody();
   }, () => {});
