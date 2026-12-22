@@ -9,7 +9,7 @@
   let activePartyId = null;
   let stmtFrom = monthStartLocal();
   let stmtTo = todayLocal();
-  let stmtAll = false;
+  let stmtAll = true;
 
   // Idempotent Android-safe Auto-CAPS helper (preserves cursor & avoids Gboard composition glitches)
   if (!window.bindAutoCaps) {
@@ -1348,8 +1348,8 @@
 
   AppActions.register('add-new-party', () => openPartyForm(null));
   AppActions.register('add-party', () => openPartyForm(null));
-  AppActions.register('open-party', ({ id }) => { if (id) openPartyDetail(id); });
-  AppActions.register('party-statement', ({ id }) => { if (id) openPartyDetail(id); });
+  AppActions.register('open-party', ({ id }) => { if (id) { stmtAll = true; openPartyDetail(id); } });
+  AppActions.register('party-statement', ({ id }) => { if (id) { stmtAll = true; openPartyDetail(id); } });
   AppActions.register('party-take-pay', ({ id }) => {
     if (!id) return;
     if (!canReceivePay()) { showToast('Permission denied'); return; }
