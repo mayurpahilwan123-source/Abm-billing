@@ -18,7 +18,7 @@
       importExport: false, manageItems: false,
       createTxn: true, editOwnTxn: true, editAnyTxn: true, deleteTxn: true,
       receivePayment: true, createParty: true, editParty: true, deleteParty: true,
-      viewPartyDues: true, viewPartyStatement: true
+      viewPartyDues: true, viewPartyStatement: true, printTags: true
     };
   }
 
@@ -93,11 +93,11 @@
     const s = document.createElement('style');
     s.id = 'settings-module-css';
     s.textContent = `
-      .st-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+      .st-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 12px; }
       .st-tab {
-        height: 38px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
-        background: #fff; color: var(--brand-navy, #062C54);
-        font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+        min-height: 38px; padding: 4px 3px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #fff; color: var(--brand-navy, #062C54); line-height: 1.15;
+        font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
       }
       .st-tab.active {
         background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
@@ -470,7 +470,8 @@
         { key: 'editParty', label: 'Edit Customer Details', desc: 'Update customer name, phone or address' },
         { key: 'deleteParty', label: 'Delete Customers', desc: 'Remove customer from Billing app' },
         { key: 'viewPartyDues', label: 'View Individual Customer Dues', desc: 'See due balance on each customer card' },
-        { key: 'viewPartyStatement', label: 'View Party Statement', desc: 'See customer bill & payment ledger' }
+        { key: 'viewPartyStatement', label: 'View Party Statement', desc: 'See customer bill & payment ledger' },
+        { key: 'printTags', label: 'Print Dryclean Tags', desc: 'Print token tags on taffeta/label roll (zero data stored)' }
       ]
     },
     {
@@ -586,6 +587,7 @@
           <button type="button" class="st-tab" data-stt="staff">Staff &amp; PINs</button>
           <button type="button" class="st-tab" data-stt="perms">Permissions</button>
           <button type="button" class="st-tab" data-stt="shop">Shop &amp; Token</button>
+          <button type="button" class="st-tab" data-stt="printing">Printing</button>
         </div>
         <div id="st-body"></div>
       </div>
@@ -613,6 +615,7 @@
 
     if (activeTab === 'staff') renderStaffTab(host);
     else if (activeTab === 'perms') renderPermsTab(host);
+    else if (activeTab === 'printing') renderPrintingTab(host);
     else renderShopTab(host);
   }
 
@@ -777,12 +780,21 @@
     });
   }
 
+  function renderPrintingTab(host) {
+    if (window.AppTagPrinter && typeof window.AppTagPrinter.renderSettingsTab === 'function') {
+      window.AppTagPrinter.renderSettingsTab(host);
+    } else {
+      host.innerHTML = `<div class="st-card"><h4>Printing Module Missing</h4><p class="st-muted">Please include <strong>js/print-tags.js</strong> in index.html to enable token tag printing.</p></div>`;
+    }
+  }
+
   function renderShopTab(host) {
     const lastTok = Number((window.AppCounters && window.AppCounters.lastBillNo) || 0);
     const b = window.AppBranding || {};
     let draftLogo = b.logo || '';
     let draftQr = b.qrImage || '';
     let draftSign = b.signature || '';
+    let draftRemindImg = b.remindImage || '';
 
     const defaultTerms = [
       '1. Dryclean clothes require atleast 5 working days to get ready.',
@@ -814,7 +826,18 @@
       '',
       'We appreciate your business!'
     ].join('\n');
+    const defaultRemindMsg = [
+      'Hello *{name}*,',
+      '',
+      'This is a friendly reminder from *{shop}* regarding your pending balance of *{due}*.',
+      '',
+      'Unpaid Bills: {tokens}',
+      'UPI ID: {upi}',
+      '',
+      'Please pay via the attached QR or UPI at your convenience. Thank you!'
+    ].join('\n');
     const curShareMode = b.billShareMode || 'DIRECT_TEXT';
+    const curRemindMode = b.remindShareMode || 'COPY_IMAGE_DIRECT';
 
     host.innerHTML = `
       <form class="st-card" id="st-shop-form">
@@ -977,6 +1000,72 @@
       </div>
 
       <div class="st-card">
+        <h4>Payment Reminder WhatsApp Settings</h4>
+        <p class="st-muted">Used when you tap the <strong>WhatsApp</strong> remind icon next to a customer's pending amount in the Customers tab (or inside Party Detail).</p>
+
+        <div class="st-mode-list" id="st-rem-modes">
+          <label class="st-mode-opt ${curRemindMode === 'COPY_IMAGE_DIRECT' ? 'active' : ''}">
+            <input type="radio" name="st-rem-mode" value="COPY_IMAGE_DIRECT" ${curRemindMode === 'COPY_IMAGE_DIRECT' ? 'checked' : ''} />
+            <div>
+              <strong>Copy Image + Direct Chat (Like Bill Share)</strong>
+              <small>Copies your reminder image (e.g. QR) to clipboard and opens the customer's exact WhatsApp chat with your message pre-typed. Tap image on keyboard &amp; Send.</small>
+            </div>
+          </label>
+          <label class="st-mode-opt ${curRemindMode === 'SHARE_SHEET' ? 'active' : ''}">
+            <input type="radio" name="st-rem-mode" value="SHARE_SHEET" ${curRemindMode === 'SHARE_SHEET' ? 'checked' : ''} />
+            <div>
+              <strong>Image + Message (Android Share Sheet)</strong>
+              <small>Opens Android Share menu with image &amp; message attached (requires picking contact in WhatsApp).</small>
+            </div>
+          </label>
+          <label class="st-mode-opt ${curRemindMode === 'DIRECT_TEXT' ? 'active' : ''}">
+            <input type="radio" name="st-rem-mode" value="DIRECT_TEXT" ${curRemindMode === 'DIRECT_TEXT' ? 'checked' : ''} />
+            <div>
+              <strong>Direct WhatsApp Chat (Text Only)</strong>
+              <small>Opens customer's chat directly with only your custom reminder message pre-typed.</small>
+            </div>
+          </label>
+        </div>
+
+        <div class="st-field">
+          <label class="st-label">Reminder Image (e.g. UPI QR Code)</label>
+          <div class="st-img-box">
+            <div class="st-thumb" id="st-rem-thumb">${safeImgUrl(draftRemindImg) ? `<img src="${safeImgUrl(draftRemindImg)}" alt="Reminder" />` : 'IMG'}</div>
+            <div class="st-img-acts">
+              <button type="button" class="st-btn sm" id="st-rem-up">Upload Image</button>
+              <button type="button" class="st-btn sm" id="st-rem-useqr" ${safeImgUrl(draftQr) ? '' : 'style="display:none;"'}>Use Shop QR</button>
+              <button type="button" class="st-btn sm danger" id="st-rem-rm" ${draftRemindImg ? '' : 'style="display:none;"'}>Remove</button>
+            </div>
+            <input type="file" id="st-rem-file" accept="image/*" style="display:none;" />
+          </div>
+          <small style="display:block;font-size:10.5px;color:#64748b;margin-top:3px;">Tip: Tap <strong>Save Reminder</strong> after uploading or removing the image. Transparent QR PNGs get a white background when copied so they stay scannable.</small>
+        </div>
+
+        <label class="st-label">Customisable Payment Reminder Message</label>
+        <div class="st-var-chips" id="st-rem-chips">
+          <button type="button" class="st-var-chip" data-tag="{name}">+ {name}</button>
+          <button type="button" class="st-var-chip" data-tag="{due}">+ {due}</button>
+          <button type="button" class="st-var-chip" data-tag="{unpaid_bills}">+ {unpaid_bills}</button>
+          <button type="button" class="st-var-chip" data-tag="{tokens}">+ {tokens}</button>
+          <button type="button" class="st-var-chip" data-tag="{upi}">+ {upi}</button>
+          <button type="button" class="st-var-chip" data-tag="{shop}">+ {shop}</button>
+          <button type="button" class="st-var-chip" data-tag="{phone}">+ {phone}</button>
+          <button type="button" class="st-var-chip" data-tag="{address}">+ {address}</button>
+          <button type="button" class="st-var-chip" data-tag="{date}">+ {date}</button>
+        </div>
+        <textarea id="st-rem-tpl" class="st-textarea" rows="7">${esc(typeof b.remindMsgTemplate === 'string' && b.remindMsgTemplate.trim() ? b.remindMsgTemplate : defaultRemindMsg)}</textarea>
+        <div class="st-wa-preview">
+          <span class="st-wa-preview-lbl">Live Preview (Sample Customer)</span>
+          <div id="st-rem-preview"></div>
+          <div id="st-rem-img-note" style="margin-top:6px;font-size:10.5px;color:#15803D;font-weight:700;"></div>
+        </div>
+        <div class="st-row2" style="margin-bottom:0;">
+          <button type="button" class="st-btn" id="st-rem-reset">Reset Default</button>
+          <button type="button" class="st-btn orange" id="st-rem-save">Save Reminder</button>
+        </div>
+      </div>
+
+      <div class="st-card">
         <h4>Shops / Outlets (AVM 1, AVM 2...)</h4>
         <p class="st-muted">Add, rename or remove shop outlets shown right next to Token No. Tap <strong>★ Default</strong> to pre-select an outlet for new bills.</p>
         <div class="st-out-add">
@@ -1031,7 +1120,11 @@
     };
 
     wireUpload('#st-logo-up', '#st-logo-file', '#st-logo-rm', '#st-logo-thumb', 'LOGO', 220, 220, true, v => { draftLogo = v; });
-    wireUpload('#st-qr-up', '#st-qr-file', '#st-qr-rm', '#st-qr-thumb', 'QR', 280, 280, false, v => { draftQr = v; });
+    wireUpload('#st-qr-up', '#st-qr-file', '#st-qr-rm', '#st-qr-thumb', 'QR', 280, 280, false, v => {
+      draftQr = v;
+      const useQrBtn = host.querySelector('#st-rem-useqr');
+      if (useQrBtn) useQrBtn.style.display = safeImgUrl(v) ? '' : 'none';
+    });
     wireUpload('#st-sign-up', '#st-sign-file', '#st-sign-rm', '#st-sign-thumb', 'SIGN', 320, 140, true, v => { draftSign = v; });
 
     host.querySelector('#st-shop-form').onsubmit = async (e) => {
@@ -1075,7 +1168,10 @@
             qrImage: draftQr, signature: draftSign, terms,
             readyMsgTemplate: (window.AppBranding && window.AppBranding.readyMsgTemplate) || defaultReadyMsg,
             billMsgTemplate: (window.AppBranding && window.AppBranding.billMsgTemplate) || defaultBillMsg,
-            billShareMode: (window.AppBranding && window.AppBranding.billShareMode) || 'DIRECT_TEXT'
+            billShareMode: (window.AppBranding && window.AppBranding.billShareMode) || 'DIRECT_TEXT',
+            remindMsgTemplate: (window.AppBranding && window.AppBranding.remindMsgTemplate) || defaultRemindMsg,
+            remindImage: (window.AppBranding && window.AppBranding.remindImage) || '',
+            remindShareMode: (window.AppBranding && window.AppBranding.remindShareMode) || 'COPY_IMAGE_DIRECT'
           }));
         } catch {}
 
@@ -1272,6 +1368,137 @@
       } finally {
         btn.disabled = false;
         btn.textContent = 'Save Message';
+      }
+    };
+
+    // --- Payment Reminder WhatsApp Settings Handlers ---
+    const remTplEl = host.querySelector('#st-rem-tpl');
+    const remPrevEl = host.querySelector('#st-rem-preview');
+    const remImgNoteEl = host.querySelector('#st-rem-img-note');
+
+    function updateRemindPreview() {
+      if (!remTplEl || !remPrevEl) return;
+      const sampleShop = host.querySelector('#st-sh-name')?.value.trim() || b.shopName || 'Professional Laundrywala 01';
+      const sampleAddr = host.querySelector('#st-sh-addr')?.value.trim() || b.address || 'Chovisawadi, Charholi Pune';
+      const samplePhone = host.querySelector('#st-sh-phone')?.value.trim() || b.phone || '8530016003';
+      const sampleUpi = host.querySelector('#st-sh-upi')?.value.trim() || b.upiId || 'shop@okaxis';
+      const sampleVars = {
+        name: 'RAJESH PATIL',
+        customer: 'RAJESH PATIL',
+        due: '₹ 450',
+        balance: '₹ 450',
+        amount: '₹ 450',
+        unpaid_bills: '2',
+        tokens: '1632, 1634',
+        upi: sampleUpi,
+        shop: sampleShop,
+        address: sampleAddr,
+        phone: samplePhone,
+        date: '22-12-2026'
+      };
+      remPrevEl.textContent = remTplEl.value.replace(/\{\s*([a-zA-Z0-9_]+)\s*\}/g, (m, k) => {
+        const key = String(k).toLowerCase();
+        return Object.prototype.hasOwnProperty.call(sampleVars, key) ? sampleVars[key] : m;
+      });
+      if (remImgNoteEl) {
+        const selRad = host.querySelector('#st-rem-modes input[name="st-rem-mode"]:checked');
+        const mode = selRad ? selRad.value : 'COPY_IMAGE_DIRECT';
+        if (draftRemindImg && mode !== 'DIRECT_TEXT') {
+          remImgNoteEl.textContent = mode === 'COPY_IMAGE_DIRECT'
+            ? 'Image attached — will copy to clipboard when tapping Remind'
+            : 'Image attached — will open Share menu with image';
+        } else if (!draftRemindImg && mode !== 'DIRECT_TEXT') {
+          remImgNoteEl.textContent = 'No image uploaded yet — text only will be sent';
+        } else {
+          remImgNoteEl.textContent = '';
+        }
+      }
+    }
+
+    wireUpload('#st-rem-up', '#st-rem-file', '#st-rem-rm', '#st-rem-thumb', 'IMG', 580, 580, true, v => {
+      draftRemindImg = v;
+      updateRemindPreview();
+    });
+
+    const useQrBtn = host.querySelector('#st-rem-useqr');
+    if (useQrBtn) {
+      useQrBtn.onclick = () => {
+        const qrSrc = safeImgUrl(draftQr || b.qrImage || '');
+        if (!qrSrc) { toast('Upload a Shop QR first'); return; }
+        draftRemindImg = qrSrc;
+        host.querySelector('#st-rem-thumb').innerHTML = `<img src="${qrSrc}" alt="Reminder" />`;
+        host.querySelector('#st-rem-rm').style.display = '';
+        updateRemindPreview();
+        toast('Shop QR selected — tap Save Reminder');
+      };
+    }
+
+    host.querySelectorAll('#st-rem-modes input[name="st-rem-mode"]').forEach(rad => {
+      rad.onchange = () => {
+        host.querySelectorAll('#st-rem-modes .st-mode-opt').forEach(lbl => {
+          lbl.classList.toggle('active', lbl.contains(rad) && rad.checked);
+        });
+        updateRemindPreview();
+      };
+    });
+
+    if (remTplEl) {
+      remTplEl.addEventListener('input', updateRemindPreview);
+      updateRemindPreview();
+    }
+
+    host.querySelectorAll('#st-rem-chips .st-var-chip').forEach(chip => {
+      chip.onclick = () => {
+        if (!remTplEl) return;
+        const tag = chip.dataset.tag || '';
+        const start = typeof remTplEl.selectionStart === 'number' ? remTplEl.selectionStart : remTplEl.value.length;
+        const end = typeof remTplEl.selectionEnd === 'number' ? remTplEl.selectionEnd : remTplEl.value.length;
+        remTplEl.value = remTplEl.value.slice(0, start) + tag + remTplEl.value.slice(end);
+        const nextPos = start + tag.length;
+        remTplEl.focus();
+        try { remTplEl.setSelectionRange(nextPos, nextPos); } catch {}
+        updateRemindPreview();
+      };
+    });
+
+    host.querySelector('#st-rem-reset').onclick = () => {
+      if (!remTplEl) return;
+      if (!confirm('Reset Payment Reminder message back to default template?')) return;
+      remTplEl.value = defaultRemindMsg;
+      updateRemindPreview();
+    };
+
+    host.querySelector('#st-rem-save').onclick = async () => {
+      if (!AppDB.requireOnline()) return;
+      const tpl = (remTplEl ? remTplEl.value : '').trim();
+      const selRad = host.querySelector('#st-rem-modes input[name="st-rem-mode"]:checked');
+      const mode = selRad ? selRad.value : 'COPY_IMAGE_DIRECT';
+      if (!tpl) { toast('Reminder message cannot be empty'); return; }
+      const btn = host.querySelector('#st-rem-save');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      try {
+        await AppDB.collections.meta.doc('branding').set(
+          { remindMsgTemplate: tpl, remindImage: draftRemindImg, remindShareMode: mode, updatedAt: AppDB.serverTimestamp() },
+          { merge: true }
+        );
+        window.AppBranding = window.AppBranding || {};
+        window.AppBranding.remindMsgTemplate = tpl;
+        window.AppBranding.remindImage = draftRemindImg;
+        window.AppBranding.remindShareMode = mode;
+        try {
+          const cur = JSON.parse(localStorage.getItem('avm_shop_info') || '{}') || {};
+          cur.remindMsgTemplate = tpl;
+          cur.remindImage = draftRemindImg;
+          cur.remindShareMode = mode;
+          localStorage.setItem('avm_shop_info', JSON.stringify(cur));
+        } catch {}
+        toast('Payment reminder settings saved');
+      } catch {
+        toast('Failed to save reminder settings');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Reminder';
       }
     };
 
@@ -1512,9 +1739,8 @@
   ['open-settings', 'txn-settings', 'open-txn-settings'].forEach(act => {
     AppActions.register(act, () => openSettingsScreen('staff'));
   });
-  ['open-print-settings', 'open-sms-settings'].forEach(act => {
-    AppActions.register(act, () => openSettingsScreen('shop'));
-  });
+  AppActions.register('open-print-settings', () => openSettingsScreen('printing'));
+  AppActions.register('open-sms-settings', () => openSettingsScreen('shop'));
 
   function wireStaticTriggers() {
     // Wire header settings gear if it doesn't have a registered data-action
@@ -1547,7 +1773,7 @@
       card.innerHTML = `
         <div>
           <strong style="font-size:14px;color:var(--brand-navy,#062C54);">Settings: Staff, PINs &amp; Permissions</strong>
-          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Add/revoke staff • Change passwords • Toggle permissions</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Staff &amp; PINs • Permissions • Shop • Tag Printing</div>
         </div>
         <span style="font-size:18px;color:var(--brand-teal,#0097A7);font-weight:700;">›</span>
       `;

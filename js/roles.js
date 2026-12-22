@@ -29,7 +29,8 @@
     editParty: true,
     deleteParty: true,
     viewPartyDues: true,
-    viewPartyStatement: true
+    viewPartyStatement: true,
+    printTags: true
   };
 
   const STAFF_PERMS = { ...DEFAULT_STAFF_PERMS };
@@ -87,7 +88,8 @@
     // WhatsApp & Messaging
     'share-whatsapp': 'sendMessages',
     'send-bill': 'sendMessages',
-    'send-reminder': 'sendMessages'
+    'send-reminder': 'sendMessages',
+    'print-tags': 'printTags'
   };
 
   function getRole() {
@@ -159,6 +161,7 @@
       body.role-staff-no-dues .p-bal-wrap,
       body.role-staff-no-dues .pos-prev-pill { display: none !important; }
       body.role-staff-no-stmt .stmt-box { display: none !important; }
+      body.role-staff-no-print .pt-btn-tag-action { display: none !important; }
 
       /* Strict Owner-only elements (like Settings card itself) */
       body.role-staff .owner-only { display: none !important; }
@@ -228,7 +231,8 @@
       'role-staff-no-edit-party',
       'role-staff-no-pay',
       'role-staff-no-dues',
-      'role-staff-no-stmt'
+      'role-staff-no-stmt',
+      'role-staff-no-print'
     ];
     body.classList.remove(...clsList);
 
@@ -255,6 +259,7 @@
     if (!can('receivePayment')) body.classList.add('role-staff-no-pay');
     if (!can('viewPartyDues')) body.classList.add('role-staff-no-dues');
     if (!can('viewPartyStatement')) body.classList.add('role-staff-no-stmt');
+    if (!can('printTags')) body.classList.add('role-staff-no-print');
 
     const visibleTabs = 1 + (can('viewDashboard') ? 1 : 0) + (can('viewItemsTab') ? 1 : 0) + (can('viewMenuTab') ? 1 : 0);
     if (visibleTabs <= 1) body.classList.add('role-single-tab');

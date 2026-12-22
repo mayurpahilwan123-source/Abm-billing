@@ -34,6 +34,16 @@
     '',
     'Please collect at your convenience. Thank you!'
   ].join('\n');
+  const DEFAULT_REMIND_MSG = [
+    'Hello *{name}*,',
+    '',
+    'This is a friendly reminder from *{shop}* regarding your pending balance of *{due}*.',
+    '',
+    'Unpaid Bills: {tokens}',
+    'UPI ID: {upi}',
+    '',
+    'Please pay via the attached QR or UPI at your convenience. Thank you!'
+  ].join('\n');
   const DEFAULT_BILL_MSG = [
     'Thank you *{name}* for choosing *{shop}*!',
     '',
@@ -61,7 +71,10 @@
     terms: (typeof cachedShop.terms === 'string' && cachedShop.terms.trim()) ? cachedShop.terms : DEFAULT_TERMS,
     readyMsgTemplate: (typeof cachedShop.readyMsgTemplate === 'string' && cachedShop.readyMsgTemplate.trim()) ? cachedShop.readyMsgTemplate : DEFAULT_READY_MSG,
     billMsgTemplate: (typeof cachedShop.billMsgTemplate === 'string' && cachedShop.billMsgTemplate.trim()) ? cachedShop.billMsgTemplate : DEFAULT_BILL_MSG,
-    billShareMode: cachedShop.billShareMode || 'DIRECT_TEXT'
+    billShareMode: cachedShop.billShareMode || 'DIRECT_TEXT',
+    remindMsgTemplate: (typeof cachedShop.remindMsgTemplate === 'string' && cachedShop.remindMsgTemplate.trim()) ? cachedShop.remindMsgTemplate : DEFAULT_REMIND_MSG,
+    remindImage: typeof cachedShop.remindImage === 'string' ? cachedShop.remindImage : '',
+    remindShareMode: cachedShop.remindShareMode || 'COPY_IMAGE_DIRECT'
   };
 
   function persistBrandingCache() {
@@ -79,7 +92,10 @@
         terms: b.terms,
         readyMsgTemplate: b.readyMsgTemplate,
         billMsgTemplate: b.billMsgTemplate,
-        billShareMode: b.billShareMode
+        billShareMode: b.billShareMode,
+        remindMsgTemplate: b.remindMsgTemplate,
+        remindImage: b.remindImage,
+        remindShareMode: b.remindShareMode
       }));
     } catch {}
   }
@@ -4722,6 +4738,7 @@
           updatedAt: AppDB.serverTimestamp()
         };
 
+        let savedForPrint = null;
         if (isEdit) {
           await AppDB.collections.txns.doc(txn.id).update(payload);
           const updatedDoc = { ...txn, ...payload };
@@ -4734,7 +4751,8 @@
           payload.createdBy = role;
           payload.createdAt = AppDB.serverTimestamp();
           const ref = await AppDB.collections.txns.add(payload);
-          if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ id: ref.id, ...payload });
+          savedForPrint = { id: ref.id, ...payload };
+          if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(savedForPrint);
           showToast(tokenNo ? `${tokenNo} saved` : 'Saved');
         }
 
@@ -4746,6 +4764,12 @@
         } else {
           cleanupLeaveGuard(true);
           goHomeTxnTab();
+        }
+
+        if (savedForPrint && window.AppTagPrinter && AppTagPrinter.getConfig().promptAfterSaveDc && AppTagPrinter.canPrint()) {
+          if (getDryCleanQtyForTxn(savedForPrint) > 0) {
+            setTimeout(() => AppTagPrinter.openBillPrintModal(savedForPrint), 180);
+          }
         }
       } catch {
         btnSave.disabled = false;
@@ -5266,6 +5290,8 @@
     const allowEdit = !isPay && !isArchived && canEditTxn(txn);
     const allowDel = can('deleteTxn');
     const allowWa = !isPay && !isArchived && can('sendMessages');
+    const allowPrint = !isPay && can('printTags') && Boolean(window.AppTagPrinter);
+    const dcTagQty = !isPay ? getDryCleanQtyForTxn(txn) : 0;
     const allowShopEdit = can('viewHeaderSettings');
     const ymd = toYmd(txn.date || txn.createdAt);
     const b = window.AppBranding;
@@ -5413,6 +5439,7 @@
           ${bal > 0.01 ? `<button type="button" class="pos-collect-btn" id="td-collect-btn">Collect Balance (${fmtRs(bal)})</button>` : ''}
           ${allowEdit ? `<button type="button" class="btn-primary" id="td-edit-btn">Edit</button>` : ''}
           ${allowDel ? `<button type="button" class="btn-danger" id="td-del-btn">Delete</button>` : ''}
+          ${allowPrint ? `<button type="button" class="pt-btn-tag-action" id="td-print-tags-btn" style="grid-column:1/-1;">Print Dryclean Tags${dcTagQty > 0 ? ` (${dcTagQty})` : ''}</button>` : ''}
           ${allowWa ? `<button type="button" class="pos-wa-btn" id="td-wa-btn">${shouldUseBillPdf(txn) ? 'Share Bill PDF on WhatsApp (16+ items)' : 'Share Bill Photo on WhatsApp'}</button>` : ''}
         </div>
       </div>
@@ -5441,6 +5468,10 @@
         AppActions.closeScreen();
         showToast('Deleted');
       };
+    }
+    const ptBtn = document.getElementById('td-print-tags-btn');
+    if (ptBtn && window.AppTagPrinter) {
+      ptBtn.onclick = () => window.AppTagPrinter.openBillPrintModal(txn);
     }
     const wBtn = document.getElementById('td-wa-btn');
     if (wBtn) {
@@ -6176,6 +6207,7 @@
 
     const info = getDcLotStatusInfo(lot);
     const entries = Array.isArray(lot.entries) ? lot.entries : [];
+    const allowLotPrint = can('printTags') && Boolean(window.AppTagPrinter);
 
     AppActions.openScreen(`
       <div class="mod-header">
@@ -6235,6 +6267,7 @@
         </div>
 
         <div class="pos-det-actions">
+          ${allowLotPrint && info.totalPcs > 0 ? `<button type="button" class="pt-btn-tag-action" id="dcd-print-tags-btn" style="grid-column:1/-1;">Print All Lot Tags (${info.totalPcs})</button>` : ''}
           <button type="button" id="dcd-toggle-rec" style="grid-column:1/-1;height:45px;border:none;border-radius:11px;background:${info.allReceived ? '#64748B' : '#16A34A'};color:#fff;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;">
             ${info.allReceived ? 'Re-open Lot as Not Received' : '✓ Mark All Items Received'}
           </button>
@@ -6246,6 +6279,10 @@
 
     document.getElementById('dcd-back').onclick = () => { activeDcLotId = null; openDcLotsScreen(); };
     document.getElementById('dcd-edit-btn').onclick = () => openDcLotForm(lot);
+    const lotPtBtn = document.getElementById('dcd-print-tags-btn');
+    if (lotPtBtn && window.AppTagPrinter) {
+      lotPtBtn.onclick = () => window.AppTagPrinter.openLotPrintModal(lot);
+    }
 
     async function saveEntryRecPcs(idx, nextRecVal) {
       if (!AppDB.requireOnline()) return;
@@ -6663,6 +6700,15 @@
     }
     if (typeof d.billShareMode === 'string' && d.billShareMode.trim()) {
       window.AppBranding.billShareMode = d.billShareMode.trim();
+    }
+    if (typeof d.remindMsgTemplate === 'string' && d.remindMsgTemplate.trim()) {
+      window.AppBranding.remindMsgTemplate = d.remindMsgTemplate;
+    }
+    if (typeof d.remindImage === 'string') {
+      window.AppBranding.remindImage = d.remindImage;
+    }
+    if (typeof d.remindShareMode === 'string' && d.remindShareMode.trim()) {
+      window.AppBranding.remindShareMode = d.remindShareMode.trim();
     }
     persistBrandingCache();
     refreshPosUI();

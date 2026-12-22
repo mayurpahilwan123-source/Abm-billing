@@ -61,12 +61,31 @@
       .p-search-row { margin-bottom: 8px; }
       .p-search { width: 100%; height: 42px; padding: 0 13px; border-radius: 12px; border: 1px solid var(--brand-border, #DCECEF); background: #fff; font-family: inherit; font-size: 13.5px; color: var(--brand-navy, #062C54); box-sizing: border-box; }
       .p-filters { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; }
-      .party-card { cursor: pointer; padding: 13px 14px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+      .party-card { cursor: pointer; padding: 11px 12px; margin-bottom: 9px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
       .party-card:active { transform: scale(0.99); }
       .p-info { min-width: 0; flex: 1; }
-      .p-name { font-size: 14.5px; font-weight: 600; color: var(--brand-navy, #062C54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+      .p-name { font-size: 14px; font-weight: 600; color: var(--brand-navy, #062C54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
       .p-sub { font-size: 11.5px; color: #64748b; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .p-bal-wrap { text-align: right; flex-shrink: 0; }
+      .p-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+      .p-icon-row { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+      .p-sq-btn {
+        width: 31px; height: 31px; padding: 0; border-radius: 8px;
+        border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #F8FCFD; color: var(--brand-navy, #062C54);
+        display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; flex-shrink: 0;
+        transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+      }
+      .p-sq-btn:active { transform: scale(0.91); }
+      .p-sq-btn svg {
+        width: 15px; height: 15px; stroke: currentColor; fill: none;
+        stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .p-sq-btn.is-pay { background: #ECFEFF; border-color: #A5F3FC; color: #0E7490; }
+      .p-sq-btn.is-wa { background: #F0FDF4; border-color: #BBF7D0; color: #15803D; }
+      body.role-staff-no-pay .p-sq-btn.is-pay { display: none !important; }
+      body.role-staff-no-wa .p-sq-btn.is-wa { display: none !important; }
+      .p-bal-wrap { text-align: right; flex-shrink: 0; min-width: 60px; }
       .p-bal { font-size: 14.5px; font-weight: 700; }
       .p-bal.due { color: #e11d48; }
       .p-bal.adv { color: var(--brand-teal, #0097A7); }
@@ -198,6 +217,195 @@
     if (d.length === 10) return '91' + d;
     if (d.length > 10) return d;
     return '';
+  }
+  function canReceivePay() {
+    if (window.AppRoles && typeof AppRoles.can === 'function') return AppRoles.can('receivePayment');
+    return Boolean(window.AppUser && window.AppUser.role === 'Owner');
+  }
+  function canSendWa() {
+    if (window.AppRoles && typeof AppRoles.can === 'function') return AppRoles.can('sendMessages');
+    return Boolean(window.AppUser && window.AppUser.role === 'Owner');
+  }
+  const DEFAULT_REMIND_MSG = [
+    'Hello *{name}*,',
+    '',
+    'This is a friendly reminder from *{shop}* regarding your pending balance of *{due}*.',
+    '',
+    'Unpaid Bills: {tokens}',
+    'UPI ID: {upi}',
+    '',
+    'Please pay via the attached QR or UPI at your convenience. Thank you!'
+  ].join('\n');
+  function safeImgUrl(url) {
+    const s = String(url || '').trim();
+    if (s.startsWith('data:image/') || s.startsWith('https://')) return s;
+    return '';
+  }
+  function getBrandingConfig() {
+    let cached = {};
+    try { cached = JSON.parse(localStorage.getItem('avm_shop_info') || '{}') || {}; } catch { cached = {}; }
+    const b = window.AppBranding || {};
+    return {
+      shopName: b.shopName || cached.shopName || 'Professional Laundrywala',
+      address: b.address || cached.address || '',
+      phone: b.phone || cached.phone || '',
+      upiId: typeof b.upiId === 'string' && b.upiId ? b.upiId : (cached.upiId || ''),
+      remindMsgTemplate: (typeof b.remindMsgTemplate === 'string' && b.remindMsgTemplate.trim())
+        ? b.remindMsgTemplate
+        : ((typeof cached.remindMsgTemplate === 'string' && cached.remindMsgTemplate.trim()) ? cached.remindMsgTemplate : DEFAULT_REMIND_MSG),
+      remindImage: typeof b.remindImage === 'string' && b.remindImage
+        ? b.remindImage
+        : (cached.remindImage || ''),
+      remindShareMode: b.remindShareMode || cached.remindShareMode || 'COPY_IMAGE_DIRECT'
+    };
+  }
+  function buildRemindWaText(party) {
+    const b = getBrandingConfig();
+    const bal = window.getPartyBalance(party.id);
+    const unpaidBills = getUnpaidBillsForParty(party.id);
+    const tokensList = unpaidBills.map(x => x.tokenNo ? caps(x.tokenNo) : '').filter(Boolean);
+    const pName = caps(party.name || 'CUSTOMER');
+    const dueStr = bal > 0.01 ? fmtRs(bal) : (bal < -0.01 ? `₹ 0 (Advance ${fmtRs(bal)})` : '₹ 0 (PAID)');
+    const upiStr = String(b.upiId || '').trim();
+    const addrStr = String(b.address || '').trim();
+
+    let tpl = b.remindMsgTemplate || DEFAULT_REMIND_MSG;
+    const vars = {
+      name: pName,
+      customer: pName,
+      due: dueStr,
+      balance: dueStr,
+      amount: dueStr,
+      unpaid_bills: String(unpaidBills.length),
+      tokens: tokensList.join(', '),
+      upi: upiStr,
+      shop: b.shopName || 'Professional Laundrywala',
+      phone: b.phone || '',
+      address: addrStr,
+      date: fmtDate(todayLocal())
+    };
+    let msg = tpl.replace(/\{\s*([a-zA-Z0-9_]+)\s*\}/g, (match, key) => {
+      const k = String(key).toLowerCase();
+      return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : match;
+    });
+    if (!tokensList.length) msg = msg.replace(/^\s*Unpaid\s+Bills\s*:\s*$/gim, '');
+    if (!upiStr) msg = msg.replace(/^\s*UPI\s+ID\s*:\s*$/gim, '');
+    if (!addrStr) msg = msg.replace(/^\s*Address\s*:\s*$/gim, '');
+    return msg.replace(/\n{3,}/g, '\n\n').trim();
+  }
+  let _remImgCacheSrc = '';
+  let _remImgCacheBlob = null;
+  function dataUrlToPngBlob(src) {
+    if (!src) return Promise.resolve(null);
+    if (src === _remImgCacheSrc && _remImgCacheBlob) return Promise.resolve(_remImgCacheBlob);
+    return new Promise((resolve) => {
+      const img = new Image();
+      if (!src.startsWith('data:')) img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = img.naturalWidth || img.width || 500;
+          c.height = img.naturalHeight || img.height || 500;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob((blob) => {
+            if (blob) { _remImgCacheSrc = src; _remImgCacheBlob = blob; }
+            resolve(blob || null);
+          }, 'image/png');
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+  function openWhatsAppDirect(phone, messageText) {
+    const wa = waDigits(phone);
+    const txt = encodeURIComponent(messageText || '');
+    if (!wa) {
+      showToast('No phone saved — pick customer in WhatsApp');
+      window.open(`https://wa.me/?text=${txt}`, '_blank', 'noopener');
+    } else {
+      window.open(`https://wa.me/${wa}?text=${txt}`, '_blank', 'noopener');
+    }
+  }
+  async function sendPartyReminderWhatsApp(partyId) {
+    if (!canSendWa()) {
+      showToast('Owner access only');
+      return;
+    }
+    const party = window.AppParties.find(p => p.id === partyId);
+    if (!party) return;
+    const b = getBrandingConfig();
+    const phone = party.phone || '';
+    const msgText = buildRemindWaText(party);
+    const mode = b.remindShareMode || 'COPY_IMAGE_DIRECT';
+    const imgSrc = safeImgUrl(b.remindImage || '');
+
+    if (mode === 'DIRECT_TEXT') {
+      openWhatsAppDirect(phone, msgText);
+      return;
+    }
+
+    if (!imgSrc) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(msgText);
+          showToast('Message copied — opening WhatsApp chat');
+        }
+      } catch {}
+      openWhatsAppDirect(phone, msgText);
+      return;
+    }
+
+    if (mode === 'SHARE_SHEET') {
+      showToast('Preparing reminder image...');
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(msgText).catch(() => {});
+        }
+        const blob = await dataUrlToPngBlob(imgSrc);
+        if (blob && typeof File === 'function' && navigator.share) {
+          const file = new File([blob], 'Payment-Reminder-QR.png', { type: 'image/png' });
+          const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+          if (canFiles) {
+            await navigator.share({
+              files: [file],
+              title: `${b.shopName || 'Professional Laundrywala'} - Payment Reminder`,
+              text: msgText
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      openWhatsAppDirect(phone, msgText);
+      return;
+    }
+
+    // COPY_IMAGE_DIRECT (default — exact same flow as Bill Share PHOTO_CLIPBOARD)
+    showToast('Preparing reminder QR...');
+    let copiedImg = false;
+    try {
+      const blob = await dataUrlToPngBlob(imgSrc);
+      if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        copiedImg = true;
+      }
+    } catch {}
+    if (!copiedImg) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(msgText);
+        }
+      } catch {}
+    }
+    showToast(copiedImg ? 'QR/image copied! Paste from keyboard & Send' : 'Opening WhatsApp chat...');
+    openWhatsAppDirect(phone, msgText);
   }
   function tsMs(t) {
     if (!t || !t.createdAt) return 0;
@@ -419,6 +627,9 @@
       return;
     }
 
+    const cashSvg = `<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>`;
+    const waSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+
     listEl.innerHTML = filtered.map(p => {
       const m = balMeta(p.bal);
       const subParts = [p.phone, p.address ? caps(p.address) : ''].filter(Boolean);
@@ -428,9 +639,15 @@
             <div class="p-name">${esc(caps(p.name))}</div>
             <div class="p-sub">${subParts.length ? esc(subParts.join(' • ')) : 'No contact details'}</div>
           </div>
-          <div class="p-bal-wrap">
-            <div class="p-bal ${m.cls}">${fmtRs(p.bal)}</div>
-            <span class="p-badge ${m.cls}">${m.badge}</span>
+          <div class="p-right">
+            <div class="p-icon-row">
+              <button type="button" class="p-sq-btn is-pay" data-action="party-take-pay" data-id="${esc(p.id)}" title="Take Payment" aria-label="Take Payment">${cashSvg}</button>
+              <button type="button" class="p-sq-btn is-wa txn-wa-only" data-action="party-remind-wa" data-id="${esc(p.id)}" title="Send Payment Reminder" aria-label="Send Payment Reminder">${waSvg}</button>
+            </div>
+            <div class="p-bal-wrap">
+              <div class="p-bal ${m.cls}">${fmtRs(p.bal)}</div>
+              <span class="p-badge ${m.cls}">${m.badge}</span>
+            </div>
           </div>
         </article>`;
     }).join('');
@@ -963,10 +1180,7 @@
     const pName = caps(party.name);
     const pAddr = party.address ? caps(party.address) : '';
     const pNotes = party.notes ? caps(party.notes) : '';
-    const remindText = encodeURIComponent(
-      `Hello ${pName},\n\nThis is a friendly reminder from Professional Laundrywala regarding your pending balance of ${fmtRs(bal)}.\n\nThank you!`
-    );
-    const remindHref = `https://wa.me/${wa}?text=${remindText}`;
+    // Remind uses sendPartyReminderWhatsApp(party.id) with custom template + QR image
 
     AppActions.openScreen(`
       <div class="mod-header">
@@ -989,7 +1203,7 @@
 
         <div class="p-actions">
           ${callHref ? `<a class="p-act-btn" href="${callHref}">Call</a>` : `<button type="button" class="p-act-btn" disabled style="opacity:0.45;">No Phone</button>`}
-          <a class="p-act-btn wa" href="${remindHref}" target="_blank" rel="noopener">Remind</a>
+          <button type="button" class="p-act-btn wa" id="pd-remind-btn">Remind</button>
           <button type="button" class="p-act-btn pay" id="pd-pay-btn">Take Payment</button>
         </div>
 
@@ -1053,6 +1267,8 @@
     document.getElementById('pd-back-btn').onclick = () => { activePartyId = null; AppActions.closeScreen(); };
     document.getElementById('pd-edit-btn').onclick = () => openPartyForm(party);
     document.getElementById('pd-pay-btn').onclick = () => openPaymentModal(party);
+    const remBtn = document.getElementById('pd-remind-btn');
+    if (remBtn) remBtn.onclick = () => sendPartyReminderWhatsApp(party.id);
 
     document.getElementById('st-from').onchange = (e) => { stmtFrom = e.target.value || monthStartLocal(); stmtAll = false; openPartyDetail(partyId); };
     document.getElementById('st-to').onchange = (e) => { stmtTo = e.target.value || todayLocal(); stmtAll = false; openPartyDetail(partyId); };
@@ -1134,6 +1350,15 @@
   AppActions.register('add-party', () => openPartyForm(null));
   AppActions.register('open-party', ({ id }) => { if (id) openPartyDetail(id); });
   AppActions.register('party-statement', ({ id }) => { if (id) openPartyDetail(id); });
+  AppActions.register('party-take-pay', ({ id }) => {
+    if (!id) return;
+    if (!canReceivePay()) { showToast('Permission denied'); return; }
+    const party = window.AppParties.find(p => p.id === id);
+    if (party) openPaymentModal(party);
+  });
+  AppActions.register('party-remind-wa', ({ id }) => {
+    if (id) sendPartyReminderWhatsApp(id);
+  });
 
   mountContainer();
 
