@@ -1,4 +1,3 @@
-// Simple Login Accounts (Baad mein Firebase se aur workers add kar sakte hain)
 const ACCOUNTS = {
   owner: { pass: '1234', role: 'Owner' },
   staff: { pass: '1234', role: 'Staff' }
