@@ -30,13 +30,13 @@ window.AppActions = {
 let toastTimer;
 function showToast(msg) {
   const t = document.getElementById('toast');
+  if (!t) return;
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// ==================== LOGIN / LOGOUT ====================
 const loginScreen = document.getElementById('login-screen');
 const appShell = document.getElementById('app-shell');
 const loginForm = document.getElementById('login-form');
@@ -51,8 +51,7 @@ function enterApp(userObj) {
   appShell.classList.remove('hidden');
 }
 
-loginForm.addEventListener('submit', (e) => {
-  e.preventDefault();
+function doLogin() {
   const u = document.getElementById('login-user').value.trim().toLowerCase();
   const p = document.getElementById('login-pass').value.trim();
 
@@ -60,9 +59,19 @@ loginForm.addEventListener('submit', (e) => {
     loginError.classList.add('hidden');
     enterApp({ username: u, role: ACCOUNTS[u].role });
   } else {
-    loginError.textContent = 'Wrong username or password';
+    loginError.textContent = 'Invalid username or password';
     loginError.classList.remove('hidden');
   }
+}
+
+loginForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  doLogin();
+});
+
+document.querySelector('.login-btn').addEventListener('click', (e) => {
+  e.preventDefault();
+  doLogin();
 });
 
 document.getElementById('logout-btn').addEventListener('click', () => {
@@ -73,13 +82,11 @@ document.getElementById('logout-btn').addEventListener('click', () => {
   loginScreen.classList.remove('hidden');
 });
 
-// Auto-login if already signed in
 const savedUser = localStorage.getItem('avm_user');
 if (savedUser) {
   try { enterApp(JSON.parse(savedUser)); } catch { localStorage.removeItem('avm_user'); }
 }
 
-// ==================== SHELL NAVIGATION ====================
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
