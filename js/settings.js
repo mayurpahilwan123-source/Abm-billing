@@ -205,6 +205,26 @@
       }
       .st-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
       .st-img-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+      .st-var-chips {
+        display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px;
+      }
+      .st-var-chip {
+        border: 1px solid #99E1EC; background: #E6F8FB; color: #006064;
+        border-radius: 999px; padding: 4px 10px;
+        font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+        transition: transform 0.12s ease, background 0.12s ease;
+      }
+      .st-var-chip:active { transform: scale(0.94); background: #B2EBF2; }
+      .st-wa-preview {
+        background: #E7F8EC; border: 1px solid #BBE7C9; border-radius: 12px;
+        padding: 10px 12px; margin-top: 8px; margin-bottom: 10px;
+        font-size: 12px; color: #1E293B; line-height: 1.45; white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .st-wa-preview-lbl {
+        font-size: 10px; font-weight: 700; color: #15803D; text-transform: uppercase;
+        letter-spacing: 0.05em; margin-bottom: 4px; display: block;
+      }
     `;
     document.head.appendChild(s);
   }
@@ -655,6 +675,18 @@
       '2. No guarantee for stone-work, Tikli and Moti.',
       '3. Any Damage payable is 50% of cost, maximum upto Rs.1,000/-.'
     ].join('\n');
+    const defaultReadyMsg = [
+      'Hello *{name}*,',
+      '',
+      'Your clothes (Token: *{token}*) are *READY* to be collected at *{shop}*!',
+      '',
+      'Bill Total: {total}',
+      'Pending Amount: *{due}*',
+      '',
+      'Address: {address}',
+      '',
+      'Please collect at your convenience. Thank you!'
+    ].join('\n');
 
     host.innerHTML = `
       <form class="st-card" id="st-shop-form">
@@ -738,6 +770,34 @@
       </form>
 
       <div class="st-card">
+        <h4>Ready WhatsApp Message</h4>
+        <p class="st-muted">Customize the message auto-typed when you tap <strong>Ready Msg</strong>. Tap any variable tag below to insert it at your cursor.</p>
+        <div class="st-var-chips" id="st-ready-chips">
+          <button type="button" class="st-var-chip" data-tag="{name}">+ {name}</button>
+          <button type="button" class="st-var-chip" data-tag="{token}">+ {token}</button>
+          <button type="button" class="st-var-chip" data-tag="{total}">+ {total}</button>
+          <button type="button" class="st-var-chip" data-tag="{due}">+ {due}</button>
+          <button type="button" class="st-var-chip" data-tag="{paid}">+ {paid}</button>
+          <button type="button" class="st-var-chip" data-tag="{overall_due}">+ {overall_due}</button>
+          <button type="button" class="st-var-chip" data-tag="{status}">+ {status}</button>
+          <button type="button" class="st-var-chip" data-tag="{items}">+ {items}</button>
+          <button type="button" class="st-var-chip" data-tag="{date}">+ {date}</button>
+          <button type="button" class="st-var-chip" data-tag="{shop}">+ {shop}</button>
+          <button type="button" class="st-var-chip" data-tag="{address}">+ {address}</button>
+          <button type="button" class="st-var-chip" data-tag="{phone}">+ {phone}</button>
+        </div>
+        <textarea id="st-ready-tpl" class="st-textarea" rows="7">${esc(typeof b.readyMsgTemplate === 'string' && b.readyMsgTemplate.trim() ? b.readyMsgTemplate : defaultReadyMsg)}</textarea>
+        <div class="st-wa-preview">
+          <span class="st-wa-preview-lbl">Live Preview (Sample Customer)</span>
+          <div id="st-ready-preview"></div>
+        </div>
+        <div class="st-row2" style="margin-bottom:0;">
+          <button type="button" class="st-btn" id="st-ready-reset">Reset Default</button>
+          <button type="button" class="st-btn primary" id="st-ready-save">Save Message</button>
+        </div>
+      </div>
+
+      <div class="st-card">
         <h4>Token Number Counter</h4>
         <p class="st-muted">Next new bill automatically uses <strong>Last Token + 1</strong>. Change this if you want to jump to a specific token sequence.</p>
         <div class="st-row2">
@@ -816,7 +876,8 @@
           else localStorage.removeItem('avm_brand_logo');
           localStorage.setItem('avm_shop_info', JSON.stringify({
             shopName, address, phone, email, signLabel, upiId,
-            qrImage: draftQr, signature: draftSign, terms
+            qrImage: draftQr, signature: draftSign, terms,
+            readyMsgTemplate: (window.AppBranding && window.AppBranding.readyMsgTemplate) || defaultReadyMsg
           }));
         } catch {}
 
@@ -826,6 +887,94 @@
       } finally {
         btn.disabled = false;
         btn.textContent = 'Save Shop Details';
+      }
+    };
+
+    // --- Ready WhatsApp Message Template Handlers ---
+    const readyTplEl = host.querySelector('#st-ready-tpl');
+    const readyPrevEl = host.querySelector('#st-ready-preview');
+
+    function updateReadyPreview() {
+      if (!readyTplEl || !readyPrevEl) return;
+      const sampleShop = host.querySelector('#st-sh-name')?.value.trim() || b.shopName || 'Professional Laundrywala 01';
+      const sampleAddr = host.querySelector('#st-sh-addr')?.value.trim() || b.address || 'Chovisawadi, Charholi Pune';
+      const samplePhone = host.querySelector('#st-sh-phone')?.value.trim() || b.phone || '8530016003';
+      const sampleVars = {
+        name: 'RAJESH PATIL',
+        customer: 'RAJESH PATIL',
+        token: '1634',
+        total: '₹ 250',
+        paid: '₹ 100',
+        due: '₹ 150',
+        balance: '₹ 150',
+        overall_due: '₹ 350',
+        status: 'PARTIALLY PAID',
+        items: '2 SHIRT DRYCLEAN, 1 SAREE DRYCLEAN',
+        date: '22-12-2026',
+        shop: sampleShop,
+        address: sampleAddr,
+        phone: samplePhone
+      };
+      const rendered = readyTplEl.value.replace(/\{\s*([a-zA-Z0-9_]+)\s*\}/g, (m, k) => {
+        const key = String(k).toLowerCase();
+        return Object.prototype.hasOwnProperty.call(sampleVars, key) ? sampleVars[key] : m;
+      });
+      readyPrevEl.textContent = rendered;
+    }
+
+    if (readyTplEl) {
+      readyTplEl.addEventListener('input', updateReadyPreview);
+      updateReadyPreview();
+    }
+
+    host.querySelectorAll('#st-ready-chips .st-var-chip').forEach(chip => {
+      chip.onclick = () => {
+        if (!readyTplEl) return;
+        const tag = chip.dataset.tag || '';
+        const start = typeof readyTplEl.selectionStart === 'number' ? readyTplEl.selectionStart : readyTplEl.value.length;
+        const end = typeof readyTplEl.selectionEnd === 'number' ? readyTplEl.selectionEnd : readyTplEl.value.length;
+        const before = readyTplEl.value.slice(0, start);
+        const after = readyTplEl.value.slice(end);
+        readyTplEl.value = before + tag + after;
+        const nextPos = start + tag.length;
+        readyTplEl.focus();
+        try { readyTplEl.setSelectionRange(nextPos, nextPos); } catch {}
+        updateReadyPreview();
+      };
+    });
+
+    host.querySelector('#st-ready-reset').onclick = () => {
+      if (!readyTplEl) return;
+      if (!confirm('Reset Ready message back to default template?')) return;
+      readyTplEl.value = defaultReadyMsg;
+      updateReadyPreview();
+    };
+
+    host.querySelector('#st-ready-save').onclick = async () => {
+      if (!AppDB.requireOnline()) return;
+      const tpl = (readyTplEl ? readyTplEl.value : '').trim();
+      if (!tpl) { toast('Message template cannot be empty'); return; }
+      const btn = host.querySelector('#st-ready-save');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      try {
+        await AppDB.collections.meta.doc('branding').set(
+          { readyMsgTemplate: tpl, updatedAt: AppDB.serverTimestamp() },
+          { merge: true }
+        );
+        window.AppBranding = window.AppBranding || {};
+        window.AppBranding.readyMsgTemplate = tpl;
+        try {
+          const cur = JSON.parse(localStorage.getItem('avm_shop_info') || '{}') || {};
+          cur.readyMsgTemplate = tpl;
+          localStorage.setItem('avm_shop_info', JSON.stringify(cur));
+        } catch {}
+        toast('Ready message template saved');
+      } catch {
+        toast('Failed to save template');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Message';
       }
     };
 
@@ -854,8 +1003,11 @@
   }
 
   // --- Wire Header Settings Gear, Quick Links Txn Settings & Menu Card ---
-  ['open-settings', 'txn-settings', 'open-txn-settings', 'open-print-settings', 'open-sms-settings'].forEach(act => {
+  ['open-settings', 'txn-settings', 'open-txn-settings'].forEach(act => {
     AppActions.register(act, () => openSettingsScreen('staff'));
+  });
+  ['open-print-settings', 'open-sms-settings'].forEach(act => {
+    AppActions.register(act, () => openSettingsScreen('shop'));
   });
 
   function wireStaticTriggers() {

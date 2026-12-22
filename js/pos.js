@@ -22,6 +22,18 @@
     '2. No guarantee for stone-work, Tikli and Moti.',
     '3. Any Damage payable is 50% of cost, maximum upto Rs.1,000/-.'
   ].join('\n');
+  const DEFAULT_READY_MSG = [
+    'Hello *{name}*,',
+    '',
+    'Your clothes (Token: *{token}*) are *READY* to be collected at *{shop}*!',
+    '',
+    'Bill Total: {total}',
+    'Pending Amount: *{due}*',
+    '',
+    'Address: {address}',
+    '',
+    'Please collect at your convenience. Thank you!'
+  ].join('\n');
 
   window.AppBranding = {
     logo: localStorage.getItem(LOGO_CACHE_KEY) || '',
@@ -33,7 +45,8 @@
     upiId: cachedShop.upiId || '',
     qrImage: cachedShop.qrImage || '',
     signature: cachedShop.signature || '',
-    terms: (typeof cachedShop.terms === 'string' && cachedShop.terms.trim()) ? cachedShop.terms : DEFAULT_TERMS
+    terms: (typeof cachedShop.terms === 'string' && cachedShop.terms.trim()) ? cachedShop.terms : DEFAULT_TERMS,
+    readyMsgTemplate: (typeof cachedShop.readyMsgTemplate === 'string' && cachedShop.readyMsgTemplate.trim()) ? cachedShop.readyMsgTemplate : DEFAULT_READY_MSG
   };
 
   function persistBrandingCache() {
@@ -48,7 +61,8 @@
         upiId: b.upiId,
         qrImage: b.qrImage,
         signature: b.signature,
-        terms: b.terms
+        terms: b.terms,
+        readyMsgTemplate: b.readyMsgTemplate
       }));
     } catch {}
   }
@@ -2092,29 +2106,56 @@
     const shop = b.shopName || DEFAULT_SHOP_NAME;
     const liveParty = window.AppParties.find(p => p.id === txn.partyId);
     const name = caps((liveParty && liveParty.name) || txn.partyName || 'CUSTOMER');
-    const tok = txn.tokenNo ? ` (Token: ${caps(txn.tokenNo)})` : '';
+    const token = txn.tokenNo ? caps(txn.tokenNo) : '';
     const total = round2(txn.total || 0);
     const paid = round2(txn.paid || 0);
     const bal = round2(total - paid);
+    const overallBal = (txn.partyId && typeof window.getPartyBalance === 'function')
+      ? round2(window.getPartyBalance(txn.partyId))
+      : bal;
+    const st = txn.status || deriveStatus(total, paid);
+    const statusText = st === 'PAID' ? 'PAID' : (st === 'PARTIAL' ? 'PARTIALLY PAID' : 'UNPAID');
+    const itemsSummary = Array.isArray(txn.items) && txn.items.length
+      ? txn.items.map(i => `${round2(i.qty || 0)} ${caps(i.name || 'ITEM')}`).join(', ')
+      : '';
+    const dateStr = fmtDateDDMMYYYY(toYmd(txn.date || txn.createdAt));
 
-    const lines = [
-      `Hello *${name}*,`,
-      ``,
-      `Your clothes${tok} are *READY* to be collected at *${shop}*!`,
-      ``
-    ];
-    if (bal > 0.01) {
-      lines.push(`Bill Total: ${fmtRs(total)}`);
-      lines.push(`Pending Amount: *${fmtRs(bal)}*`);
-    } else if (total > 0.01) {
-      lines.push(`Bill Total: ${fmtRs(total)} (PAID)`);
+    let tpl = (typeof b.readyMsgTemplate === 'string' && b.readyMsgTemplate.trim())
+      ? b.readyMsgTemplate
+      : DEFAULT_READY_MSG;
+
+    // If token is empty, cleanly remove optional "(Token: *{token}*)" wrapper
+    if (!token) {
+      tpl = tpl.replace(/\s*\(\s*token\s*:?\s*\*?\{token\}\*?\s*\)/gi, '');
     }
-    if (b.address) {
-      lines.push(``);
-      lines.push(`Address: ${b.address}`);
+
+    const vars = {
+      name,
+      customer: name,
+      token: token || '—',
+      total: fmtRs(total),
+      paid: fmtRs(paid),
+      due: bal > 0.01 ? fmtRs(bal) : '₹ 0 (PAID)',
+      balance: bal > 0.01 ? fmtRs(bal) : '₹ 0 (PAID)',
+      overall_due: overallBal > 0.01 ? fmtRs(overallBal) : '₹ 0 (PAID)',
+      status: statusText,
+      items: itemsSummary || 'Clothes',
+      date: dateStr,
+      shop,
+      address: b.address || '',
+      phone: b.phone || ''
+    };
+
+    let msg = tpl.replace(/\{\s*([a-zA-Z0-9_]+)\s*\}/g, (match, key) => {
+      const k = String(key).toLowerCase();
+      return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : match;
+    });
+
+    // Clean up empty Address: line if address is blank
+    if (!b.address) {
+      msg = msg.replace(/^\s*Address\s*:\s*$/gim, '');
     }
-    lines.push(``, `Please collect at your convenience. Thank you!`);
-    return lines.join('\n');
+    return msg.replace(/\n{3,}/g, '\n\n').trim();
   }
 
   function sendReadyWhatsApp(txnId) {
@@ -3964,6 +4005,9 @@
     if (typeof d.qrImage === 'string') window.AppBranding.qrImage = d.qrImage;
     if (typeof d.signature === 'string') window.AppBranding.signature = d.signature;
     if (typeof d.terms === 'string') window.AppBranding.terms = d.terms;
+    if (typeof d.readyMsgTemplate === 'string' && d.readyMsgTemplate.trim()) {
+      window.AppBranding.readyMsgTemplate = d.readyMsgTemplate;
+    }
     persistBrandingCache();
     refreshPosUI();
   }, () => {});
