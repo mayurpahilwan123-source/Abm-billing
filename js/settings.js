@@ -255,6 +255,24 @@
       .st-out-mini.star { border-color: #FCD34D; background: #FEF3C7; color: #B45309; }
       .st-out-mini.star.on { background: #F59E0B; border-color: #F59E0B; color: #fff; }
       .st-out-mini.del { border-color: #FECACA; background: #FEF2F2; color: #DC2626; }
+      .st-tok-mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 10px; }
+      .st-tok-mode-btn {
+        padding: 8px 10px; border-radius: 10px; border: 1.5px solid #CBD5E1;
+        background: #F8FCFD; color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+        text-align: center; line-height: 1.25;
+      }
+      .st-tok-mode-btn.active {
+        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+      }
+      .st-out-tok-box {
+        border: 1px solid #E2EEF1; border-radius: 11px; padding: 10px 11px;
+        margin-bottom: 8px; background: #F9FCFD;
+      }
+      .st-out-tok-head {
+        display: flex; justify-content: space-between; align-items: center;
+        font-size: 12px; font-weight: 700; color: var(--brand-navy, #062C54); margin-bottom: 6px;
+      }
     `;
     document.head.appendChild(s);
   }
@@ -904,17 +922,24 @@
 
       <div class="st-card">
         <h4>Token Number Counter</h4>
-        <p class="st-muted">Next new bill automatically uses <strong>Last Token + 1</strong>. Change this if you want to jump to a specific token sequence.</p>
-        <div class="st-row2">
-          <div>
-            <label class="st-label">Last Used Token No.</label>
-            <input type="number" id="st-last-tok" class="st-input" min="0" value="${lastTok}" />
-          </div>
-          <div>
-            <label class="st-label">Next Bill Will Be</label>
-            <input type="text" id="st-next-tok" class="st-input" value="${lastTok > 0 ? lastTok + 1 : 'Set once'}" disabled style="background:#f1f5f9;font-weight:700;" />
+        <p class="st-muted">Choose whether all shops share <strong>one token series</strong> or each shop keeps a <strong>separate token series</strong>. Next new bill uses <strong>Last Token + 1</strong>.</p>
+        <div class="st-tok-mode-row" id="st-tok-mode-row">
+          <button type="button" class="st-tok-mode-btn" data-tm="SHARED">Same Series (All Shops)</button>
+          <button type="button" class="st-tok-mode-btn" data-tm="PER_OUTLET">Separate per Shop</button>
+        </div>
+        <div id="st-tok-shared-box">
+          <div class="st-row2">
+            <div>
+              <label class="st-label">Last Used Token No.</label>
+              <input type="number" id="st-last-tok" class="st-input" min="0" value="${lastTok}" />
+            </div>
+            <div>
+              <label class="st-label">Next Bill Will Be</label>
+              <input type="text" id="st-next-tok" class="st-input" value="${lastTok > 0 ? lastTok + 1 : 'Set once'}" disabled style="background:#f1f5f9;font-weight:700;" />
+            </div>
           </div>
         </div>
+        <div id="st-tok-outlet-box" style="display:none;"></div>
         <button type="button" class="st-btn primary full" id="st-save-tok">Save Token Counter</button>
       </div>
     `;
@@ -1239,6 +1264,7 @@
             await api.save(cur, out);
             toast(`Default outlet set to ${out}`);
             drawOutletsList();
+            if (tokMode === 'PER_OUTLET') renderOutletTokenInputs();
           } else if (act === 'edit') {
             const raw = prompt(`Rename "${out}" to:`, out);
             if (raw == null) return;
@@ -1250,6 +1276,7 @@
             await api.save(nextList, nextDef);
             toast(`Renamed to ${next}`);
             drawOutletsList();
+            if (tokMode === 'PER_OUTLET') renderOutletTokenInputs();
           } else if (act === 'del') {
             if (cur.length <= 1) { toast('At least one outlet is required'); return; }
             if (!confirm(`Remove outlet "${out}"? (Existing bills keep their saved label.)`)) return;
@@ -1258,6 +1285,7 @@
             await api.save(nextList, nextDef);
             toast(`Removed ${out}`);
             drawOutletsList();
+            if (tokMode === 'PER_OUTLET') renderOutletTokenInputs();
           }
         };
       });
@@ -1279,29 +1307,137 @@
         outInp.value = '';
         toast(`Added ${name}`);
         drawOutletsList();
+            if (tokMode === 'PER_OUTLET') renderOutletTokenInputs();
       };
     }
 
+    // --- Token Series Mode (Same Series vs Separate per Shop) ---
+    window.AppCounters = window.AppCounters || { lastBillNo: 0, byOutlet: {}, tokenMode: 'SHARED' };
+    if (!window.AppCounters.byOutlet || typeof window.AppCounters.byOutlet !== 'object') {
+      window.AppCounters.byOutlet = {};
+    }
+    let tokMode = (window.AppCounters.tokenMode === 'PER_OUTLET') ? 'PER_OUTLET' : 'SHARED';
+
     const tokInp = host.querySelector('#st-last-tok');
     const nextInp = host.querySelector('#st-next-tok');
-    tokInp.oninput = () => {
-      const v = parseInt(tokInp.value, 10) || 0;
-      nextInp.value = v > 0 ? String(v + 1) : 'Set once';
-    };
+    const sharedBox = host.querySelector('#st-tok-shared-box');
+    const outletBox = host.querySelector('#st-tok-outlet-box');
+
+    function getCurrentOutletList() {
+      if (window.AppOutlets && typeof window.AppOutlets.getAll === 'function') {
+        return window.AppOutlets.getAll();
+      }
+      return ['AVM 1', 'AVM 2'];
+    }
+    function getDefaultOutletName() {
+      if (window.AppOutlets && typeof window.AppOutlets.getDefault === 'function') {
+        return window.AppOutlets.getDefault();
+      }
+      return getCurrentOutletList()[0] || 'AVM 1';
+    }
+
+    function renderOutletTokenInputs() {
+      if (!outletBox) return;
+      const outs = getCurrentOutletList();
+      const defOut = getDefaultOutletName();
+      const byOut = window.AppCounters.byOutlet || {};
+      const baseShared = Number(window.AppCounters.lastBillNo) || 0;
+
+      outletBox.innerHTML = outs.map((o, idx) => {
+        const hasVal = Object.prototype.hasOwnProperty.call(byOut, o) && byOut[o] !== '' && byOut[o] != null;
+        const curVal = hasVal ? Math.max(0, parseInt(byOut[o], 10) || 0) : (o === defOut ? baseShared : 0);
+        const isDef = o === defOut;
+        return `
+          <div class="st-out-tok-box">
+            <div class="st-out-tok-head">
+              <span>${esc(o)} ${isDef ? '★ Default' : ''}</span>
+              <span style="color:#0097A7;" id="st-out-next-${idx}">Next: ${curVal > 0 ? curVal + 1 : 'Set once'}</span>
+            </div>
+            <input type="number" class="st-input st-out-tok-inp" data-tok-out="${esc(o)}" data-next-id="st-out-next-${idx}" min="0" value="${curVal}" placeholder="Last used token" />
+          </div>`;
+      }).join('');
+
+      outletBox.querySelectorAll('.st-out-tok-inp').forEach(inp => {
+        inp.oninput = () => {
+          const v = Math.max(0, parseInt(inp.value, 10) || 0);
+          const lbl = host.querySelector('#' + inp.dataset.nextId);
+          if (lbl) lbl.textContent = `Next: ${v > 0 ? v + 1 : 'Set once'}`;
+        };
+      });
+    }
+
+    function syncTokModeUI() {
+      host.querySelectorAll('#st-tok-mode-row .st-tok-mode-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tm === tokMode);
+      });
+      if (tokMode === 'PER_OUTLET') {
+        if (sharedBox) sharedBox.style.display = 'none';
+        if (outletBox) outletBox.style.display = '';
+        renderOutletTokenInputs();
+      } else {
+        if (sharedBox) sharedBox.style.display = '';
+        if (outletBox) outletBox.style.display = 'none';
+      }
+    }
+
+    host.querySelectorAll('#st-tok-mode-row .st-tok-mode-btn').forEach(b => {
+      b.onclick = () => {
+        tokMode = b.dataset.tm;
+        syncTokModeUI();
+      };
+    });
+
+    if (tokInp && nextInp) {
+      tokInp.oninput = () => {
+        const v = parseInt(tokInp.value, 10) || 0;
+        nextInp.value = v > 0 ? String(v + 1) : 'Set once';
+      };
+    }
+
+    syncTokModeUI();
 
     host.querySelector('#st-save-tok').onclick = async () => {
       if (!AppDB.requireOnline()) return;
-      const v = Math.max(0, parseInt(tokInp.value, 10) || 0);
+      const btn = host.querySelector('#st-save-tok');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+
+      const defOut = getDefaultOutletName();
+      const nextByOut = { ...(window.AppCounters.byOutlet || {}) };
+      let sharedVal = Math.max(0, parseInt(tokInp ? tokInp.value : 0, 10) || 0);
+
+      if (tokMode === 'PER_OUTLET') {
+        host.querySelectorAll('#st-tok-outlet-box .st-out-tok-inp').forEach(inp => {
+          const o = inp.dataset.tokOut;
+          const v = Math.max(0, parseInt(inp.value, 10) || 0);
+          if (o) nextByOut[o] = v;
+        });
+        sharedVal = Number(nextByOut[defOut] || sharedVal || 0);
+      } else {
+        getCurrentOutletList().forEach(o => { nextByOut[o] = sharedVal; });
+      }
+
       try {
         await AppDB.collections.meta.doc('counters').set(
-          { lastBillNo: v, updatedAt: AppDB.serverTimestamp() },
+          {
+            tokenMode: tokMode,
+            lastBillNo: sharedVal,
+            byOutlet: nextByOut,
+            updatedAt: AppDB.serverTimestamp()
+          },
           { merge: true }
         );
-        window.AppCounters = window.AppCounters || {};
-        window.AppCounters.lastBillNo = v;
-        toast(v > 0 ? `Next bill token set to ${v + 1}` : 'Token counter cleared');
+        window.AppCounters.tokenMode = tokMode;
+        window.AppCounters.lastBillNo = sharedVal;
+        window.AppCounters.byOutlet = nextByOut;
+        toast(tokMode === 'PER_OUTLET'
+          ? 'Separate per-shop token counters saved'
+          : (sharedVal > 0 ? `Shared series saved (Next: ${sharedVal + 1})` : 'Shared token counter cleared'));
       } catch {
         toast('Failed to update token counter');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Token Counter';
       }
     };
   }
