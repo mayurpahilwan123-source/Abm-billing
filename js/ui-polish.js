@@ -1,8 +1,29 @@
 (function () {
   const LOGO_CACHE_KEY = 'avm_brand_logo';
-  let currentLogoUrl = localStorage.getItem(LOGO_CACHE_KEY) || '';
+  const SHOP_CACHE_KEY = 'avm_shop_info';
 
-  // 1. Brand Theme (Deep Navy + Brand Teal + Hanger Orange) & Monotone Icon Tiles
+  let currentLogoUrl = localStorage.getItem(LOGO_CACHE_KEY) || '';
+  let currentShopName = 'Professional Laundrywala';
+  try {
+    const cached = JSON.parse(localStorage.getItem(SHOP_CACHE_KEY) || '{}') || {};
+    if (cached.shopName) currentShopName = cached.shopName;
+  } catch {}
+
+  function safeImgSrc(url) {
+    const s = String(url || '').trim();
+    if (s.startsWith('data:image/') || s.startsWith('https://')) return s;
+    return '';
+  }
+
+  // Fallback branded hanger emblem when no logo is uploaded yet
+  const FALLBACK_HANGER_SVG = `
+    <svg viewBox="0 0 64 64" width="46" height="46" fill="none">
+      <path d="M32 6L58 32L32 58L6 32L32 6Z" fill="#0097A7" fill-opacity="0.14" stroke="#0097A7" stroke-width="2.5"/>
+      <path d="M32 19a4 4 0 1 1 3.6 5.7c-.8.8-1.6 1.2-1.6 2.3v1.5" stroke="#062C54" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M16 40.5c0-1.5 1-2.8 2.4-3.4L32 30l13.6 7.1c1.4.6 2.4 1.9 2.4 3.4 0 1.4-1.1 2.5-2.5 2.5h-27c-1.4 0-2.5-1.1-2.5-2.5Z" fill="#FF5714" stroke="#062C54" stroke-width="2.2" stroke-linejoin="round"/>
+    </svg>`;
+
+  // 1. Complete Brand Theme (Deep Navy + Brand Teal + Hanger Orange) + Upgraded Login Screen
   if (!document.getElementById('ui-polish-css')) {
     const style = document.createElement('style');
     style.id = 'ui-polish-css';
@@ -23,16 +44,165 @@
         color: var(--brand-navy);
       }
 
+      /* ========== UPGRADED LOGIN SCREEN ========== */
       #login-screen {
-        background: linear-gradient(160deg, #F3F9FA 0%, #E0F7FA 100%) !important;
+        min-height: 100dvh;
+        background:
+          radial-gradient(circle at 12% 10%, rgba(0, 151, 167, 0.22) 0%, transparent 45%),
+          radial-gradient(circle at 88% 85%, rgba(255, 87, 20, 0.14) 0%, transparent 46%),
+          linear-gradient(160deg, #F3F9FA 0%, #E1F4F7 55%, #EFF8FA 100%) !important;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 18px !important;
+        box-sizing: border-box;
       }
-      .login-btn {
-        background: linear-gradient(135deg, var(--brand-navy) 0%, #0A417A 100%) !important;
+      #login-screen.hidden {
+        display: none !important;
+      }
+      .login-upgraded-card {
+        position: relative;
+        width: 100%;
+        max-width: 370px;
+        background: rgba(255, 255, 255, 0.96) !important;
+        border: 1px solid rgba(220, 236, 239, 0.95) !important;
+        border-radius: 24px !important;
+        padding: 28px 22px 24px !important;
+        box-shadow: 0 22px 48px rgba(6, 44, 84, 0.12), 0 4px 12px rgba(6, 44, 84, 0.05) !important;
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+      .login-upgraded-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 5px;
+        background: linear-gradient(90deg, var(--brand-navy) 0%, var(--brand-teal) 55%, var(--brand-orange) 100%);
+      }
+      .login-hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        margin-bottom: 22px;
+      }
+      .login-logo-frame {
+        width: 88px;
+        height: 88px;
+        border-radius: 22px;
+        background: #ffffff;
+        border: 1.5px solid var(--brand-border);
+        box-shadow: 0 10px 24px rgba(6, 44, 84, 0.11);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px;
+        box-sizing: border-box;
+        margin-bottom: 14px;
+        overflow: hidden;
+      }
+      .login-logo-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        border-radius: 14px;
+      }
+      .login-shop-title {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--brand-navy);
+        letter-spacing: -0.01em;
+        line-height: 1.25;
+      }
+      .login-portal-pill {
+        display: inline-block;
+        margin-top: 7px;
+        padding: 3px 11px;
+        border-radius: 999px;
+        background: var(--brand-teal-light);
+        color: #006978;
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .login-old-brand {
+        display: none !important;
+      }
+      #login-screen label {
+        display: block;
+        font-size: 12px !important;
+        font-weight: 600 !important;
+        color: #475569 !important;
+        margin-bottom: 6px !important;
+      }
+      #login-screen input,
+      #login-screen select {
+        width: 100%;
+        height: 46px !important;
+        border-radius: 12px !important;
+        border: 1.5px solid #D3E6EA !important;
+        background: #F9FCFD !important;
+        color: var(--brand-navy) !important;
+        font-family: inherit !important;
+        font-size: 14.5px !important;
+        font-weight: 500 !important;
+        padding: 0 14px !important;
+        box-sizing: border-box !important;
+        transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease !important;
+      }
+      #login-screen input:focus,
+      #login-screen select:focus {
+        background: #ffffff !important;
+        border-color: var(--brand-teal) !important;
+        box-shadow: 0 0 0 3.5px rgba(0, 151, 167, 0.15) !important;
+        outline: none !important;
+      }
+      #login-screen .login-btn,
+      #login-screen button[type="submit"] {
+        width: 100%;
+        height: 48px !important;
+        margin-top: 8px;
+        border-radius: 13px !important;
+        background: linear-gradient(135deg, var(--brand-navy-light) 0%, var(--brand-navy) 100%) !important;
         color: #ffffff !important;
         border: none !important;
-        box-shadow: 0 6px 16px rgba(6, 44, 84, 0.22) !important;
+        font-family: inherit !important;
+        font-size: 15px !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+        box-shadow: 0 8px 20px rgba(6, 44, 84, 0.24), inset 0 -2.5px 0 var(--brand-orange) !important;
+        transition: transform 0.13s ease, box-shadow 0.13s ease !important;
+      }
+      #login-screen .login-btn:active,
+      #login-screen button[type="submit"]:active {
+        transform: scale(0.98);
+      }
+      .login-footer-note {
+        margin-top: 16px;
+        text-align: center;
+        font-size: 11px;
+        color: #64748b;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+      .login-footer-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #16a34a;
+        display: inline-block;
       }
 
+      /* ========== APP HEADER & LOGO ========== */
       #app-shell header, header {
         background: rgba(255, 255, 255, 0.96) !important;
         border-bottom: 1px solid var(--brand-border) !important;
@@ -46,7 +216,6 @@
         color: var(--brand-navy);
       }
 
-      /* Logo Upload Box */
       .logo-upload-box {
         width: 40px;
         height: 40px;
@@ -85,7 +254,6 @@
         display: block;
       }
 
-      /* Logo Modal */
       .logo-modal-bg {
         position: fixed;
         inset: 0;
@@ -286,7 +454,76 @@
     document.head.appendChild(style);
   }
 
-  // 2. Replace AVM Rhombus with Uploadable Logo Box
+  // Helper to update logo & shop name everywhere (header + login screen)
+  function renderLoginBrand() {
+    const logoBox = document.getElementById('login-brand-logo');
+    const titleEl = document.getElementById('login-brand-title');
+    if (logoBox) {
+      const safeUrl = safeImgSrc(currentLogoUrl);
+      if (safeUrl) {
+        logoBox.innerHTML = `<img src="${safeUrl}" alt="Logo" />`;
+      } else {
+        logoBox.innerHTML = FALLBACK_HANGER_SVG;
+      }
+    }
+    if (titleEl) {
+      titleEl.textContent = currentShopName || 'Professional Laundrywala';
+    }
+  }
+
+  function renderHeaderLogo() {
+    const box = document.getElementById('brand-logo-box');
+    if (!box) return;
+    const safeUrl = safeImgSrc(currentLogoUrl);
+    if (safeUrl) {
+      box.classList.add('has-logo');
+      box.innerHTML = `<img src="${safeUrl}" alt="Logo" />`;
+    } else {
+      box.classList.remove('has-logo');
+      box.innerHTML = '<span>LOGO</span>';
+    }
+  }
+
+  // 2. Upgrade Login Screen (keeps all existing form inputs & listeners intact)
+  function polishLoginScreen() {
+    const loginScreen = document.getElementById('login-screen');
+    if (!loginScreen || document.getElementById('login-brand-hero')) return;
+
+    const card = loginScreen.querySelector('.login-card, .card, .auth-card') ||
+      (loginScreen.querySelector('form') ? loginScreen.querySelector('form').parentElement : null) ||
+      loginScreen.firstElementChild;
+    if (!card) return;
+
+    card.classList.add('login-upgraded-card');
+
+    // Hide old plain brand elements inside card (without touching form, inputs, or buttons)
+    Array.from(card.children).forEach((child) => {
+      if (child.tagName === 'FORM' || child.querySelector('form, input, select')) return;
+      child.classList.add('login-old-brand');
+    });
+
+    const hero = document.createElement('div');
+    hero.id = 'login-brand-hero';
+    hero.className = 'login-hero';
+    hero.innerHTML = `
+      <div class="login-logo-frame" id="login-brand-logo"></div>
+      <h1 class="login-shop-title" id="login-brand-title">Professional Laundrywala</h1>
+      <span class="login-portal-pill">Billing &amp; Khata Portal</span>
+    `;
+    card.prepend(hero);
+
+    if (!document.getElementById('login-footer-note')) {
+      const foot = document.createElement('div');
+      foot.id = 'login-footer-note';
+      foot.className = 'login-footer-note';
+      foot.innerHTML = `<span class="login-footer-dot"></span><span>Live Cloud Sync Enabled</span>`;
+      card.appendChild(foot);
+    }
+
+    renderLoginBrand();
+  }
+
+  // 3. Replace AVM Rhombus in Header with Uploadable Logo Box
   function setupLogoBox() {
     const header = document.querySelector('#app-shell header') || document.querySelector('header');
     if (!header || document.getElementById('brand-logo-box')) return;
@@ -319,19 +556,10 @@
     target.replaceWith(box);
     header.appendChild(fileInput);
 
-    function renderLogo(url) {
-      currentLogoUrl = url || '';
-      if (currentLogoUrl) {
-        box.classList.add('has-logo');
-        box.innerHTML = `<img src="${currentLogoUrl}" alt="Logo" />`;
-      } else {
-        box.classList.remove('has-logo');
-        box.innerHTML = '<span>LOGO</span>';
-      }
-    }
-
     async function saveLogo(dataUrl) {
-      renderLogo(dataUrl);
+      currentLogoUrl = dataUrl || '';
+      renderHeaderLogo();
+      renderLoginBrand();
       if (dataUrl) localStorage.setItem(LOGO_CACHE_KEY, dataUrl);
       else localStorage.removeItem(LOGO_CACHE_KEY);
 
@@ -385,7 +613,7 @@
       reader.onload = (ev) => {
         const img = new Image();
         img.onload = () => {
-          const maxSide = 180;
+          const maxSide = 220;
           const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
           const canvas = document.createElement('canvas');
           canvas.width = Math.round(img.width * scale);
@@ -398,22 +626,10 @@
       reader.readAsDataURL(file);
     });
 
-    renderLogo(currentLogoUrl);
-
-    if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
-      AppDB.collections.meta.doc('branding').onSnapshot((doc) => {
-        if (!doc.exists) return;
-        const remoteLogo = doc.data().logo || '';
-        if (remoteLogo !== currentLogoUrl) {
-          if (remoteLogo) localStorage.setItem(LOGO_CACHE_KEY, remoteLogo);
-          else localStorage.removeItem(LOGO_CACHE_KEY);
-          renderLogo(remoteLogo);
-        }
-      }, () => {});
-    }
+    renderHeaderLogo();
   }
 
-  // 3. Pill Tab Icons
+  // 4. Pill Tab Icons
   function polishPillTabs() {
     const txnIcon = '<svg class="pill-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>';
     const partyIcon = '<svg class="pill-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="3.5"/><path d="M21 21v-2a3.5 3.5 0 0 0-2.5-3.3"/><path d="M15.5 3.7a3.5 3.5 0 0 1 0 6.6"/></svg>';
@@ -429,7 +645,7 @@
     });
   }
 
-  // 4. Crisp White Icons for Monotone Boxes
+  // 5. Crisp White Icons for Monotone Boxes
   const WHITE_ICONS = {
     addTxn: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>',
     saleReport: '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>',
@@ -452,7 +668,6 @@
   }
 
   function polishQuickLinks() {
-    // Match ANY element inside Home or Items whose exact text is "Quick Links"
     const allEls = document.querySelectorAll('#tab-home *, #tab-items *');
     allEls.forEach((el) => {
       if (el.children.length > 0) return;
@@ -483,6 +698,25 @@
     });
   }
 
+  // 6. Live Firebase branding sync (feeds BOTH Header logo & Login screen logo/name)
+  if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
+    AppDB.collections.meta.doc('branding').onSnapshot((doc) => {
+      if (!doc.exists) return;
+      const d = doc.data() || {};
+      if (typeof d.logo === 'string') {
+        currentLogoUrl = d.logo;
+        if (d.logo) localStorage.setItem(LOGO_CACHE_KEY, d.logo);
+        else localStorage.removeItem(LOGO_CACHE_KEY);
+      }
+      if (typeof d.shopName === 'string' && d.shopName.trim()) {
+        currentShopName = d.shopName.trim();
+      }
+      renderHeaderLogo();
+      renderLoginBrand();
+    }, () => {});
+  }
+
+  polishLoginScreen();
   setupLogoBox();
   polishPillTabs();
   polishQuickLinks();

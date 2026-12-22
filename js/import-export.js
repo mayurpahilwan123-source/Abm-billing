@@ -262,6 +262,99 @@
         padding: 13px 14px; margin-bottom: 10px; cursor: pointer;
         background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 14px;
       }
+      .ie-sheet-icon-btn {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 6px !important;
+        background: transparent !important;
+        border: none !important;
+        padding: 6px 2px !important;
+        cursor: pointer !important;
+        font-family: inherit !important;
+        text-align: center !important;
+      }
+      .ie-sheet-ico-outer {
+        padding: 4px;
+        border-radius: 16px;
+        background: #EEF6F8;
+        border: 1px solid #DCECEF;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.14s ease;
+      }
+      .ie-sheet-icon-btn:active .ie-sheet-ico-outer { transform: scale(0.93); }
+      .ie-sheet-ico-inner {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        background: linear-gradient(145deg, #00ACC1 0%, #007E8C 100%);
+        color: #fff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 10px rgba(0,151,167,0.25);
+      }
+      .ie-sheet-ico-inner svg {
+        width: 20px; height: 20px; stroke: #fff; fill: none;
+        stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .ie-sheet-ico-lbl {
+        font-size: 11.5px; font-weight: 600; color: var(--brand-navy, #062C54);
+        line-height: 1.2; text-align: center;
+      }
+      .ie-today-strip {
+        grid-column: 1 / -1;
+        width: 100%;
+        box-sizing: border-box;
+        margin-top: 12px;
+        padding: 10px 13px;
+        border-radius: 13px;
+        background: #F3F9FA;
+        border: 1px solid #DCECEF;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .ie-today-strip:active { background: #E6F4F6; }
+      .ie-today-text strong {
+        display: block; font-size: 13px; font-weight: 700; color: var(--brand-navy, #062C54);
+      }
+      .ie-today-text small {
+        display: block; font-size: 11px; color: #64748b; margin-top: 1px;
+      }
+      .ie-switch {
+        position: relative;
+        width: 46px;
+        height: 26px;
+        border-radius: 999px;
+        background: #CBD5E1;
+        flex-shrink: 0;
+        transition: background 0.18s ease;
+      }
+      .ie-switch::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 2px 5px rgba(6,44,84,0.22);
+        transition: transform 0.18s ease;
+      }
+      .ie-switch.is-on {
+        background: var(--brand-teal, #0097A7);
+      }
+      .ie-switch.is-on::after {
+        transform: translateX(20px);
+      }
     `;
     document.head.appendChild(st);
   }
@@ -1676,21 +1769,16 @@
     if (homeSheetUsesHidden) sheet.classList.add('hidden');
   }
 
-  function syncTodayToggleLabel(btn) {
-    if (!btn) return;
+  function syncTodayToggleUI(strip) {
+    if (!strip) return;
     const isVis = window.AppTodaySummary ? window.AppTodaySummary.isVisible() : (localStorage.getItem('avm_show_today_strip') === '1');
-    const lbl = btn.querySelector('.ie-today-lbl');
-    if (lbl) lbl.textContent = isVis ? "Hide Today's Billed / Collected" : "Show Today's Billed / Collected";
-    const pill = btn.querySelector('.ie-today-pill');
-    if (pill) {
-      pill.textContent = isVis ? 'ON' : 'OFF';
-      pill.style.background = isVis ? '#dcfce7' : '#e2e8f0';
-      pill.style.color = isVis ? '#15803d' : '#475569';
-    }
+    const sw = strip.querySelector('.ie-switch');
+    if (sw) sw.classList.toggle('is-on', isVis);
+    const sub = strip.querySelector('.ie-today-sub');
+    if (sub) sub.textContent = isVis ? 'Visible on Home screen' : 'Hidden on Home screen';
   }
 
   function injectIntoShowAllSheet() {
-    // Strictly select the bottom sheet modal by ID — NEVER the [data-sheet] trigger button in Quick Links
     const sheet = document.getElementById('sheet-home-more');
     if (!sheet || sheet.tagName === 'BUTTON' || sheet.closest('#tab-home')) return;
 
@@ -1698,34 +1786,45 @@
       homeSheetUsesHidden = sheet.classList.contains('hidden');
     }
 
-    // Remove any stray buttons if previously injected outside the sheet
-    ['ie-sheet-sync-btn', 'ie-sheet-today-btn', 'ie-sheet-extras'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el && !sheet.contains(el)) el.remove();
+    // Remove any old stacked wrapper if present
+    const oldWrap = document.getElementById('ie-sheet-extras');
+    if (oldWrap) oldWrap.remove();
+
+    // Locate the existing icon grid inside #sheet-home-more and the inner sheet card/panel
+    const existingBtn = Array.from(sheet.querySelectorAll('button')).find((b) => {
+      if (b.id && b.id.startsWith('ie-')) return false;
+      if (b.matches('[data-close-sheet], .sheet-close, .modal-close, .close-btn')) return false;
+      const txt = (b.textContent || '').trim();
+      if (!txt || txt === '✕' || txt === '×') return false;
+      return true;
     });
 
-    const target = sheet.querySelector('.sheet-body, .sheet-list, .sheet-content, .sheet-panel, .sheet-card') || sheet;
-    let wrap = document.getElementById('ie-sheet-extras');
-    if (!wrap) {
-      wrap = document.createElement('div');
-      wrap.id = 'ie-sheet-extras';
-      wrap.className = 'role-hide-staff';
-      wrap.style.cssText = 'margin-top:10px;padding-top:10px;border-top:1px solid #e2eef1;';
-      target.appendChild(wrap);
+    const iconGrid = existingBtn
+      ? existingBtn.parentElement
+      : (sheet.querySelector('.sheet-grid, .ql-grid, .sheet-body, .sheet-list, .sheet-content') || sheet.firstElementChild || sheet);
+
+    // Walk up from iconGrid to find the inner sheet panel (direct child of #sheet-home-more)
+    let sheetPanel = iconGrid;
+    while (sheetPanel && sheetPanel.parentElement && sheetPanel.parentElement !== sheet) {
+      sheetPanel = sheetPanel.parentElement;
+    }
+    if (!sheetPanel || sheetPanel === sheet) {
+      sheetPanel = sheet.firstElementChild || sheet;
     }
 
+    // 1) Add "Sync & Import" as an icon tile inside the exact same icon grid
     if (!document.getElementById('ie-sheet-sync-btn')) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = 'ie-sheet-sync-btn';
-      btn.className = 'ie-menu-card role-hide-staff';
-      btn.style.cssText = 'width:100%;text-align:left;margin:0 0 8px;padding:11px 13px;';
+      btn.className = 'ie-sheet-icon-btn role-hide-staff';
       btn.innerHTML = `
-        <div>
-          <strong style="font-size:13.5px;color:var(--brand-navy,#062C54);">Sync &amp; Import (Firebase / Contacts / Vyapar)</strong>
-          <div style="font-size:11px;color:#64748b;margin-top:2px;">Auto Dispatch sync • Bulk CSV &amp; Contacts</div>
+        <div class="ie-sheet-ico-outer">
+          <div class="ie-sheet-ico-inner">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </div>
         </div>
-        <span style="font-size:18px;color:var(--brand-teal,#0097A7);font-weight:700;">›</span>
+        <span class="ie-sheet-ico-lbl">Sync &amp; Import</span>
       `;
       btn.onclick = (e) => {
         e.preventDefault();
@@ -1733,23 +1832,25 @@
         closeHomeMoreSheet(sheet);
         openSyncScreen('dispatch');
       };
-      wrap.appendChild(btn);
+      iconGrid.appendChild(btn);
     }
 
-    if (!document.getElementById('ie-sheet-today-btn')) {
-      const tBtn = document.createElement('button');
-      tBtn.type = 'button';
-      tBtn.id = 'ie-sheet-today-btn';
-      tBtn.className = 'ie-menu-card role-hide-staff';
-      tBtn.style.cssText = 'width:100%;text-align:left;margin:0;padding:11px 13px;';
-      tBtn.innerHTML = `
-        <div>
-          <strong class="ie-today-lbl" style="font-size:13.5px;color:var(--brand-navy,#062C54);">Show Today's Billed / Collected</strong>
-          <div style="font-size:11px;color:#64748b;margin-top:2px;">Show or hide the summary strip on Home screen</div>
+    // 2) Add "Today's Billed / Collected" as a sleek full-width ON/OFF toggle strip below the icons
+    let strip = document.getElementById('ie-sheet-today-btn');
+    if (!strip) {
+      strip = document.createElement('div');
+      strip.id = 'ie-sheet-today-btn';
+      strip.className = 'ie-today-strip role-hide-staff';
+      strip.setAttribute('role', 'switch');
+      strip.setAttribute('tabindex', '0');
+      strip.innerHTML = `
+        <div class="ie-today-text">
+          <strong>Today's Billed / Collected</strong>
+          <small class="ie-today-sub">Hidden on Home screen</small>
         </div>
-        <span class="ie-today-pill" style="font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:#e2e8f0;color:#475569;">OFF</span>
+        <div class="ie-switch" aria-hidden="true"></div>
       `;
-      tBtn.onclick = (e) => {
+      strip.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
         let nowVis;
@@ -1758,29 +1859,30 @@
         } else {
           nowVis = localStorage.getItem('avm_show_today_strip') !== '1';
           localStorage.setItem('avm_show_today_strip', nowVis ? '1' : '0');
-          const strip = document.getElementById('pos-today-summary');
-          if (strip) strip.classList.toggle('is-hidden', !nowVis);
+          const sumEl = document.getElementById('pos-today-summary');
+          if (sumEl) sumEl.classList.toggle('is-hidden', !nowVis);
         }
-        syncTodayToggleLabel(tBtn);
-        closeHomeMoreSheet(sheet);
-        toast(nowVis ? "Today's summary shown on Home" : "Today's summary hidden");
+        syncTodayToggleUI(strip);
+        toast(nowVis ? "Today's summary ON" : "Today's summary OFF");
       };
-      wrap.appendChild(tBtn);
+      // Place directly inside the sheet panel right after the iconGrid
+      if (iconGrid !== sheetPanel && iconGrid.parentElement) {
+        iconGrid.after(strip);
+      } else {
+        sheetPanel.appendChild(strip);
+      }
     }
-    syncTodayToggleLabel(document.getElementById('ie-sheet-today-btn'));
+    syncTodayToggleUI(strip);
   }
 
   function injectEntryButtons() {
-    // Clean up old clutter strips if present
     const oldHome = document.getElementById('ie-home-strip');
     if (oldHome) oldHome.remove();
     const oldParty = document.getElementById('ie-party-strip');
     if (oldParty) oldParty.remove();
 
-    // Put Sync & Import + Show/Hide Today Summary inside Home "Show All" bottom sheet
     injectIntoShowAllSheet();
 
-    // Keep Menu tab card for quick Owner access
     const menuTab = document.getElementById('tab-menu');
     if (menuTab && !document.getElementById('ie-menu-card')) {
       const card = document.createElement('div');
