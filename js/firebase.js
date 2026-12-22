@@ -360,6 +360,57 @@ const dcLotsSync = (function () {
   };
 })();
 
+// Centralized Shared Listener for billing_meta docs (branding, outlets, counters, dc_partners, auth_config)
+// Prevents pos.js, settings.js, roles.js, and ui-polish.js from opening duplicate onSnapshot listeners.
+const metaCol = db.collection('billing_meta');
+const metaSync = (function () {
+  const docs = new Map(); // docId -> { started, data, exists, listeners: Set, errListeners: Set }
+
+  function ensure(docId) {
+    if (!docs.has(docId)) {
+      docs.set(docId, {
+        started: false,
+        exists: false,
+        data: null,
+        listeners: new Set(),
+        errListeners: new Set()
+      });
+    }
+    return docs.get(docId);
+  }
+
+  return {
+    onDoc(docId, cb, onErr) {
+      if (!docId || typeof cb !== 'function') return () => {};
+      const entry = ensure(docId);
+      entry.listeners.add(cb);
+      if (typeof onErr === 'function') entry.errListeners.add(onErr);
+
+      if (entry.started && entry.exists && entry.data) {
+        try { cb({ exists: true, data: () => entry.data }); } catch {}
+      }
+      if (!entry.started) {
+        entry.started = true;
+        metaCol.doc(docId).onSnapshot((doc) => {
+          entry.exists = doc.exists;
+          entry.data = doc.exists ? (doc.data() || {}) : null;
+          entry.listeners.forEach(fn => {
+            try { fn(doc); } catch {}
+          });
+        }, (err) => {
+          entry.errListeners.forEach(fn => {
+            try { fn(err); } catch {}
+          });
+        });
+      }
+      return () => {
+        entry.listeners.delete(cb);
+        if (onErr) entry.errListeners.delete(onErr);
+      };
+    }
+  };
+})();
+
 window.AppDB = {
   db,
   collections: {
@@ -373,6 +424,7 @@ window.AppDB = {
   syncWindowDays: SYNC_WINDOW_DAYS,
   txnsSync,
   dcLotsSync,
+  metaSync,
 
   serverTimestamp() {
     return firebase.firestore.FieldValue.serverTimestamp();

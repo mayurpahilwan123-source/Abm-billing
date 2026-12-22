@@ -3126,7 +3126,12 @@
               : (key === defOutlet ? (Number(d.lastBillNo) || 0) : 0);
 
             if (!isEdit && !manuallyEdited && dbOutLast >= parsedNum) {
-              return { conflict: true, takenLast: dbOutLast };
+              const reservedNext = dbOutLast + 1;
+              curByOut[key] = reservedNext;
+              const updConflict = { byOutlet: curByOut, updatedAt: AppDB.serverTimestamp() };
+              if (key === defOutlet) updConflict.lastBillNo = Math.max(Number(d.lastBillNo) || 0, reservedNext);
+              tx.set(ref, updConflict, { merge: true });
+              return { conflict: true, takenLast: dbOutLast, reservedNext };
             }
 
             const nextMax = Math.max(dbOutLast, parsedNum);
@@ -3137,8 +3142,10 @@
             return { conflict: false, assigned: nextMax };
           });
           const res = await withTimeout(txPromise, BG_WRITE_TIMEOUT_MS);
-          if (res && !res.conflict && res.assigned > 0) {
+          if (res && res.assigned > 0) {
             bumpLocalCounter(key, res.assigned);
+          } else if (res && res.reservedNext > 0) {
+            bumpLocalCounter(key, res.reservedNext);
           }
           resolve(res || { conflict: false });
         } catch (err) {
@@ -3463,20 +3470,17 @@
           if (!res || res.skipped) return;
           if (job.writeFailed) return;
           if (res.conflict && !showedLocalDup) {
-            const nextFree = Math.max(Number(res.takenLast) || 0, getMaxExistingTokenNum(job.outlet)) + 1;
-            job.state = 'conflict';
-            job.conflictReason = 'remote_conflict';
-            job.suggestedNext = nextFree;
-            job.conflictMsg = `Token "${trimmedTok}" was already used on another device in ${normalizeOutletKey(job.outlet)}.`;
-            bgSyncStates.set(job.txnId, job);
-            refreshPosUI();
-            queueBgIssue(job.txnId);
-          } else if (res.error && !job.writeFailed && bgSyncStates.get(job.txnId)?.state !== 'conflict' && bgSyncStates.get(job.txnId)?.state !== 'error' && bgSyncStates.get(job.txnId)?.state !== 'timeout') {
-            job.state = 'counter_error';
-            job.errorMsg = friendlyFsError(res.error);
-            bgSyncStates.set(job.txnId, job);
-            refreshPosUI();
-            queueBgIssue(job.txnId);
+            const nextFree = res.reservedNext || (Math.max(Number(res.takenLast) || 0, getMaxExistingTokenNum(job.outlet)) + 1);
+            // Auto-bump the bill's token to the atomically reserved next token so 2 devices never collide
+            applyTokenFixInBackground(job, String(nextFree));
+            showToast(`Token ${trimmedTok} used on another device — updated to ${nextFree}`);
+          } else if (res.error) {
+            // Bill itself saved safely; don't block the user with a Counter Sync Warning popup.
+            // Local counter already bumped so the next bill still gets +1.
+            if (res.error.code === 'resource-exhausted' && !window.__quotaToastShown) {
+              window.__quotaToastShown = true;
+              showToast('Firebase daily read limit reached — bill saved locally');
+            }
           }
         });
       }
@@ -7150,8 +7154,15 @@
   mountPosContainer();
   renderTransactions();
 
+  const listenMetaDoc = (docId, cb) => {
+    if (window.AppDB && AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+      return AppDB.metaSync.onDoc(docId, cb);
+    }
+    return AppDB.collections.meta.doc(docId).onSnapshot(cb, () => {});
+  };
+
   // Live Firestore sync: branding (logo + shop address/phone)
-  AppDB.collections.meta.doc('branding').onSnapshot((doc) => {
+  listenMetaDoc('branding', (doc) => {
     if (!doc.exists) return;
     const d = doc.data() || {};
     if (typeof d.logo === 'string') {
@@ -7188,10 +7199,10 @@
     }
     persistBrandingCache();
     refreshPosUI();
-  }, () => {});
+  });
 
   // Live Firestore sync: Shops / Outlets list & default
-  AppDB.collections.meta.doc('outlets').onSnapshot((doc) => {
+  listenMetaDoc('outlets', (doc) => {
     if (!doc.exists) return;
     const d = doc.data() || {};
     if (Array.isArray(d.list) && d.list.length) {
@@ -7207,15 +7218,18 @@
       }));
     } catch {}
     renderHomeOutletFilters();
-  }, () => {});
+  });
 
   // Live Firestore sync: per-outlet sequential token counters
-  AppDB.collections.meta.doc('counters').onSnapshot((doc) => {
+  listenMetaDoc('counters', (doc) => {
     if (!doc.exists) return;
     const d = doc.data() || {};
     window.AppCounters.lastBillNo = Number(d.lastBillNo) || 0;
     window.AppCounters.byOutlet = (d.byOutlet && typeof d.byOutlet === 'object') ? { ...d.byOutlet } : {};
-  }, () => {});
+    if (d.tokenMode === 'PER_OUTLET' || d.tokenMode === 'SHARED') {
+      window.AppCounters.tokenMode = d.tokenMode;
+    }
+  });
 
   // Smart Live Firestore sync: last 60 days + ALL unpaid/partial + ALL unlinked advances
   if (AppDB.txnsSync) {
@@ -7228,14 +7242,14 @@
   }
 
   // Live Firestore sync: Dryclean Partners & Lots
-  AppDB.collections.meta.doc('dc_partners').onSnapshot((doc) => {
+  listenMetaDoc('dc_partners', (doc) => {
     if (!doc.exists) return;
     const d = doc.data() || {};
     if (Array.isArray(d.list) && d.list.length) {
       dcPartners = Array.from(new Set(d.list.map(x => caps(x).trim()).filter(Boolean)));
       try { localStorage.setItem(DC_PARTNERS_CACHE, JSON.stringify(dcPartners)); } catch {}
     }
-  }, () => {});
+  });
 
   if (AppDB.dcLotsSync) {
     AppDB.dcLotsSync.onChange(() => {
