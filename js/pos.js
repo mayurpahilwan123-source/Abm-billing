@@ -3470,15 +3470,6 @@
       return;
     }
     if (outletFilter !== 'ALL' && !outlets.includes(outletFilter)) outletFilter = 'ALL';
-    const allowOutBar = (!window.AppOutletBar || typeof window.AppOutletBar.isVisible !== 'function')
-      ? true
-      : window.AppOutletBar.isVisible();
-    if (!allowOutBar) {
-      bar.classList.add('is-hidden');
-      bar.style.display = 'none';
-      return;
-    }
-    bar.style.display = '';
     bar.classList.remove('is-hidden');
     bar.innerHTML = [`<button type="button" class="pos-out-chip ${outletFilter === 'ALL' ? 'active' : ''}" data-of="ALL">All Shops</button>`]
       .concat(outlets.map(o => `<button type="button" class="pos-out-chip ${outletFilter === o ? 'active' : ''}" data-of="${esc(o)}">${esc(o)}</button>`))
