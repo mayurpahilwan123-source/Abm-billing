@@ -258,6 +258,30 @@
         border-radius: 999px; background: var(--brand-orange, #FF5714); color: #fff;
         font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px;
       }
+      .pos-quick-add-tile {
+        grid-column: 1 / -1;
+        width: 100%;
+        text-align: left;
+        background: #FFF7ED;
+        border: 1.5px dashed var(--brand-orange, #FF5714);
+        border-radius: 11px;
+        padding: 10px 12px;
+        cursor: pointer;
+        font-family: inherit;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .pos-quick-add-tile:active { transform: scale(0.98); background: #FFEDD5; }
+      .pos-qa-title { font-size: 13px; font-weight: 700; color: var(--brand-navy, #062C54); }
+      .pos-qa-sub { font-size: 11px; color: #C2410C; margin-top: 2px; font-weight: 600; }
+      .pos-qa-plus {
+        width: 28px; height: 28px; border-radius: 8px;
+        background: var(--brand-orange, #FF5714); color: #fff;
+        font-size: 18px; font-weight: 700; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
 
       /* Cart */
       .pos-cart-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 9px 0; border-bottom: 1px solid #eef4f6; }
@@ -2232,6 +2256,110 @@
     };
   }
 
+  function openQuickNewItemModal(prefillName, defaultCat, onAdd) {
+    const CATEGORIES = ['DRYCLEAN', 'WASH & IRON', 'WASH & FOLD', 'STEAM PRESS', 'IRON ONLY', 'OTHER'];
+    const canSaveGlobal = can('manageItems');
+    const initName = caps(String(prefillName || '').trim());
+    const initCat = CATEGORIES.includes(caps(defaultCat)) ? caps(defaultCat) : 'DRYCLEAN';
+
+    const bg = document.createElement('div');
+    bg.className = 'pos-modal-bg';
+    bg.innerHTML = `
+      <form class="pos-modal" id="qni-form">
+        <h4>Add New Item <button type="button" id="qni-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
+        <div class="field">
+          <label>Item Name *</label>
+          <input type="text" id="qni-name" data-caps="1" autocapitalize="characters" class="pos-input" value="${esc(initName)}" placeholder="E.G. JACKET DRYCLEAN" required />
+        </div>
+        <div class="pos-row2">
+          <div>
+            <label class="pos-field-label">Rate (₹) *</label>
+            <input type="number" id="qni-rate" class="pos-input" min="0" step="any" placeholder="Enter rate" required />
+          </div>
+          <div>
+            <label class="pos-field-label">Qty *</label>
+            <input type="number" id="qni-qty" class="pos-input" min="0.1" step="any" value="1" required />
+          </div>
+        </div>
+        <div class="field">
+          <label>Category</label>
+          <select id="qni-cat" class="pos-input">
+            ${CATEGORIES.map(c => `<option value="${c}" ${c === initCat ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
+        </div>
+        ${canSaveGlobal ? `
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--brand-navy,#062C54);margin:8px 0 4px;cursor:pointer;">
+            <input type="checkbox" id="qni-save-list" checked style="width:17px;height:17px;accent-color:#0097A7;" />
+            <span>Save to Rate List for future bills</span>
+          </label>` : `
+          <div style="font-size:11px;color:#64748b;margin:6px 0 4px;">Adds to this bill only (Owner access needed to save permanently to Rate List).</div>`}
+        <div class="mod-actions">
+          <button type="button" class="btn-danger" id="qni-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
+          <button type="submit" class="btn-primary" id="qni-submit">Add to Bill</button>
+        </div>
+      </form>
+    `;
+    document.body.appendChild(bg);
+    window.bindAutoCaps(bg);
+    const close = () => bg.remove();
+    bg.querySelector('#qni-x').onclick = close;
+    bg.querySelector('#qni-cancel').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    // Auto-focus Rate input so user just types rate immediately
+    setTimeout(() => {
+      const rateInp = bg.querySelector('#qni-rate');
+      if (rateInp) rateInp.focus();
+    }, 60);
+
+    bg.querySelector('#qni-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = caps(bg.querySelector('#qni-name').value.trim());
+      const rate = round2(bg.querySelector('#qni-rate').value);
+      const qty = Number(bg.querySelector('#qni-qty').value) || 1;
+      const category = caps(bg.querySelector('#qni-cat').value || 'OTHER');
+      const saveChk = bg.querySelector('#qni-save-list');
+      const shouldSave = Boolean(canSaveGlobal && saveChk && saveChk.checked);
+      if (!name || Number.isNaN(rate)) return;
+
+      const btn = bg.querySelector('#qni-submit');
+      btn.disabled = true;
+      btn.textContent = shouldSave ? 'Saving...' : 'Adding...';
+
+      let itemId = 'custom_' + Date.now();
+      if (shouldSave && AppDB.requireOnline()) {
+        try {
+          // Check if an item with exact same name already exists
+          const dup = window.AppItems.find(it => caps(it.name || '').trim() === name);
+          if (dup) {
+            itemId = dup.id;
+          } else {
+            const docData = {
+              name,
+              price: rate,
+              category,
+              code: '',
+              createdAt: AppDB.serverTimestamp(),
+              updatedAt: AppDB.serverTimestamp()
+            };
+            const ref = await AppDB.collections.items.add(docData);
+            itemId = ref.id;
+            if (!window.AppItems.find(x => x.id === ref.id)) {
+              window.AppItems.push({ id: ref.id, ...docData });
+              window.AppItems.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+            }
+            showToast(`${name} saved to Rate List`);
+          }
+        } catch {
+          showToast('Added to bill (Rate List save failed)');
+        }
+      }
+
+      onAdd({ itemId, name, category, code: '', rate, qty });
+      close();
+    };
+  }
+
   function buildBillWaText(txn, isNewDraft = false) {
     const b = window.AppBranding;
     const total = round2(txn.total || 0);
@@ -2464,7 +2592,8 @@
     function renderItemResults() {
       const grid = document.getElementById('pos-item-results');
       if (!grid) return;
-      const q = state.itemQ.trim().toLowerCase();
+      const rawQ = state.itemQ.trim();
+      const q = rawQ.toLowerCase();
       const rows = window.AppItems.filter(it => {
         const catOk = state.cat === 'ALL' || it.category === state.cat;
         const qOk = !q ||
@@ -2473,11 +2602,30 @@
           (it.category || '').toLowerCase().includes(q);
         return catOk && qOk;
       });
-      if (!rows.length) {
-        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#64748b;font-size:12.5px;padding:12px 4px;">${window.AppItems.length ? 'No matching items' : 'No rate list items yet — use + Custom Item'}</div>`;
+
+      const exactMatch = q && window.AppItems.some(it =>
+        (it.name || '').trim().toLowerCase() === q ||
+        (it.code || '').trim().toLowerCase() === q
+      );
+
+      let quickAddHtml = '';
+      if (rawQ && !exactMatch) {
+        quickAddHtml = `
+          <button type="button" class="pos-quick-add-tile" id="pos-quick-add-new-btn">
+            <div style="min-width:0;">
+              <div class="pos-qa-title">Add "${esc(caps(rawQ))}" as New Item</div>
+              <div class="pos-qa-sub">Tap to enter rate &amp; add to bill</div>
+            </div>
+            <span class="pos-qa-plus">+</span>
+          </button>`;
+      }
+
+      if (!rows.length && !quickAddHtml) {
+        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#64748b;font-size:12.5px;padding:12px 4px;">${window.AppItems.length ? 'No matching items' : 'No rate list items yet — type an item name above or use + Custom Item'}</div>`;
         return;
       }
-      grid.innerHTML = rows.map(it => {
+
+      const tilesHtml = rows.map(it => {
         const inCart = state.items.find(c => c.itemId === it.id);
         return `
           <button type="button" class="pos-pick-tile ${inCart ? 'in-cart' : ''}" data-iid="${esc(it.id)}">
@@ -2486,6 +2634,24 @@
             <div class="pos-pick-price">₹ ${Number(it.price || 0)}${it.code ? ` · ${esc(caps(it.code))}` : ''}</div>
           </button>`;
       }).join('');
+
+      grid.innerHTML = quickAddHtml + tilesHtml;
+
+      const qaBtn = document.getElementById('pos-quick-add-new-btn');
+      if (qaBtn) {
+        qaBtn.onclick = () => {
+          openQuickNewItemModal(rawQ, state.cat !== 'ALL' ? state.cat : 'DRYCLEAN', (newIt) => {
+            state.items.push(newIt);
+            state.itemQ = '';
+            const sInp = document.getElementById('pos-item-search');
+            if (sInp) sInp.value = '';
+            renderItemResults();
+            renderCart();
+            renderTotals();
+          });
+        };
+      }
+
       grid.querySelectorAll('.pos-pick-tile').forEach(btn => {
         btn.onclick = () => {
           const it = window.AppItems.find(x => x.id === btn.dataset.iid);

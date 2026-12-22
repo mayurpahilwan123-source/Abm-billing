@@ -176,7 +176,7 @@
       .ie-entry-btn:active { transform: scale(0.95); }
 
       .ie-tabs {
-        display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px;
+        display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 12px;
       }
       .ie-tab {
         height: 36px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
@@ -1319,9 +1319,91 @@
     downloadFile('vyapar-unpaid-sample.csv', rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8;');
   }
 
+  function downloadSampleItemsCSV() {
+    const rows = [
+      ['Item Name', 'Sale Price', 'Category', 'Item Code'],
+      ['SHIRT DRYCLEAN', '50', 'DRYCLEAN', 'DC01'],
+      ['PANT DRYCLEAN', '50', 'DRYCLEAN', 'DC02'],
+      ['SAREE DRYCLEAN', '120', 'DRYCLEAN', 'DC03'],
+      ['WASH & IRON (PER KG)', '90', 'WASH & IRON', 'WI01'],
+      ['STEAM PRESS SHIRT', '20', 'STEAM PRESS', 'SP01']
+    ];
+    downloadFile('avm-items-sample.csv', rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8;');
+  }
+
+  const ITEM_COL_ALIASES = {
+    name: ['item name', 'item', 'product', 'service', 'name', 'garment', 'particulars', 'description'],
+    price: ['sale price', 'price', 'rate', 'selling price', 'price/unit', 'unit price', 'mrp', 'amount'],
+    category: ['category', 'group', 'item category', 'service type', 'type'],
+    code: ['item code', 'code', 'sku', 'barcode', 'hsn']
+  };
+
+  function autoMapItemColumns(headers) {
+    const map = {};
+    const norms = headers.map(normalizeHeader);
+    const used = new Set();
+    Object.keys(ITEM_COL_ALIASES).forEach(field => {
+      for (const a of ITEM_COL_ALIASES[field]) {
+        const idx = norms.findIndex((h, i) => h === a && !used.has(i));
+        if (idx !== -1) { map[field] = idx; used.add(idx); break; }
+      }
+    });
+    Object.keys(ITEM_COL_ALIASES).forEach(field => {
+      if (map[field] != null) return;
+      for (const a of ITEM_COL_ALIASES[field]) {
+        if (a.length < 4) continue;
+        const idx = norms.findIndex((h, i) => h.includes(a) && !used.has(i));
+        if (idx !== -1) { map[field] = idx; used.add(idx); break; }
+      }
+    });
+    if (map.name == null && headers.length >= 1) map.name = 0;
+    if (map.price == null && headers.length >= 2) map.price = 1;
+    return map;
+  }
+
+  function buildItemsPreview(dataRows, colMap, updateExisting) {
+    const get = (row, f) => (colMap[f] != null && row[colMap[f]] != null) ? String(row[colMap[f]]).trim() : '';
+    const existingByName = new Map();
+    (window.AppItems || []).forEach(it => {
+      const k = normNameKey(it.name);
+      if (k) existingByName.set(k, it);
+    });
+
+    const seenLocal = new Set();
+    const toCreate = [];
+    const toUpdate = [];
+    let skippedDup = 0;
+
+    dataRows.forEach(row => {
+      const name = caps(get(row, 'name'));
+      if (!name) return;
+      const key = normNameKey(name);
+      if (seenLocal.has(key)) return;
+      seenLocal.add(key);
+
+      const price = Math.max(0, round2(parseAmount(get(row, 'price'))));
+      const category = caps(get(row, 'category') || 'DRYCLEAN');
+      const code = caps(get(row, 'code'));
+
+      const ex = existingByName.get(key);
+      if (ex) {
+        if (updateExisting) {
+          toUpdate.push({ id: ex.id, name, price, category: category || caps(ex.category || 'DRYCLEAN'), code: code || caps(ex.code || ''), oldPrice: round2(ex.price || 0) });
+        } else {
+          skippedDup++;
+        }
+      } else {
+        toCreate.push({ name, price, category, code });
+      }
+    });
+
+    return { toCreate, toUpdate, skippedDup };
+  }
+
   // --- Full Modal UI ---
   let pendingContacts = [];
   let vyaparState = null;
+  let itemsCsvState = null;
 
   function openSyncScreen(startTab = 'dispatch') {
     if (!canImportExport()) {
@@ -1341,6 +1423,7 @@
           <button type="button" class="ie-tab" data-iet="dispatch">Firebase</button>
           <button type="button" class="ie-tab" data-iet="contacts">Contacts</button>
           <button type="button" class="ie-tab" data-iet="vyapar">Vyapar</button>
+          <button type="button" class="ie-tab" data-iet="items">Items</button>
           <button type="button" class="ie-tab" data-iet="backup">Backup</button>
         </div>
         <div id="ie-tab-body"></div>
@@ -1370,6 +1453,7 @@
     if (state.activeTab === 'dispatch') renderDispatchTab(host);
     else if (state.activeTab === 'contacts') renderContactsTab(host);
     else if (state.activeTab === 'vyapar') renderVyaparTab(host);
+    else if (state.activeTab === 'items') renderItemsTab(host);
     else renderBackupTab(host);
   }
 
@@ -1881,6 +1965,188 @@
     }
   }
 
+  function renderItemsTab(host) {
+    let previewHtml = '';
+    if (itemsCsvState) {
+      const pv = buildItemsPreview(itemsCsvState.dataRows, itemsCsvState.colMap, itemsCsvState.updateExisting);
+      const colOpts = ['<option value="">— Ignore —</option>']
+        .concat(itemsCsvState.headers.map((h, i) => `<option value="${i}">${esc(h || ('Col ' + (i + 1)))}</option>`));
+      const mapSelect = (field, label) => {
+        const cur = itemsCsvState.colMap[field] != null ? String(itemsCsvState.colMap[field]) : '';
+        return `
+          <div class="ie-map-item">
+            <label>${label}</label>
+            <select data-imap="${field}">
+              ${colOpts.map(opt => opt.replace(`value="${cur}"`, `value="${cur}" selected`)).join('')}
+            </select>
+          </div>`;
+      };
+
+      const totalApply = pv.toCreate.length + pv.toUpdate.length;
+      const previewRows = [
+        ...pv.toCreate.map(x => ({ ...x, kind: 'NEW' })),
+        ...pv.toUpdate.map(x => ({ ...x, kind: 'UPD' }))
+      ].slice(0, 12);
+
+      previewHtml = `
+        <div class="ie-card">
+          <h4>Preview: ${esc(itemsCsvState.fileName)}</h4>
+          <div class="ie-kpis">
+            <div class="ie-kpi"><small>New Items</small><strong>${pv.toCreate.length}</strong></div>
+            <div class="ie-kpi"><small>Price Updates</small><strong>${pv.toUpdate.length}</strong></div>
+            <div class="ie-kpi"><small>Skipped</small><strong>${pv.skippedDup}</strong></div>
+          </div>
+          <div class="ie-toggle-row">
+            <span>Update price if item already exists</span>
+            <input type="checkbox" id="ie-it-upd" ${itemsCsvState.updateExisting ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
+          </div>
+          <details style="margin-top:8px;">
+            <summary style="font-size:12px;font-weight:700;color:#0097A7;cursor:pointer;">Adjust Column Mapping</summary>
+            <div class="ie-map-grid">
+              ${mapSelect('name', 'Item Name *')}
+              ${mapSelect('price', 'Sale Price (₹) *')}
+              ${mapSelect('category', 'Category')}
+              ${mapSelect('code', 'Item Code')}
+            </div>
+          </details>
+          ${previewRows.length ? `
+            <div class="ie-check-list" style="margin-top:10px;">
+              ${previewRows.map(it => `
+                <div class="ie-check-row" style="grid-template-columns:1fr auto;cursor:default;">
+                  <div>
+                    <div class="ie-check-name">${esc(it.name)}</div>
+                    <div class="ie-check-sub">${esc(it.category)}${it.code ? ' • ' + esc(it.code) : ''}${it.kind === 'UPD' ? ` • Was ₹${it.oldPrice}` : ''}</div>
+                  </div>
+                  <span class="ie-tag ${it.kind === 'NEW' ? 'new' : 'due'}">₹${it.price} ${it.kind === 'UPD' ? '(UPD)' : ''}</span>
+                </div>
+              `).join('')}
+              ${totalApply > 12 ? `<div style="text-align:center;padding:7px;font-size:11px;color:#64748b;">+ ${totalApply - 12} more items...</div>` : ''}
+            </div>` : ''}
+          <div class="ie-btn-row" style="margin-top:10px;">
+            <button type="button" class="ie-btn" id="ie-it-clear">Clear</button>
+            <button type="button" class="ie-btn orange" id="ie-it-import" ${totalApply ? '' : 'disabled'}>Import ${totalApply} Items</button>
+          </div>
+          <div class="ie-progress" id="ie-it-progress"></div>
+        </div>`;
+    }
+
+    host.innerHTML = `
+      <div class="ie-card">
+        <h4>Bulk Import Items / Rate List (CSV)</h4>
+        <p class="ie-muted">Upload your Vyapar Item List or Excel-exported CSV. All item names, categories &amp; codes are auto-saved in <strong>ALL CAPS</strong>.</p>
+        <button type="button" class="ie-btn orange full" id="ie-it-upload-btn">Upload Items CSV File</button>
+        <button type="button" class="ie-btn full" id="ie-it-sample-btn">Download Sample Items CSV</button>
+        <input type="file" id="ie-it-file-input" class="ie-file-input" accept=".csv,text/csv,text/plain" />
+      </div>
+      ${previewHtml}
+    `;
+
+    host.querySelector('#ie-it-upload-btn').onclick = () => host.querySelector('#ie-it-file-input').click();
+    host.querySelector('#ie-it-sample-btn').onclick = downloadSampleItemsCSV;
+
+    host.querySelector('#ie-it-file-input').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const rows = parseCSV(ev.target.result);
+        if (rows.length < 2) { toast('CSV has no data rows'); return; }
+        const hIdx = findHeaderRowIndex(rows);
+        const headers = rows[hIdx];
+        const colMap = autoMapItemColumns(headers);
+        itemsCsvState = {
+          fileName: file.name,
+          headers,
+          dataRows: rows.slice(hIdx + 1),
+          colMap,
+          updateExisting: false
+        };
+        renderItemsTab(host);
+      };
+      reader.readAsText(file);
+    };
+
+    if (itemsCsvState) {
+      host.querySelector('#ie-it-upd').onchange = (e) => {
+        itemsCsvState.updateExisting = Boolean(e.target.checked);
+        renderItemsTab(host);
+      };
+      host.querySelectorAll('[data-imap]').forEach(sel => {
+        sel.onchange = () => {
+          itemsCsvState.colMap[sel.dataset.imap] = sel.value === '' ? null : Number(sel.value);
+          renderItemsTab(host);
+        };
+      });
+      host.querySelector('#ie-it-clear').onclick = () => {
+        itemsCsvState = null;
+        renderItemsTab(host);
+      };
+      host.querySelector('#ie-it-import').onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        const pv = buildItemsPreview(itemsCsvState.dataRows, itemsCsvState.colMap, itemsCsvState.updateExisting);
+        const totalApply = pv.toCreate.length + pv.toUpdate.length;
+        if (!totalApply) return;
+        if (!confirm(`Import ${pv.toCreate.length} new item(s)${pv.toUpdate.length ? ` and update ${pv.toUpdate.length} existing price(s)` : ''}?`)) return;
+
+        const btn = host.querySelector('#ie-it-import');
+        const prog = host.querySelector('#ie-it-progress');
+        btn.disabled = true; btn.textContent = 'Importing...';
+
+        try {
+          const ops = [];
+          pv.toCreate.forEach(it => {
+            ops.push({
+              ref: AppDB.collections.items.doc(),
+              merge: false,
+              data: {
+                name: it.name,
+                price: it.price,
+                category: it.category,
+                code: it.code,
+                createdAt: AppDB.serverTimestamp(),
+                updatedAt: AppDB.serverTimestamp()
+              }
+            });
+          });
+          pv.toUpdate.forEach(it => {
+            ops.push({
+              ref: AppDB.collections.items.doc(it.id),
+              merge: true,
+              data: {
+                price: it.price,
+                category: it.category,
+                code: it.code,
+                updatedAt: AppDB.serverTimestamp()
+              }
+            });
+          });
+
+          let done = 0;
+          for (let i = 0; i < ops.length; i += 350) {
+            const chunk = ops.slice(i, i + 350);
+            const batch = AppDB.db.batch();
+            chunk.forEach(op => {
+              if (op.merge) batch.set(op.ref, op.data, { merge: true });
+              else batch.set(op.ref, op.data);
+            });
+            await batch.commit();
+            done += chunk.length;
+            if (prog) prog.textContent = `Saved ${done} / ${ops.length}...`;
+          }
+
+          toast(`Saved ${totalApply} item${totalApply === 1 ? '' : 's'}`);
+          itemsCsvState = null;
+          renderItemsTab(host);
+        } catch {
+          btn.disabled = false; btn.textContent = `Import ${totalApply} Items`;
+          if (prog) prog.textContent = '';
+          toast('Items import failed');
+        }
+      };
+    }
+  }
+
   function renderBackupTab(host) {
     host.innerHTML = `
       <div class="ie-card">
@@ -2067,6 +2333,7 @@
   AppActions.register('export-parties', () => exportPartiesCSV());
   AppActions.register('import-txns', () => openSyncScreen('vyapar'));
   AppActions.register('export-txns', () => exportTxnsCSV());
+  AppActions.register('import-items', () => openSyncScreen('items'));
   AppActions.register('export-items', () => exportItemsCSV());
 
   // Observe late mounts of #customers-root / #pos-root

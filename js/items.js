@@ -64,6 +64,24 @@
       .filter-bar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 4px; }
       .f-chip { border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 999px; padding: 5px 12px; font-family: inherit; font-size: 11.5px; font-weight: 500; white-space: nowrap; cursor: pointer; }
       .f-chip.active { background: #0284c7; border-color: #0284c7; color: #fff; }
+      .items-top-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        margin-bottom: 10px;
+      }
+      .items-count-pill {
+        font-size: 12px; font-weight: 700; color: var(--brand-navy, #062C54);
+        background: #ffffff; border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 999px; padding: 5px 12px;
+      }
+      .items-import-btn {
+        height: 34px; padding: 0 12px; border-radius: 10px;
+        border: 1px solid var(--brand-teal, #0097A7);
+        background: var(--brand-teal-light, #E0F7FA);
+        color: var(--brand-navy, #062C54);
+        font-family: inherit; font-size: 12px; font-weight: 700;
+        cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+      }
+      .items-import-btn:active { transform: scale(0.95); }
     `;
     document.head.appendChild(s);
   }
@@ -72,9 +90,29 @@
     return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
+  function ensureItemsTopBar(container) {
+    let bar = document.getElementById('items-top-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'items-top-bar';
+      bar.className = 'items-top-bar';
+      bar.innerHTML = `
+        <span class="items-count-pill" id="items-count-pill">0 Items</span>
+        <button type="button" class="items-import-btn owner-only" id="items-import-btn">↑ Import CSV</button>
+      `;
+      container.before(bar);
+      bar.querySelector('#items-import-btn').onclick = () => {
+        if (window.AppActions) AppActions.trigger('import-items');
+      };
+    }
+    const pill = document.getElementById('items-count-pill');
+    if (pill) pill.textContent = `${window.AppItems.length} ${window.AppItems.length === 1 ? 'Item' : 'Items'}`;
+  }
+
   function renderItems() {
     const container = document.getElementById('items-list');
     if (!container) return;
+    ensureItemsTopBar(container);
 
     const q = (document.getElementById('item-search')?.value || '').trim().toLowerCase();
     const filtered = window.AppItems.filter(it => {
