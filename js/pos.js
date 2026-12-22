@@ -230,7 +230,13 @@
       }
       .pos-sum-label { font-size: 10.5px; opacity: 0.78; letter-spacing: 0.03em; text-transform: uppercase; }
       .pos-sum-val { font-size: 18px; font-weight: 700; margin-top: 2px; }
-      .pos-filters { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; }
+      .pos-filters {
+        display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 2px;
+        scrollbar-width: none; -ms-overflow-style: none;
+      }
+      .pos-filters::-webkit-scrollbar,
+      .pos-cat-bar::-webkit-scrollbar,
+      .pos-fs-cats::-webkit-scrollbar { display: none; }
       .txn-card {
         cursor: pointer; padding: 12px 14px; margin-bottom: 10px;
         transition: transform 0.12s ease, box-shadow 0.15s ease;
@@ -283,33 +289,122 @@
       .txn-toggle-btn.is-partial {
         background: #e0f2fe; border-color: #7dd3fc; color: #0369a1;
       }
-      /* 2x2 Action Block on Sale Card */
-      .txn-act-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+      /* Compact Sale Card Layout (Name + Meta on Left | Amt + Paid + 3 Icons on Right) */
+      .txn-card.txn-compact {
+        padding: 10px 12px;
+        margin-bottom: 8px;
+      }
+      .txn-compact-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: stretch;
+        gap: 10px;
+      }
+      .txn-left {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
         gap: 6px;
-        margin-top: 9px;
-        padding-top: 8px;
-        border-top: 1px dashed rgba(6, 44, 84, 0.10);
+        padding: 1px 0;
       }
-      .txn-act-grid .txn-toggle-btn {
-        width: 100%;
-        justify-content: center;
-        border-radius: 9px;
-        min-height: 33px;
-        padding: 5px 8px;
+      .txn-left .txn-party {
+        font-size: 14.5px;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+      .txn-meta-line {
         font-size: 11.5px;
+        color: #64748b;
+        line-height: 1.3;
       }
+      .txn-due-mini {
+        font-size: 11px;
+        color: #be123c;
+        font-weight: 700;
+        margin-top: 2px;
+      }
+      .txn-right {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+      .txn-right .txn-amt {
+        font-size: 15.5px;
+        font-weight: 700;
+        line-height: 1.1;
+      }
+      .txn-right .txn-toggle-btn {
+        min-height: 24px;
+        padding: 2px 10px;
+        font-size: 10.5px;
+        border-radius: 7px;
+      }
+      .txn-icon-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .txn-sq-btn {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border-radius: 8px;
+        border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #F8FCFD;
+        color: var(--brand-navy, #062C54);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+      }
+      .txn-sq-btn:active { transform: scale(0.91); }
+      .txn-sq-btn svg {
+        width: 15px;
+        height: 15px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2.1;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .txn-sq-btn.is-proc {
+        background: #FFFBEB;
+        border-color: #FCD34D;
+        color: #B45309;
+      }
+      .txn-sq-btn.is-ready {
+        background: var(--brand-teal, #0097A7);
+        border-color: var(--brand-teal, #0097A7);
+        color: #ffffff;
+      }
+      .txn-sq-btn.is-share {
+        background: #F0F9FF;
+        border-color: #BAE6FD;
+        color: #0369A1;
+      }
+      .txn-sq-btn.is-wa {
+        background: #F0FDF4;
+        border-color: #BBF7D0;
+        color: #15803D;
+      }
+      /* Keep full-width button styles for Receipt Detail screen */
       .txn-ready-btn {
         width: 100%;
-        min-height: 33px;
-        padding: 5px 8px;
-        border-radius: 9px;
+        min-height: 36px;
+        padding: 5px 10px;
+        border-radius: 10px;
         border: 1.5px solid #FDE68A;
         background: #FFFBEB;
         color: #B45309;
         font-family: inherit;
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 700;
         cursor: pointer;
         display: inline-flex;
@@ -317,9 +412,7 @@
         justify-content: center;
         gap: 5px;
         white-space: nowrap;
-        transition: all 0.14s ease;
       }
-      .txn-ready-btn:active { transform: scale(0.95); }
       .txn-ready-btn.is-ready {
         background: var(--brand-teal, #0097A7);
         border-color: var(--brand-teal, #0097A7);
@@ -327,14 +420,14 @@
       }
       .txn-ico-btn {
         width: 100%;
-        min-height: 33px;
-        padding: 5px 8px;
-        border-radius: 9px;
-        border: 1px solid var(--brand-border, #DCECEF);
-        background: #F8FCFD;
-        color: var(--brand-navy, #062C54);
+        min-height: 36px;
+        padding: 5px 10px;
+        border-radius: 10px;
+        border: 1px solid #BBF7D0;
+        background: #F0FDF4;
+        color: #15803D;
         font-family: inherit;
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 700;
         cursor: pointer;
         display: inline-flex;
@@ -342,19 +435,6 @@
         justify-content: center;
         gap: 5px;
         white-space: nowrap;
-        transition: all 0.14s ease;
-      }
-      .txn-ico-btn:active { transform: scale(0.95); background: #E6F4F6; }
-      .txn-ico-btn.is-wa {
-        border-color: #BBF7D0;
-        background: #F0FDF4;
-        color: #15803D;
-      }
-      .txn-ico-btn.is-wa:active { background: #DCFCE7; }
-      .txn-ico-btn svg {
-        width: 14px; height: 14px; flex-shrink: 0;
-        stroke: currentColor; fill: none; stroke-width: 2.1;
-        stroke-linecap: round; stroke-linejoin: round;
       }
       body.role-staff-no-wa .txn-wa-only { display: none !important; }
       .txn-svc-badge {
@@ -409,7 +489,7 @@
       }
       .pos-prev-pill.due { background: #fff1f2; border: 1px solid #fecdd3; color: #be123c; }
       .pos-prev-pill.adv { background: #ecfeff; border: 1px solid #a5f3fc; color: #0e7490; }
-      .pos-cat-bar { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 6px; }
+      .pos-cat-bar { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 6px; scrollbar-width: none; -ms-overflow-style: none; }
       .pos-item-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; max-height: 250px; overflow-y: auto; padding-top: 4px; }
       .pos-pick-tile {
         position: relative; text-align: left; background: #f8fcfd;
@@ -497,6 +577,7 @@
       .pos-fs-cats {
         display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px;
         background: #ffffff; border-bottom: 1px solid #E6F0F2; flex-shrink: 0;
+        scrollbar-width: none; -ms-overflow-style: none;
       }
       .pos-fs-list {
         flex: 1; overflow-y: auto; padding: 10px 12px 28px;
@@ -2510,39 +2591,45 @@
 
       let statusControl = '';
       if (total <= 0.01) {
-        statusControl = `<span class="txn-badge PAID" style="display:flex;align-items:center;justify-content:center;">✓ Paid</span>`;
+        statusControl = `<span class="txn-badge PAID">PAID ✓</span>`;
       } else if (st === 'PAID') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">✓ Paid</button>`;
+        statusControl = `<button type="button" class="txn-toggle-btn is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">PAID ✓</button>`;
       } else if (st === 'PARTIAL') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">◐ Partially</button>`;
+        statusControl = `<button type="button" class="txn-toggle-btn is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">PARTIAL ◐</button>`;
       } else {
-        statusControl = `<button type="button" class="txn-toggle-btn" data-action="toggle-paid" data-id="${esc(t.id)}">○ Unpaid</button>`;
+        statusControl = `<button type="button" class="txn-toggle-btn" data-action="toggle-paid" data-id="${esc(t.id)}">UNPAID ○</button>`;
       }
 
       const isReady = caps(t.serviceStatus || '') === 'READY';
-      const readyControl = `<button type="button" class="txn-ready-btn ${isReady ? 'is-ready' : ''}" data-action="toggle-ready" data-id="${esc(t.id)}">${isReady ? '✓ Ready' : '⏳ Processing'}</button>`;
-
+      const procIconSvg = `<svg viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`;
+      const readyCheckSvg = `<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`;
       const shareIconSvg = `<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
       const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+
+      const readyControl = `<button type="button" class="txn-sq-btn ${isReady ? 'is-ready' : 'is-proc'}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready (tap to mark Processing)' : 'Processing (tap to mark Ready)'}" aria-label="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
 
       const allowWa = can('sendMessages');
       const cardToneClass = st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid');
 
       return `
-        <article class="card txn-card ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
-          <div class="txn-top">
-            <div class="txn-party">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
-            <div class="txn-amt">${fmtRs(total)}</div>
-          </div>
-          <div class="txn-mid">
-            <span>${metaParts.join(' • ')}</span>
-            ${st === 'PARTIAL' && bal > 0.01 ? `<span style="color:#be123c;font-weight:700;">Due ${fmtRs(bal)}</span>` : ''}
-          </div>
-          <div class="txn-act-grid">
-            ${readyControl}
-            ${statusControl}
-            ${allowWa ? `<button type="button" class="txn-ico-btn txn-wa-only" data-action="share-bill-img" data-id="${esc(t.id)}">${shareIconSvg}<span>Share Bill</span></button>` : ''}
-            ${allowWa ? `<button type="button" class="txn-ico-btn is-wa txn-wa-only" data-action="send-ready-msg" data-id="${esc(t.id)}">${readyMsgSvg}<span>Ready Msg</span></button>` : ''}
+        <article class="card txn-card txn-compact ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
+          <div class="txn-compact-row">
+            <div class="txn-left">
+              <div class="txn-party">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
+              <div>
+                <div class="txn-meta-line">${metaParts.join(' • ')}</div>
+                ${st === 'PARTIAL' && bal > 0.01 ? `<div class="txn-due-mini">Paid ${fmtRs(paid)} • Due ${fmtRs(bal)}</div>` : ''}
+              </div>
+            </div>
+            <div class="txn-right">
+              <div class="txn-amt">${fmtRs(total)}</div>
+              ${statusControl}
+              <div class="txn-icon-row">
+                ${readyControl}
+                ${allowWa ? `<button type="button" class="txn-sq-btn is-share txn-wa-only" data-action="share-bill-img" data-id="${esc(t.id)}" title="Share Bill Photo" aria-label="Share Bill Photo">${shareIconSvg}</button>` : ''}
+                ${allowWa ? `<button type="button" class="txn-sq-btn is-wa txn-wa-only" data-action="send-ready-msg" data-id="${esc(t.id)}" title="Send Ready WhatsApp" aria-label="Send Ready WhatsApp">${readyMsgSvg}</button>` : ''}
+              </div>
+            </div>
           </div>
         </article>`;
     }).join('');
