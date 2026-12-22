@@ -4103,11 +4103,23 @@
         if (!presentIds.has(id)) txnsMerged.push(docObj);
       });
     }
+    const sortTokNum = (t) => {
+      if (!t || t.type === 'PAYMENT') return 0;
+      const m = String(t.tokenNo || '').trim().match(/(\d+)$/);
+      return m ? (parseInt(m[1], 10) || 0) : 0;
+    };
     const sorted = txnsMerged.sort((a, b) => {
       const da = toYmd(a.date || a.createdAt);
       const db = toYmd(b.date || b.createdAt);
       if (da !== db) return db.localeCompare(da);
-      return tsMs(b) - tsMs(a);
+      if (a.source === 'VYAPAR' && b.source === 'VYAPAR') {
+        const ta = sortTokNum(a);
+        const tb = sortTokNum(b);
+        if (ta !== tb) return tb - ta;
+      }
+      const td = tsMs(b) - tsMs(a);
+      if (td !== 0) return td;
+      return sortTokNum(b) - sortTokNum(a);
     });
 
     const { billLinkedUsed } = fallbackComputeLinkedCredits(sorted);
