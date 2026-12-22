@@ -450,6 +450,17 @@
       .nav-btn.active svg { stroke: var(--brand-teal) !important; }
 
       .toast { background: var(--brand-navy) !important; color: #ffffff !important; }
+      .ui-sheet-toggles {
+        display: flex; flex-direction: column; gap: 8px;
+        margin: 10px 0 6px; padding: 10px;
+        border: 1px solid var(--brand-border); border-radius: 14px; background: #F8FCFD;
+      }
+      .ui-sheet-toggle-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 6px 4px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--brand-navy);
+      }
+      .ui-sheet-toggle-row small { display: block; font-size: 10.5px; font-weight: 500; color: #64748b; }
+      .ui-sheet-toggle-row input { width: 18px; height: 18px; accent-color: var(--brand-teal); cursor: pointer; flex-shrink: 0; }
     `;
     document.head.appendChild(style);
   }
@@ -716,8 +727,102 @@
     }, () => {});
   }
 
+  const DC_BAR_KEY = 'avm_show_dc_bar';
+  const OUT_BAR_KEY = 'avm_show_outlet_bar';
+
+  function readFlag(key, defaultVal) {
+    try {
+      const v = localStorage.getItem(key);
+      if (v === null) return defaultVal;
+      return v === '1';
+    } catch { return defaultVal; }
+  }
+
+  function applyHomeBarVisibility() {
+    const showDc = readFlag(DC_BAR_KEY, true);
+    const showOut = readFlag(OUT_BAR_KEY, true);
+    const dcBar = document.getElementById('dc-home-bar');
+    if (dcBar) dcBar.style.display = showDc ? '' : 'none';
+    const outBar = document.getElementById('pos-outlet-filters');
+    if (outBar) {
+      if (!showOut) outBar.style.display = 'none';
+      else if (!outBar.classList.contains('is-hidden')) outBar.style.display = '';
+    }
+  }
+
+  window.AppDcBar = {
+    isVisible: () => readFlag(DC_BAR_KEY, true),
+    setVisible: (val) => {
+      try { localStorage.setItem(DC_BAR_KEY, val ? '1' : '0'); } catch {}
+      applyHomeBarVisibility();
+    },
+    toggle: () => {
+      const next = !readFlag(DC_BAR_KEY, true);
+      window.AppDcBar.setVisible(next);
+      return next;
+    }
+  };
+
+  window.AppOutletBar = {
+    isVisible: () => readFlag(OUT_BAR_KEY, true),
+    setVisible: (val) => {
+      try { localStorage.setItem(OUT_BAR_KEY, val ? '1' : '0'); } catch {}
+      applyHomeBarVisibility();
+    },
+    toggle: () => {
+      const next = !readFlag(OUT_BAR_KEY, true);
+      window.AppOutletBar.setVisible(next);
+      return next;
+    }
+  };
+
+  function injectShowMoreToggles() {
+    applyHomeBarVisibility();
+    const sheets = document.querySelectorAll('#sheet-home-more, [data-sheet="sheet-home-more"], .sheet.open, .bottom-sheet.open, .modal-sheet.open');
+    sheets.forEach((sh) => {
+      if (!sh || sh.offsetParent === null) return;
+      const txt = (sh.textContent || '').toLowerCase();
+      if (!txt.includes('today') && !txt.includes('more') && sh.id !== 'sheet-home-more') return;
+      if (sh.querySelector('.ui-sheet-toggles')) {
+        const dcChk = sh.querySelector('[data-ui-toggle="dc"]');
+        const outChk = sh.querySelector('[data-ui-toggle="out"]');
+        if (dcChk) dcChk.checked = readFlag(DC_BAR_KEY, true);
+        if (outChk) outChk.checked = readFlag(OUT_BAR_KEY, true);
+        return;
+      }
+      const box = document.createElement('div');
+      box.className = 'ui-sheet-toggles';
+      box.innerHTML = `
+        <label class="ui-sheet-toggle-row">
+          <div>Dryclean Lots Bar<small>Show/hide quick tracker strip on Home</small></div>
+          <input type="checkbox" data-ui-toggle="dc" ${readFlag(DC_BAR_KEY, true) ? 'checked' : ''} />
+        </label>
+        <label class="ui-sheet-toggle-row">
+          <div>Outlet Filter Chips<small>Show/hide shop filter row on Home</small></div>
+          <input type="checkbox" data-ui-toggle="out" ${readFlag(OUT_BAR_KEY, true) ? 'checked' : ''} />
+        </label>
+      `;
+      box.querySelector('[data-ui-toggle="dc"]').onchange = (e) => {
+        window.AppDcBar.setVisible(e.target.checked);
+      };
+      box.querySelector('[data-ui-toggle="out"]').onchange = (e) => {
+        window.AppOutletBar.setVisible(e.target.checked);
+      };
+      sh.appendChild(box);
+    });
+  }
+
+  if (window.MutationObserver) {
+    const obs = new MutationObserver(() => {
+      polishQuickLinks();
+      injectShowMoreToggles();
+    });
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+  }
+
   polishLoginScreen();
   setupLogoBox();
   polishPillTabs();
   polishQuickLinks();
+  injectShowMoreToggles();
 })();
