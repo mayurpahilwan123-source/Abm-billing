@@ -2,37 +2,39 @@
   if (window.__rolesModuleLoaded) return;
   window.__rolesModuleLoaded = true;
 
-  // Central permission table (Owner gets all permissions automatically)
+  // Central permission table
+  // Owner ko saari permissions automatically milti hain.
+  // Staff ke liye koi bhi rule change karna ho to bas true / false flip karo.
   const STAFF_PERMS = {
-    viewDashboard: false,
-    viewItemsTab: false,
-    viewMenuTab: false,
-    viewHeaderSettings: false,
-    viewQuickLinks: false,
-    viewTotalReceivable: false,
-    viewReports: false,
-    sendMessages: false,
-    manageLogo: false,
-    importExport: false,
-    manageItems: false,
+    // --- HIDDEN / BLOCKED FOR STAFF (Owner Only) ---
+    viewDashboard: false,        // Dashboard tab & monthly sale graphs
+    viewItemsTab: false,         // Items / Rate List tab
+    viewMenuTab: false,          // Menu tab
+    viewHeaderSettings: false,   // Header settings gear & print/SMS/txn settings
+    viewQuickLinks: false,       // Home Quick Links card (Sale Report, Txn Settings, etc.)
+    viewTotalReceivable: false,  // Total To Receive amount in Parties & Today's Sale summary
+    viewReports: false,          // All sale/P&L/day-book reports
+    sendMessages: false,         // WhatsApp bill share, reminder & statement share
+    manageLogo: false,           // Upload / change / remove header logo
+    importExport: false,         // CSV / Contacts import & export
+    manageItems: false,          // Add / edit / delete items in rate list
 
-    // Allowed biller actions
-    createTxn: true,
-    editOwnTxn: true,
-    receivePayment: true,
-    createParty: true,
-    editParty: true,
-    viewPartyDues: true,
-    viewPartyStatement: true,
-
-    // Pending confirmation — flip to true only if you want Staff allowed
-    deleteParty: true,
-    deleteTxn: true,
-    editAnyTxn: true
+    // --- ALLOWED FOR STAFF (Biller & Customer Management) ---
+    createTxn: true,             // Create new bills
+    editOwnTxn: true,            // Edit bills created by Staff
+    editAnyTxn: true,            // Edit old bills created by Owner too
+    deleteTxn: true,             // Delete any bill or payment (Owner's old ones too)
+    receivePayment: true,        // Record customer payments (Receive ₹)
+    createParty: true,           // Add new customers
+    editParty: true,             // Edit customer details
+    deleteParty: true,           // Delete customers
+    viewPartyDues: true,         // View individual customer balance/due
+    viewPartyStatement: true     // View individual customer ledger/statement
   };
 
   // Map data-action triggers to permission keys
   const ACTION_PERMS = {
+    // Reports
     'open-day-book': 'viewReports',
     'open-all-txns': 'viewReports',
     'open-pnl': 'viewReports',
@@ -40,21 +42,30 @@
     'open-billwise-pnl': 'viewReports',
     'sale-report': 'viewReports',
     'open-sale-report': 'viewReports',
+    'open-reports': 'viewReports',
+
+    // Settings
     'open-print-settings': 'viewHeaderSettings',
     'open-sms-settings': 'viewHeaderSettings',
     'txn-settings': 'viewHeaderSettings',
     'open-txn-settings': 'viewHeaderSettings',
     'open-settings': 'viewHeaderSettings',
+
+    // Import / Export
     'import-items': 'importExport',
     'export-items': 'importExport',
     'import-parties': 'importExport',
     'export-parties': 'importExport',
     'import-txns': 'importExport',
     'export-txns': 'importExport',
+
+    // Items / Rate List
     'item-details': 'manageItems',
     'add-new-item': 'manageItems',
     'edit-item': 'manageItems',
     'filter-items': 'viewItemsTab',
+
+    // WhatsApp & Messaging
     'share-whatsapp': 'sendMessages',
     'send-bill': 'sendMessages',
     'send-reminder': 'sendMessages'
@@ -81,22 +92,33 @@
     return Boolean(can('editOwnTxn') && txn && txn.createdBy === 'Staff');
   }
 
-  // Inject role-based UI hiding styles
+  // Inject role-based CSS rules
   if (!document.getElementById('roles-module-css')) {
     const s = document.createElement('style');
     s.id = 'roles-module-css';
     s.textContent = `
+      /* Hide Owner-only elements when logged in as Staff */
       body.role-staff .role-hide-staff,
+      body.role-staff #pos-today-summary,
       body.role-staff [data-sheet="sheet-home-more"],
       body.role-staff [data-sheet="sheet-items-more"] {
         display: none !important;
       }
+
+      /* Disable logo clicking for Staff */
+      body.role-staff-no-logo #brand-logo-box {
+        pointer-events: none !important;
+        cursor: default !important;
+      }
+
+      /* Bottom navigation tab visibility */
       body.role-staff-no-dashboard .nav-btn[data-tab="tab-dashboard"] { display: none !important; }
       body.role-staff-no-items .nav-btn[data-tab="tab-items"] { display: none !important; }
       body.role-staff-no-menu .nav-btn[data-tab="tab-menu"] { display: none !important; }
       body.role-single-tab nav,
       body.role-single-tab .bottom-nav { display: none !important; }
 
+      /* Hide Total To Receive amount in Parties banner (keep party count & Add button) */
       body.role-staff-no-total #p-total-due,
       body.role-staff-no-total .p-sum-label {
         display: none !important;
@@ -108,19 +130,42 @@
         margin-top: 0 !important;
       }
 
+      /* Hide WhatsApp buttons for Staff */
       body.role-staff-no-wa .p-act-btn.wa,
-      body.role-staff-no-wa #st-share-btn {
+      body.role-staff-no-wa #st-share-btn,
+      body.role-staff-no-wa #td-wa-btn,
+      body.role-staff-no-wa .pos-wa-btn {
         display: none !important;
       }
       body.role-staff-no-wa .p-actions {
         grid-template-columns: repeat(2, 1fr) !important;
       }
+
+      /* Extra bottom breathing room when bottom nav is hidden */
       body.role-single-tab #customers-root,
+      body.role-single-tab #pos-root,
       body.role-single-tab #tab-home {
-        padding-bottom: 92px !important;
+        padding-bottom: 96px !important;
       }
     `;
     document.head.appendChild(s);
+  }
+
+  function isLogoutButton(btn) {
+    if (!btn) return false;
+    const title = (btn.getAttribute('title') || '').toLowerCase();
+    const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+    const action = (btn.dataset.action || '').toLowerCase();
+    return (
+      btn.id === 'logout-btn' ||
+      action === 'logout' ||
+      btn.classList.contains('logout-btn') ||
+      title.includes('logout') ||
+      title.includes('log out') ||
+      title.includes('sign out') ||
+      aria.includes('logout') ||
+      aria.includes('log out')
+    );
   }
 
   function tagStaticElements() {
@@ -128,13 +173,13 @@
     const header = document.querySelector('#app-shell header') || document.querySelector('header');
     if (header) {
       header.querySelectorAll('button').forEach((btn) => {
-        if (btn.id === 'brand-logo-box' || btn.id === 'logout-btn') return;
+        if (btn.id === 'brand-logo-box' || isLogoutButton(btn)) return;
         if (btn.textContent.trim().toUpperCase() === 'AVM') return;
         btn.classList.add('role-hide-staff');
       });
     }
 
-    // Home Quick Links card (Sale Report, Txn Settings, Show All, etc.)
+    // Home Quick Links card (Add Txn, Sale Report, Txn Settings, Show All)
     document.querySelectorAll('#tab-home .ql-heading-enhanced, #tab-home h2, #tab-home h3, #tab-home h4, #tab-home .card-title').forEach((el) => {
       if (!el.textContent || !el.textContent.toLowerCase().includes('quick links')) return;
       const card = el.closest('.card');
@@ -156,7 +201,8 @@
       'role-staff-no-menu',
       'role-single-tab',
       'role-staff-no-total',
-      'role-staff-no-wa'
+      'role-staff-no-wa',
+      'role-staff-no-logo'
     ];
     body.classList.remove(...clsList);
 
@@ -173,11 +219,12 @@
     if (!can('viewMenuTab')) body.classList.add('role-staff-no-menu');
     if (!can('viewTotalReceivable')) body.classList.add('role-staff-no-total');
     if (!can('sendMessages')) body.classList.add('role-staff-no-wa');
+    if (!can('manageLogo')) body.classList.add('role-staff-no-logo');
 
     const visibleTabs = 1 + (can('viewDashboard') ? 1 : 0) + (can('viewItemsTab') ? 1 : 0) + (can('viewMenuTab') ? 1 : 0);
     if (visibleTabs <= 1) body.classList.add('role-single-tab');
 
-    // If Staff landed on a restricted tab, switch back to Home
+    // If Staff somehow lands on a blocked tab, redirect back to Home
     const activeTab = document.querySelector('.tab-view.active');
     if (activeTab && activeTab.id !== 'tab-home') {
       const blocked =
@@ -191,8 +238,8 @@
     }
   }
 
-  // Guard AppActions triggers centrally
-  if (window.AppActions && !window.AppActions._roleWrapped) {
+  // Guard AppActions centrally so blocked actions cannot fire
+  if (window.AppActions && typeof window.AppActions.trigger === 'function' && !window.AppActions._roleWrapped) {
     const origTrigger = window.AppActions.trigger.bind(window.AppActions);
     window.AppActions.trigger = function (actionName, payload) {
       const requiredPerm = ACTION_PERMS[actionName];
@@ -214,12 +261,13 @@
     apply: applyRoleUI
   };
 
-  // Re-apply automatically on login/logout when #app-shell visibility toggles
+  // Re-apply automatically on login / logout visibility changes
   const appShell = document.getElementById('app-shell');
   if (appShell && window.MutationObserver) {
     const obs = new MutationObserver(() => applyRoleUI());
-    obs.observe(appShell, { attributes: true, attributeFilter: ['class'] });
+    obs.observe(appShell, { attributes: true, attributeFilter: ['class', 'style'] });
   }
 
+  window.addEventListener('load', applyRoleUI);
   applyRoleUI();
 })();
