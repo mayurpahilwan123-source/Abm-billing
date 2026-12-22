@@ -1659,46 +1659,82 @@
     }
   }
 
+  function syncTodayToggleLabel(btn) {
+    if (!btn) return;
+    const isVis = window.AppTodaySummary ? window.AppTodaySummary.isVisible() : (localStorage.getItem('avm_show_today_strip') === '1');
+    const lbl = btn.querySelector('.ie-today-lbl');
+    if (lbl) lbl.textContent = isVis ? "Hide Today's Billed / Collected" : "Show Today's Billed / Collected";
+  }
+
+  function injectIntoShowAllSheet() {
+    const sheet = document.querySelector('[data-sheet="sheet-home-more"]') ||
+      document.getElementById('sheet-home-more');
+    if (!sheet) return;
+    const target = sheet.querySelector('.sheet-body, .sheet-list, .sheet-content, .sheet-grid') || sheet;
+
+    if (!document.getElementById('ie-sheet-sync-btn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'ie-sheet-sync-btn';
+      btn.className = 'ie-menu-card role-hide-staff';
+      btn.style.cssText = 'width:100%;text-align:left;margin:6px 0;';
+      btn.innerHTML = `
+        <div>
+          <strong style="font-size:13.5px;color:var(--brand-navy,#062C54);">Sync &amp; Import (Firebase / Contacts / Vyapar)</strong>
+          <div style="font-size:11px;color:#64748b;margin-top:2px;">Auto Dispatch sync • Bulk CSV &amp; Contacts</div>
+        </div>
+        <span style="font-size:18px;color:var(--brand-teal,#0097A7);font-weight:700;">›</span>
+      `;
+      btn.onclick = () => {
+        if (typeof AppActions.closeSheets === 'function') AppActions.closeSheets();
+        sheet.classList.remove('open', 'active', 'show');
+        openSyncScreen('dispatch');
+      };
+      target.appendChild(btn);
+    }
+
+    if (!document.getElementById('ie-sheet-today-btn')) {
+      const tBtn = document.createElement('button');
+      tBtn.type = 'button';
+      tBtn.id = 'ie-sheet-today-btn';
+      tBtn.className = 'ie-menu-card role-hide-staff';
+      tBtn.style.cssText = 'width:100%;text-align:left;margin:6px 0;';
+      tBtn.innerHTML = `
+        <div>
+          <strong class="ie-today-lbl" style="font-size:13.5px;color:var(--brand-navy,#062C54);">Show Today's Billed / Collected</strong>
+          <div style="font-size:11px;color:#64748b;margin-top:2px;">Show or hide the summary strip on Home screen</div>
+        </div>
+        <span style="font-size:14px;color:var(--brand-teal,#0097A7);font-weight:700;">◉</span>
+      `;
+      tBtn.onclick = () => {
+        let nowVis;
+        if (window.AppTodaySummary && typeof window.AppTodaySummary.toggle === 'function') {
+          nowVis = window.AppTodaySummary.toggle();
+        } else {
+          nowVis = localStorage.getItem('avm_show_today_strip') !== '1';
+          localStorage.setItem('avm_show_today_strip', nowVis ? '1' : '0');
+          const strip = document.getElementById('pos-today-summary');
+          if (strip) strip.classList.toggle('is-hidden', !nowVis);
+        }
+        syncTodayToggleLabel(tBtn);
+        toast(nowVis ? "Today's summary shown on Home" : "Today's summary hidden");
+      };
+      target.appendChild(tBtn);
+    }
+    syncTodayToggleLabel(document.getElementById('ie-sheet-today-btn'));
+  }
+
   function injectEntryButtons() {
-    // Parties tab strip
-    const custRoot = document.getElementById('customers-root');
-    if (custRoot && !document.getElementById('ie-party-strip')) {
-      const strip = document.createElement('div');
-      strip.id = 'ie-party-strip';
-      strip.className = 'ie-entry-strip role-hide-staff';
-      strip.innerHTML = `
-        <div class="ie-entry-info">
-          Sync &amp; Import
-          <small id="ie-dsp-mini-status">Dispatch Firebase • Phone Contacts • Vyapar CSV</small>
-        </div>
-        <button type="button" class="ie-entry-btn" id="ie-open-party-btn">Open</button>
-      `;
-      const searchRow = custRoot.querySelector('.p-search-row');
-      if (searchRow) custRoot.insertBefore(strip, searchRow);
-      else custRoot.prepend(strip);
-      strip.querySelector('#ie-open-party-btn').onclick = () => openSyncScreen('contacts');
-    }
+    // Clean up old clutter strips if present
+    const oldHome = document.getElementById('ie-home-strip');
+    if (oldHome) oldHome.remove();
+    const oldParty = document.getElementById('ie-party-strip');
+    if (oldParty) oldParty.remove();
 
-    // Home / Txns tab strip (below filters inside #pos-root)
-    const posRoot = document.getElementById('pos-root');
-    if (posRoot && !document.getElementById('ie-home-strip')) {
-      const strip = document.createElement('div');
-      strip.id = 'ie-home-strip';
-      strip.className = 'ie-entry-strip role-hide-staff';
-      strip.innerHTML = `
-        <div class="ie-entry-info">
-          Import Vyapar / Sync
-          <small>Bulk unpaid CSV • Firebase customers</small>
-        </div>
-        <button type="button" class="ie-entry-btn" id="ie-open-vyapar-btn">Import</button>
-      `;
-      const txnList = posRoot.querySelector('#pos-txn-list');
-      if (txnList) posRoot.insertBefore(strip, txnList);
-      else posRoot.appendChild(strip);
-      strip.querySelector('#ie-open-vyapar-btn').onclick = () => openSyncScreen('vyapar');
-    }
+    // Put Sync & Import + Show/Hide Today Summary inside Home "Show All" sheet
+    injectIntoShowAllSheet();
 
-    // Menu tab card
+    // Keep Menu tab card for quick Owner access
     const menuTab = document.getElementById('tab-menu');
     if (menuTab && !document.getElementById('ie-menu-card')) {
       const card = document.createElement('div');

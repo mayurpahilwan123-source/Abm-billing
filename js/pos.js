@@ -54,6 +54,8 @@
   }
   window.AppCounters = window.AppCounters || { lastBillNo: 0 };
 
+  const SHOW_TODAY_KEY = 'avm_show_today_strip';
+  let showTodayStrip = localStorage.getItem(SHOW_TODAY_KEY) === '1';
   let txnFilter = 'ALL';
   let activeTxnId = null;
   let searchBound = false;
@@ -142,8 +144,30 @@
       .pos-sum-label { font-size: 10.5px; opacity: 0.78; letter-spacing: 0.03em; text-transform: uppercase; }
       .pos-sum-val { font-size: 18px; font-weight: 700; margin-top: 2px; }
       .pos-filters { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; }
-      .txn-card { cursor: pointer; padding: 12px 14px; margin-bottom: 10px; }
+      .txn-card {
+        cursor: pointer; padding: 12px 14px; margin-bottom: 10px;
+        transition: transform 0.12s ease, box-shadow 0.15s ease;
+      }
       .txn-card:active { transform: scale(0.99); }
+      .txn-card.st-paid {
+        background: linear-gradient(180deg, #F3FCF6 0%, #FFFFFF 100%) !important;
+        border: 1px solid #BBE7C9 !important;
+        border-top: 2.5px solid #4ADE80 !important;
+        box-shadow: 0 3px 12px rgba(22, 163, 74, 0.08) !important;
+      }
+      .txn-card.st-unpaid {
+        background: linear-gradient(180deg, #FFF5F6 0%, #FFFFFF 100%) !important;
+        border: 1px solid #F7C7CF !important;
+        border-top: 2.5px solid #FB7185 !important;
+        box-shadow: 0 3px 12px rgba(225, 29, 72, 0.07) !important;
+      }
+      .txn-card.st-partial {
+        background: linear-gradient(180deg, #F1F8FF 0%, #FFFFFF 100%) !important;
+        border: 1px solid #B9DCFF !important;
+        border-top: 2.5px solid #38BDF8 !important;
+        box-shadow: 0 3px 14px rgba(14, 165, 233, 0.11) !important;
+      }
+      .pos-summary.is-hidden { display: none !important; }
       .txn-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
       .txn-party { font-size: 14.5px; font-weight: 600; color: var(--brand-navy, #062C54); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .txn-amt { font-size: 15px; font-weight: 700; color: var(--brand-navy, #062C54); white-space: nowrap; }
@@ -153,7 +177,7 @@
       .txn-badge { font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; letter-spacing: 0.04em; }
       .txn-badge.PAID { background: #dcfce7; color: #15803d; }
       .txn-badge.UNPAID { background: #ffe4e6; color: #be123c; }
-      .txn-badge.PARTIAL { background: #fef3c7; color: #b45309; }
+      .txn-badge.PARTIAL { background: #e0f2fe; color: #0369a1; }
       .txn-badge.PAYMENT { background: var(--brand-teal-light, #E0F7FA); color: #006978; }
       .txn-bal-line { margin-top: 5px; font-size: 11.5px; color: #be123c; font-weight: 600; }
 
@@ -170,7 +194,7 @@
         background: #16a34a; border-color: #16a34a; color: #ffffff;
       }
       .txn-toggle-btn.is-partial {
-        background: #fef3c7; border-color: #fcd34d; color: #b45309;
+        background: #e0f2fe; border-color: #7dd3fc; color: #0369a1;
       }
 
       /* Header Share Button in POS Form */
@@ -253,7 +277,7 @@
       .pos-pay-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
       .pos-ptab { height: 38px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF); background: #fff; color: var(--brand-navy, #062C54); font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
       .pos-ptab.active.UNPAID { background: #be123c; border-color: #be123c; color: #fff; }
-      .pos-ptab.active.PARTIAL { background: #d97706; border-color: #d97706; color: #fff; }
+      .pos-ptab.active.PARTIAL { background: #0284c7; border-color: #0284c7; color: #fff; }
       .pos-ptab.active.PAID { background: #15803d; border-color: #15803d; color: #fff; }
 
       /* Sticky Bottom Bar: Total + Two Buttons (Save & New | Save) */
@@ -1273,7 +1297,7 @@
       ctx.font = `700 17px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('✓ RECEIVED', bx + badgeW / 2, rry + 4 + badgeH / 2);
+      ctx.fillText('✓ PAID', bx + badgeW / 2, rry + 4 + badgeH / 2);
       ctx.textBaseline = 'top';
       rry += 44;
     }
@@ -1691,14 +1715,14 @@
     let nextPaid, nextStatus, nextMode;
     if (curStatus === 'PAID') {
       if (hasLinkedPaymentForBill(txnId)) {
-        if (!confirm('This bill is linked to a Take Payment entry. Mark it Not Received anyway? (Delete the payment entry in Party Statement to fully reopen balance.)')) return;
+        if (!confirm('This bill is linked to a Take Payment entry. Mark it Unpaid anyway? (Delete the payment entry in Party Statement to fully reopen balance.)')) return;
       }
       nextPaid = 0;
       nextStatus = 'UNPAID';
       nextMode = 'Unpaid';
     } else {
       if (curStatus === 'PARTIAL') {
-        if (!confirm(`Mark full ${fmtRs(total)} as Received? (Currently ${fmtRs(prevPaid)} paid)`)) return;
+        if (!confirm(`Mark full ${fmtRs(total)} as Paid? (Currently ${fmtRs(prevPaid)} paid)`)) return;
       }
       nextPaid = total;
       nextStatus = 'PAID';
@@ -1716,7 +1740,7 @@
         updatedBy: role,
         updatedAt: AppDB.serverTimestamp()
       });
-      showToast(nextStatus === 'PAID' ? `${label} marked Received` : `${label} marked Not Received`);
+      showToast(nextStatus === 'PAID' ? `${label} marked Paid` : `${label} marked Unpaid`);
     } catch {
       showToast('Failed to update status');
     } finally {
@@ -1901,7 +1925,7 @@
     const root = document.createElement('div');
     root.id = 'pos-root';
     root.innerHTML = `
-      <div class="card pos-summary role-hide-staff" id="pos-today-summary">
+      <div class="card pos-summary role-hide-staff ${showTodayStrip ? '' : 'is-hidden'}" id="pos-today-summary">
         <div>
           <div class="pos-sum-label">Today's Billed</div>
           <div class="pos-sum-val" id="pos-sum-billed">₹ 0</div>
@@ -1913,9 +1937,9 @@
       </div>
       <div class="pos-filters" id="pos-txn-filters">
         <button type="button" class="f-chip active" data-tf="ALL">All</button>
-        <button type="button" class="f-chip" data-tf="UNPAID">Not Received</button>
-        <button type="button" class="f-chip" data-tf="PARTIAL">Partial</button>
-        <button type="button" class="f-chip" data-tf="PAID">Received</button>
+        <button type="button" class="f-chip" data-tf="UNPAID">Unpaid</button>
+        <button type="button" class="f-chip" data-tf="PARTIAL">Partially</button>
+        <button type="button" class="f-chip" data-tf="PAID">Paid</button>
         <button type="button" class="f-chip" data-tf="PAYMENT">Payments</button>
       </div>
       <div id="pos-txn-list"></div>
@@ -2039,17 +2063,18 @@
 
       let statusControl = '';
       if (total <= 0.01) {
-        statusControl = `<span class="txn-badge PAID">PAID</span>`;
+        statusControl = `<span class="txn-badge PAID">Paid</span>`;
       } else if (st === 'PAID') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">✓ Received</button>`;
+        statusControl = `<button type="button" class="txn-toggle-btn is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">✓ Paid</button>`;
       } else if (st === 'PARTIAL') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">◐ Partial</button>`;
+        statusControl = `<button type="button" class="txn-toggle-btn is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">◐ Partially</button>`;
       } else {
-        statusControl = `<button type="button" class="txn-toggle-btn" data-action="toggle-paid" data-id="${esc(t.id)}">○ Not Received</button>`;
+        statusControl = `<button type="button" class="txn-toggle-btn" data-action="toggle-paid" data-id="${esc(t.id)}">○ Unpaid</button>`;
       }
+      const cardToneClass = st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid');
 
       return `
-        <article class="card txn-card" data-action="open-txn" data-id="${esc(t.id)}">
+        <article class="card txn-card ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
           <div class="txn-top">
             <div class="txn-party">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
             <div class="txn-amt">${fmtRs(total)}</div>
@@ -2352,9 +2377,9 @@
           <div id="pos-prev-tot-wrap"></div>
 
           <div class="pos-pay-tabs" id="pos-pay-tabs">
-            <button type="button" class="pos-ptab UNPAID ${state.payTab === 'UNPAID' ? 'active' : ''}" data-pt="UNPAID">Not Received</button>
-            <button type="button" class="pos-ptab PARTIAL ${state.payTab === 'PARTIAL' ? 'active' : ''}" data-pt="PARTIAL">Partial</button>
-            <button type="button" class="pos-ptab PAID ${state.payTab === 'PAID' ? 'active' : ''}" data-pt="PAID">Received</button>
+            <button type="button" class="pos-ptab UNPAID ${state.payTab === 'UNPAID' ? 'active' : ''}" data-pt="UNPAID">Unpaid</button>
+            <button type="button" class="pos-ptab PARTIAL ${state.payTab === 'PARTIAL' ? 'active' : ''}" data-pt="PARTIAL">Partially</button>
+            <button type="button" class="pos-ptab PAID ${state.payTab === 'PAID' ? 'active' : ''}" data-pt="PAID">Paid</button>
           </div>
 
           <div id="pos-pay-extra"></div>
@@ -2953,7 +2978,7 @@
               ${txn.tokenNo ? `<span class="pos-rcpt-tok">${esc(caps(txn.tokenNo))}</span>` : ''}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:5px;">
-              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'RECEIVED' : (status === 'UNPAID' ? 'NOT RECEIVED' : 'PARTIAL')}</span>
+              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span>
             </div>
           </div>
 
@@ -3055,6 +3080,20 @@
     const bar = document.getElementById('pos-txn-filters');
     if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
+
+  window.AppTodaySummary = {
+    isVisible: () => showTodayStrip,
+    setVisible: (val) => {
+      showTodayStrip = Boolean(val);
+      localStorage.setItem(SHOW_TODAY_KEY, showTodayStrip ? '1' : '0');
+      const el = document.getElementById('pos-today-summary');
+      if (el) el.classList.toggle('is-hidden', !showTodayStrip);
+    },
+    toggle: () => {
+      window.AppTodaySummary.setVisible(!showTodayStrip);
+      return showTodayStrip;
+    }
+  };
 
   mountPosContainer();
   renderTransactions();
