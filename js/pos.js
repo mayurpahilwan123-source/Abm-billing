@@ -920,6 +920,57 @@
       }
       .pos-unsaved-title { margin: 0 0 6px; font-size: 16.5px; font-weight: 700; color: #BE123C; }
       .pos-unsaved-msg { margin: 0 0 16px; font-size: 13px; color: #475569; line-height: 1.45; }
+      /* Background Sync Status Pills & Issue Modal */
+      .txn-sync-pill {
+        display: inline-flex; align-items: center; gap: 3px;
+        margin-left: 5px; padding: 1.5px 6px; border-radius: 999px;
+        font-family: inherit; font-size: 9px; font-weight: 700;
+        letter-spacing: 0.03em; vertical-align: middle; line-height: 1.3;
+      }
+      .txn-sync-pill.syncing {
+        background: #E0F2FE; border: 1px solid #7DD3FC; color: #0369A1;
+      }
+      .txn-sync-pill.err {
+        background: #FFE4E6; border: 1px solid #FDA4AF; color: #BE123C; cursor: pointer;
+      }
+      .txn-sync-pill.warn {
+        background: #FEF3C7; border: 1px solid #FCD34D; color: #B45309; cursor: pointer;
+      }
+      .txn-card.st-sync-err {
+        border-color: #FB7185 !important;
+        box-shadow: 0 3px 14px rgba(225, 29, 72, 0.16) !important;
+      }
+      .pos-sync-banner {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 10px 12px; border-radius: 12px; margin-bottom: 10px;
+        font-size: 12px; font-weight: 700;
+      }
+      .pos-sync-banner.syncing { background: #E0F2FE; border: 1px solid #7DD3FC; color: #0369A1; }
+      .pos-sync-banner.err { background: #FFF1F2; border: 1.5px solid #FDA4AF; color: #BE123C; cursor: pointer; }
+      .pos-sync-banner.warn { background: #FFFBEB; border: 1.5px solid #FCD34D; color: #B45309; cursor: pointer; }
+      .pos-issue-modal { text-align: center; max-width: 345px; border-top: 4px solid #E11D48; }
+      .pos-issue-modal.is-warn { border-top-color: #F59E0B; }
+      .pos-issue-ico {
+        width: 48px; height: 48px; margin: 0 auto 10px; border-radius: 50%;
+        background: #FFF1F2; border: 1.5px solid #FDA4AF; color: #BE123C;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 24px; font-weight: 800;
+      }
+      .pos-issue-modal.is-warn .pos-issue-ico {
+        background: #FFFBEB; border-color: #FCD34D; color: #B45309;
+      }
+      .pos-issue-meta {
+        background: #F8FCFD; border: 1px solid var(--brand-border, #DCECEF);
+        border-radius: 11px; padding: 9px 11px; margin-bottom: 12px;
+        font-size: 12.5px; color: var(--brand-navy, #062C54); line-height: 1.45;
+        text-align: left;
+      }
+      .pos-issue-stack { display: flex; flex-direction: column; gap: 8px; }
+      .pos-issue-discard {
+        background: none; border: none; color: #BE123C; font-family: inherit;
+        font-size: 12px; font-weight: 600; cursor: pointer; padding: 6px 4px 2px;
+        text-decoration: underline;
+      }
       .pos-plist-row { padding: 10px; border-bottom: 1px solid #eef4f6; cursor: pointer; }
       .pos-plist-row:active { background: #f0fafb; }
       .pos-rcpt { background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
@@ -2834,6 +2885,7 @@
       if (typeof t.createdAt.toMillis === 'function') return t.createdAt.toMillis();
       if (typeof t.createdAt.seconds === 'number') return t.createdAt.seconds * 1000;
     }
+    if (t && typeof t.localCreatedMs === 'number' && t.localCreatedMs > 0) return t.localCreatedMs;
     return 0;
   }
   function parseTokenNum(val) {
@@ -2983,78 +3035,455 @@
     return { prevBal, overallBal, unpaidTokens: cleanTokens };
   }
 
-  async function allocateTokenOnSave(enteredText, manuallyEdited, isEdit, outletKey) {
+  // =========================================================
+  // INSTANT OPTIMISTIC SAVE & BACKGROUND SYNC QUEUE
+  // Saves immediately to local UI; runs Firestore write, duplicate
+  // check & counter sync in background. Pops up if any issue occurs.
+  // =========================================================
+  const BG_WRITE_TIMEOUT_MS = 20000;
+  const bgSyncStates = new Map();   // txnId -> job status/meta
+  const failedBillDocs = new Map(); // txnId -> localDoc (kept alive if snapshot rolls back)
+  const bgIssueQueue = [];          // FIFO queue of txnIds with issues
+  let activeIssueModalTxnId = null;
+  let counterSyncChain = Promise.resolve();
+
+  function enqueueCounterTask(taskFn) {
+    const next = counterSyncChain.then(() => taskFn()).catch(() => {});
+    counterSyncChain = next;
+    return next;
+  }
+
+  function makeLocalTs(ms) {
+    return {
+      seconds: Math.floor(ms / 1000),
+      toMillis: () => ms,
+      toDate: () => new Date(ms)
+    };
+  }
+
+  function friendlyFsError(err) {
+    const code = (err && err.code) || '';
+    if (code === '__timeout__') return 'Server took too long to respond (slow internet). Your bill may still be syncing in the background.';
+    if (code === 'permission-denied') return 'Firestore permission denied. Please check your database security rules.';
+    if (code === 'unavailable') return 'Network unavailable — could not reach the database server.';
+    if (code === 'deadline-exceeded') return 'Database request timed out — internet connection looks slow.';
+    if (code === 'resource-exhausted') return 'Daily Firebase quota limit reached. Please try again later.';
+    if (code === 'failed-precondition') return 'Database condition failed — tap Retry in a moment.';
+    return (err && err.message) ? String(err.message).slice(0, 140) : 'Could not save bill to the server.';
+  }
+
+  function withTimeout(promise, ms) {
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const e = new Error('Request timed out');
+        e.code = '__timeout__';
+        reject(e);
+      }, ms);
+    });
+    return Promise.race([promise, timeoutPromise]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  }
+
+  function bumpLocalCounter(outletKey, parsedNum) {
+    if (!parsedNum || parsedNum <= 0) return;
+    const key = normalizeOutletKey(outletKey);
+    const defOutlet = (window.AppOutlets && typeof window.AppOutlets.getDefault === 'function')
+      ? window.AppOutlets.getDefault()
+      : 'AVM 1';
+    window.AppCounters.byOutlet = window.AppCounters.byOutlet || {};
+    const curOut = getOutletLastToken(key);
+    if (parsedNum > curOut) window.AppCounters.byOutlet[key] = parsedNum;
+    if (key === defOutlet && parsedNum > (Number(window.AppCounters.lastBillNo) || 0)) {
+      window.AppCounters.lastBillNo = parsedNum;
+    }
+  }
+
+  function syncCounterInBackground(outletKey, parsedNum, isEdit, manuallyEdited) {
+    if (!parsedNum || parsedNum <= 0) return Promise.resolve({ skipped: true });
     const ref = AppDB.collections.meta.doc('counters');
     const key = normalizeOutletKey(outletKey);
     const defOutlet = (window.AppOutlets && typeof window.AppOutlets.getDefault === 'function')
       ? window.AppOutlets.getDefault()
       : 'AVM 1';
-    const localMax = getMaxExistingTokenNum(key);
-    const cleaned = String(enteredText || '').trim();
-    const parsed = parseTokenNum(cleaned);
 
-    window.AppCounters.byOutlet = window.AppCounters.byOutlet || {};
-
-    const bumpCounter = async (valToBump) => {
-      try {
-        await AppDB.db.runTransaction(async (tx) => {
-          const doc = await tx.get(ref);
-          const d = doc.exists ? (doc.data() || {}) : {};
-          const curByOut = (d.byOutlet && typeof d.byOutlet === 'object') ? { ...d.byOutlet } : {};
-          const hasExplicit = Object.prototype.hasOwnProperty.call(curByOut, key);
-          const dbOutLast = hasExplicit
-            ? (Number(curByOut[key]) || 0)
-            : (key === defOutlet ? (Number(d.lastBillNo) || 0) : 0);
-          const nextMax = Math.max(dbOutLast, localMax, valToBump);
-          curByOut[key] = nextMax;
-          const upd = { byOutlet: curByOut, updatedAt: AppDB.serverTimestamp() };
-          if (key === defOutlet) upd.lastBillNo = Math.max(Number(d.lastBillNo) || 0, nextMax);
-          tx.set(ref, upd, { merge: true });
-        });
-        const newLocal = Math.max(getOutletLastToken(key), localMax, valToBump);
-        window.AppCounters.byOutlet[key] = newLocal;
-        if (key === defOutlet) {
-          window.AppCounters.lastBillNo = Math.max(Number(window.AppCounters.lastBillNo) || 0, newLocal);
-        }
-      } catch {}
-    };
-
-    if (isEdit || (cleaned && manuallyEdited)) {
-      if (parsed) await bumpCounter(parsed);
-      return cleaned;
+    // Skip network transaction on edits if token didn't move past current counter
+    if (isEdit && !manuallyEdited && parsedNum <= getOutletLastToken(key)) {
+      return Promise.resolve({ skipped: true });
     }
 
-    try {
-      const assigned = await AppDB.db.runTransaction(async (tx) => {
-        const doc = await tx.get(ref);
-        const d = doc.exists ? (doc.data() || {}) : {};
-        const curByOut = (d.byOutlet && typeof d.byOutlet === 'object') ? { ...d.byOutlet } : {};
-        const hasExplicit = Object.prototype.hasOwnProperty.call(curByOut, key);
-        const dbOutLast = hasExplicit
-          ? (Number(curByOut[key]) || 0)
-          : (key === defOutlet ? (Number(d.lastBillNo) || 0) : 0);
-        const base = Math.max(dbOutLast, localMax);
-        const next = base > 0 ? base + 1 : 0;
-        if (next > 0) {
-          curByOut[key] = next;
-          const upd = { byOutlet: curByOut, updatedAt: AppDB.serverTimestamp() };
-          if (key === defOutlet) upd.lastBillNo = Math.max(Number(d.lastBillNo) || 0, next);
-          tx.set(ref, upd, { merge: true });
+    return new Promise((resolve) => {
+      enqueueCounterTask(async () => {
+        try {
+          const txPromise = AppDB.db.runTransaction(async (tx) => {
+            const doc = await tx.get(ref);
+            const d = doc.exists ? (doc.data() || {}) : {};
+            const curByOut = (d.byOutlet && typeof d.byOutlet === 'object') ? { ...d.byOutlet } : {};
+            const hasExplicit = Object.prototype.hasOwnProperty.call(curByOut, key);
+            const dbOutLast = hasExplicit
+              ? (Number(curByOut[key]) || 0)
+              : (key === defOutlet ? (Number(d.lastBillNo) || 0) : 0);
+
+            if (!isEdit && !manuallyEdited && dbOutLast >= parsedNum) {
+              return { conflict: true, takenLast: dbOutLast };
+            }
+
+            const nextMax = Math.max(dbOutLast, parsedNum);
+            curByOut[key] = nextMax;
+            const upd = { byOutlet: curByOut, updatedAt: AppDB.serverTimestamp() };
+            if (key === defOutlet) upd.lastBillNo = Math.max(Number(d.lastBillNo) || 0, nextMax);
+            tx.set(ref, upd, { merge: true });
+            return { conflict: false, assigned: nextMax };
+          });
+          const res = await withTimeout(txPromise, BG_WRITE_TIMEOUT_MS);
+          if (res && !res.conflict && res.assigned > 0) {
+            bumpLocalCounter(key, res.assigned);
+          }
+          resolve(res || { conflict: false });
+        } catch (err) {
+          resolve({ error: err });
         }
-        return next;
       });
-      if (assigned > 0) {
-        window.AppCounters.byOutlet[key] = assigned;
-        if (key === defOutlet) {
-          window.AppCounters.lastBillNo = Math.max(Number(window.AppCounters.lastBillNo) || 0, assigned);
-        }
-        return String(assigned);
-      }
-    } catch {}
-    return cleaned;
+    });
   }
 
-  async function toggleTxnReceived(txnId) {
+  function closeIssueModalEl() {
+    const existing = document.getElementById('pos-bg-issue-bg');
+    if (existing) existing.remove();
+    activeIssueModalTxnId = null;
+  }
+
+  function queueBgIssue(txnId) {
+    if (!txnId) return;
+    if (activeIssueModalTxnId === txnId) return;
+    if (!bgIssueQueue.includes(txnId)) bgIssueQueue.push(txnId);
+    if (!activeIssueModalTxnId) showNextBgIssue();
+  }
+
+  function openSyncIssueModal(txnId) {
+    const job = bgSyncStates.get(txnId);
+    if (!job || job.state === 'syncing') return;
+    if (activeIssueModalTxnId === txnId) return;
+    closeIssueModalEl();
+    renderBgIssueModal(txnId);
+  }
+
+  function showNextBgIssue() {
+    while (bgIssueQueue.length) {
+      const nextId = bgIssueQueue.shift();
+      const job = bgSyncStates.get(nextId);
+      if (!job || job.state === 'syncing') continue;
+      renderBgIssueModal(nextId);
+      return;
+    }
+  }
+
+  function renderBgIssueModal(txnId) {
+    const job = bgSyncStates.get(txnId);
+    if (!job) { showNextBgIssue(); return; }
+    activeIssueModalTxnId = txnId;
+
+    const doc = job.localDoc || window.AppTxns.find(t => t.id === txnId) || failedBillDocs.get(txnId) || {};
+    const partyLabel = caps(doc.partyName || 'CUSTOMER');
+    const tokLabel = formatTokenWithOutlet(doc.tokenNo, doc.outlet) || 'NO TOKEN';
+    const amtLabel = fmtRs(doc.total || 0);
+    const isConflict = job.state === 'conflict';
+    const isCounterErr = job.state === 'counter_error';
+    const isWarn = isConflict || isCounterErr;
+
+    let title = job.state === 'timeout' ? 'Slow Save — Still Syncing?' : 'Save Failed!';
+    let bodyMsg = job.errorMsg || 'Could not save this bill to Firebase.';
+    if (isConflict) {
+      title = job.conflictReason === 'local_dup' ? 'Duplicate Token!' : 'Token Conflict!';
+      bodyMsg = job.conflictMsg || `Token ${doc.tokenNo} is already used in ${normalizeOutletKey(doc.outlet)}.`;
+    } else if (isCounterErr) {
+      title = 'Counter Sync Warning';
+      bodyMsg = `Your bill was saved safely, but the auto-token counter did not update (${job.errorMsg || 'connection issue'}).`;
+    }
+
+    const bg = document.createElement('div');
+    bg.id = 'pos-bg-issue-bg';
+    bg.className = 'pos-modal-bg';
+    bg.style.zIndex = '10085';
+
+    let btnsHtml = '';
+    if (isConflict) {
+      const nextTok = String(job.suggestedNext || '');
+      btnsHtml = `
+        ${nextTok ? `<button type="button" class="btn-primary" id="pbi-autofix">Change to Token ${esc(nextTok)}</button>` : ''}
+        <div class="mod-actions" style="margin-top:0;">
+          <button type="button" class="btn-danger" id="pbi-keep" style="border-color:#cbd5e1;color:#475569;">Keep ${esc(doc.tokenNo || '')}</button>
+          <button type="button" class="btn-primary" id="pbi-edit" style="background:var(--brand-navy,#062C54);">Edit Bill</button>
+        </div>
+      `;
+    } else if (isCounterErr) {
+      btnsHtml = `
+        <div class="mod-actions" style="margin-top:0;">
+          <button type="button" class="btn-danger" id="pbi-dismiss" style="border-color:#cbd5e1;color:#475569;">Dismiss</button>
+          <button type="button" class="btn-primary" id="pbi-retry">Retry Counter</button>
+        </div>
+      `;
+    } else {
+      btnsHtml = `
+        <button type="button" class="btn-primary" id="pbi-retry" style="width:100%;">Retry Save Now</button>
+        <div class="mod-actions" style="margin-top:0;">
+          <button type="button" class="btn-danger" id="pbi-dismiss" style="border-color:#cbd5e1;color:#475569;">${job.isEdit ? 'Revert Changes' : 'Dismiss'}</button>
+          <button type="button" class="btn-primary" id="pbi-edit" style="background:var(--brand-navy,#062C54);">Edit Bill</button>
+        </div>
+        ${!job.isEdit ? `<button type="button" class="pos-issue-discard" id="pbi-discard">Discard unsaved bill</button>` : ''}
+      `;
+    }
+
+    bg.innerHTML = `
+      <div class="pos-modal pos-issue-modal ${isWarn ? 'is-warn' : ''}">
+        <div class="pos-issue-ico">!</div>
+        <h4 class="pos-unsaved-title" style="justify-content:center;color:${isWarn ? '#B45309' : '#BE123C'};">${esc(title)}</h4>
+        <div class="pos-issue-meta">
+          <strong>${esc(partyLabel)}</strong><br>
+          ${esc(tokLabel)} &nbsp;•&nbsp; <strong>${esc(amtLabel)}</strong> &nbsp;•&nbsp; ${fmtDate(toYmd(doc.date || todayLocal()))}
+        </div>
+        <p class="pos-unsaved-msg" style="margin-bottom:14px;">${esc(bodyMsg)}</p>
+        <div class="pos-issue-stack">${btnsHtml}</div>
+      </div>
+    `;
+    document.body.appendChild(bg);
+
+    const finishAndNext = () => {
+      closeIssueModalEl();
+      setTimeout(showNextBgIssue, 120);
+    };
+
+    const retryBtn = bg.querySelector('#pbi-retry');
+    if (retryBtn) {
+      retryBtn.onclick = () => {
+        finishAndNext();
+        if (isCounterErr) retryCounterForJob(txnId);
+        else executeBgWriteJob(job, true);
+      };
+    }
+
+    const fixBtn = bg.querySelector('#pbi-autofix');
+    if (fixBtn) {
+      fixBtn.onclick = () => {
+        const nextTok = String(job.suggestedNext || '').trim();
+        finishAndNext();
+        if (nextTok) applyTokenFixInBackground(job, nextTok);
+      };
+    }
+
+    const keepBtn = bg.querySelector('#pbi-keep');
+    if (keepBtn) {
+      keepBtn.onclick = () => {
+        bgSyncStates.delete(txnId);
+        finishAndNext();
+        refreshPosUI();
+      };
+    }
+
+    const editBtn = bg.querySelector('#pbi-edit');
+    if (editBtn) {
+      editBtn.onclick = () => {
+        const targetDoc = window.AppTxns.find(t => t.id === txnId) || failedBillDocs.get(txnId) || job.localDoc;
+        finishAndNext();
+        if (targetDoc) openPosForm(targetDoc);
+      };
+    }
+
+    const dismissBtn = bg.querySelector('#pbi-dismiss');
+    if (dismissBtn) {
+      dismissBtn.onclick = () => {
+        if (isCounterErr) {
+          bgSyncStates.delete(txnId);
+        } else if (job.isEdit && job.prevLocalDoc) {
+          bgSyncStates.delete(txnId);
+          failedBillDocs.delete(txnId);
+          if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(job.prevLocalDoc);
+          showToast('Reverted to previous saved version');
+        }
+        finishAndNext();
+        refreshPosUI();
+      };
+    }
+
+    const discardBtn = bg.querySelector('#pbi-discard');
+    if (discardBtn) {
+      discardBtn.onclick = () => {
+        if (!confirm(`Discard unsaved bill for ${partyLabel} (${amtLabel})?`)) return;
+        bgSyncStates.delete(txnId);
+        failedBillDocs.delete(txnId);
+        if (AppDB.txnsSync) AppDB.txnsSync.removeLocal(txnId);
+        finishAndNext();
+        showToast('Unsaved bill discarded');
+        refreshPosUI();
+      };
+    }
+  }
+
+  function applyTokenFixInBackground(job, newTok) {
+    const cleanTok = caps(newTok).trim();
+    if (!cleanTok) return;
+    const parsedNew = parseTokenNum(cleanTok);
+    const updatedLocal = { ...(job.localDoc || {}), tokenNo: cleanTok };
+    job.localDoc = updatedLocal;
+    job.payload = { ...(job.payload || {}), tokenNo: cleanTok };
+    job.tokenNo = cleanTok;
+    job.state = 'syncing';
+    bgSyncStates.set(job.txnId, job);
+    if (parsedNew) bumpLocalCounter(job.outlet, parsedNew);
+    if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(updatedLocal);
+    refreshPosUI();
+    showToast(`Token changed to ${cleanTok}`);
+
+    const doUpdate = () => {
+      const p = job.docRef.update({ tokenNo: cleanTok, updatedAt: AppDB.serverTimestamp() });
+      withTimeout(p, BG_WRITE_TIMEOUT_MS).then(() => {
+        bgSyncStates.delete(job.txnId);
+        failedBillDocs.delete(job.txnId);
+        refreshPosUI();
+        if (parsedNew) syncCounterInBackground(job.outlet, parsedNew, true, true);
+      }).catch((err) => {
+        job.state = err && err.code === '__timeout__' ? 'timeout' : 'error';
+        job.errorMsg = friendlyFsError(err);
+        bgSyncStates.set(job.txnId, job);
+        failedBillDocs.set(job.txnId, job.localDoc);
+        refreshPosUI();
+        queueBgIssue(job.txnId);
+      });
+    };
+
+    if (job.writePromise && !job.writeDone) {
+      job.writePromise.then(doUpdate).catch(() => {
+        executeBgWriteJob(job, true);
+      });
+    } else {
+      doUpdate();
+    }
+  }
+
+  function retryCounterForJob(txnId) {
+    const job = bgSyncStates.get(txnId);
+    if (!job) return;
+    const parsed = parseTokenNum(job.tokenNo);
+    if (!parsed) { bgSyncStates.delete(txnId); refreshPosUI(); return; }
+    job.state = 'syncing';
+    bgSyncStates.set(txnId, job);
+    refreshPosUI();
+    syncCounterInBackground(job.outlet, parsed, true, true).then((res) => {
+      if (res && res.error) {
+        job.state = 'counter_error';
+        job.errorMsg = friendlyFsError(res.error);
+        bgSyncStates.set(job.txnId, job);
+        refreshPosUI();
+        queueBgIssue(txnId);
+      } else {
+        bgSyncStates.delete(txnId);
+        showToast('Token counter synced');
+        refreshPosUI();
+      }
+    });
+  }
+
+  function executeBgWriteJob(job, isRetry = false) {
+    job.state = 'syncing';
+    job.errorMsg = '';
+    job.writeDone = false;
+    job.writeFailed = false;
+    bgSyncStates.set(job.txnId, job);
+    refreshPosUI();
+
+    const writePromise = job.isEdit
+      ? job.docRef.update(job.payload)
+      : job.docRef.set(job.payload);
+    job.writePromise = writePromise;
+
+    // Attach permanent settle listener on raw writePromise so if it succeeds
+    // AFTER a slow-network timeout popup, it auto-clears cleanly!
+    writePromise.then(() => {
+      job.writeDone = true;
+      failedBillDocs.delete(job.txnId);
+      const cur = bgSyncStates.get(job.txnId);
+      if (!cur) return;
+      if (cur.state === 'timeout' || cur.state === 'error') {
+        bgSyncStates.delete(job.txnId);
+        if (activeIssueModalTxnId === job.txnId) {
+          closeIssueModalEl();
+          setTimeout(showNextBgIssue, 120);
+        }
+        showToast(`${job.tokenNo || 'Bill'} synced`);
+      } else if (cur.state === 'syncing') {
+        bgSyncStates.delete(job.txnId);
+      }
+      refreshPosUI();
+    }).catch((rawErr) => {
+      job.writeFailed = true;
+      job.rawErr = rawErr;
+    });
+
+    // Race with timeout so a stuck socket on flaky mobile data still notifies user
+    withTimeout(writePromise, BG_WRITE_TIMEOUT_MS).then(() => {
+      if (!isRetry && job.counterPromise) return job.counterPromise;
+    }).catch((err) => {
+      if (job.writeDone) return;
+      const isTimeout = Boolean(err && err.code === '__timeout__');
+      job.state = isTimeout ? 'timeout' : 'error';
+      job.errorMsg = friendlyFsError(err);
+      bgSyncStates.set(job.txnId, job);
+      failedBillDocs.set(job.txnId, job.localDoc);
+      // Keep failed new bill visible in list so user can always tap Retry
+      if (!job.isEdit && AppDB.txnsSync) AppDB.txnsSync.upsertLocal(job.localDoc);
+      refreshPosUI();
+      queueBgIssue(job.txnId);
+    });
+
+    // Run local duplicate check + counter transaction AFTER form already closed
+    if (!isRetry) {
+      const trimmedTok = caps(job.tokenNo || '').trim();
+      const parsedTok = parseTokenNum(trimmedTok);
+      let showedLocalDup = false;
+
+      if (trimmedTok && (!job.isEdit || job.tokenManuallyEdited)) {
+        const dup = findDuplicateTokenTxn(trimmedTok, job.outlet, job.txnId);
+        if (dup) {
+          showedLocalDup = true;
+          const dupDate = fmtDate(toYmd(dup.date || dup.createdAt));
+          const nextFree = getSuggestedNextToken(job.outlet);
+          job.state = 'conflict';
+          job.conflictReason = 'local_dup';
+          job.suggestedNext = nextFree;
+          job.conflictMsg = `Token "${trimmedTok}" already exists in ${normalizeOutletKey(job.outlet)} for ${caps(dup.partyName || 'CUSTOMER')} (${dupDate}).`;
+          bgSyncStates.set(job.txnId, job);
+          refreshPosUI();
+          queueBgIssue(job.txnId);
+        }
+      }
+
+      if (parsedTok) {
+        job.counterPromise = syncCounterInBackground(job.outlet, parsedTok, job.isEdit, job.tokenManuallyEdited).then((res) => {
+          if (!res || res.skipped) return;
+          if (job.writeFailed) return;
+          if (res.conflict && !showedLocalDup) {
+            const nextFree = Math.max(Number(res.takenLast) || 0, getMaxExistingTokenNum(job.outlet)) + 1;
+            job.state = 'conflict';
+            job.conflictReason = 'remote_conflict';
+            job.suggestedNext = nextFree;
+            job.conflictMsg = `Token "${trimmedTok}" was already used on another device in ${normalizeOutletKey(job.outlet)}.`;
+            bgSyncStates.set(job.txnId, job);
+            refreshPosUI();
+            queueBgIssue(job.txnId);
+          } else if (res.error && !job.writeFailed && bgSyncStates.get(job.txnId)?.state !== 'conflict' && bgSyncStates.get(job.txnId)?.state !== 'error' && bgSyncStates.get(job.txnId)?.state !== 'timeout') {
+            job.state = 'counter_error';
+            job.errorMsg = friendlyFsError(res.error);
+            bgSyncStates.set(job.txnId, job);
+            refreshPosUI();
+            queueBgIssue(job.txnId);
+          }
+        });
+      }
+    }
+  }
+
+    async function toggleTxnReceived(txnId) {
     if (!AppDB.requireOnline()) return;
     if (togglingIds.has(txnId)) return;
     const txn = window.AppTxns.find(t => t.id === txnId);
@@ -3663,7 +4092,14 @@
     let todayBilled = 0;
     let todayCollected = 0;
 
-    const sorted = window.AppTxns.slice().sort((a, b) => {
+    const txnsMerged = window.AppTxns.slice();
+    if (failedBillDocs.size > 0) {
+      const presentIds = new Set(txnsMerged.map(x => x.id));
+      failedBillDocs.forEach((docObj, id) => {
+        if (!presentIds.has(id)) txnsMerged.push(docObj);
+      });
+    }
+    const sorted = txnsMerged.sort((a, b) => {
       const da = toYmd(a.date || a.createdAt);
       const db = toYmd(b.date || b.createdAt);
       if (da !== db) return db.localeCompare(da);
@@ -3804,8 +4240,23 @@
 
       const readyControl = t.archived ? '' : `<button type="button" class="txn-sq-btn ${isReady ? 'is-ready' : 'is-proc'}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready (tap to mark Processing)' : 'Processing (tap to mark Ready)'}" aria-label="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
 
+      const syncJob = bgSyncStates.get(t.id);
+      let syncPillHtml = '';
+      let syncCardCls = '';
+      if (syncJob) {
+        if (syncJob.state === 'syncing') {
+          syncPillHtml = `<span class="txn-sync-pill syncing">SYNCING…</span>`;
+        } else if (syncJob.state === 'error' || syncJob.state === 'timeout') {
+          syncPillHtml = `<button type="button" class="txn-sync-pill err" data-action="sync-issue" data-id="${esc(t.id)}">RETRY ↻</button>`;
+          syncCardCls = ' st-sync-err';
+        } else if (syncJob.state === 'conflict' || syncJob.state === 'counter_error') {
+          syncPillHtml = `<button type="button" class="txn-sync-pill warn" data-action="sync-issue" data-id="${esc(t.id)}">TOKEN !</button>`;
+        }
+      }
+      if (syncPillHtml) metaParts.push(syncPillHtml);
+
       const allowWa = can('sendMessages') && !t.archived;
-      const cardToneClass = st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid');
+      const cardToneClass = (st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid')) + syncCardCls;
 
       return `
         <article class="card txn-card txn-compact ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
@@ -4637,7 +5088,7 @@
       }
     }
 
-    async function handleSave(mode) {
+    function handleSave(mode) {
       if (!AppDB.requireOnline()) return;
       if (!state.partyId && !state.partyName) {
         showToast('Please select a customer');
@@ -4674,27 +5125,6 @@
         if (tokInp) tokInp.focus();
         return;
       }
-      // 1.c: Duplicate token warning within same outlet
-      const trimmedTok = caps(state.tokenNo || '').trim();
-      if (trimmedTok) {
-        const dup = findDuplicateTokenTxn(trimmedTok, state.outlet, isEdit ? txn.id : '');
-        if (dup) {
-          const dupDate = fmtDate(toYmd(dup.date || dup.createdAt));
-          const okDup = confirm(`Token "${trimmedTok}" already exists in ${normalizeOutletKey(state.outlet)} for ${caps(dup.partyName || 'CUSTOMER')} (${dupDate}). Save anyway?`);
-          if (!okDup) {
-            const tokInp = document.getElementById('pos-token');
-            if (tokInp) tokInp.focus();
-            return;
-          }
-        }
-      }
-
-      const btnSave = document.getElementById('pos-save-btn');
-      const btnNew = document.getElementById('pos-save-new-btn');
-      btnSave.disabled = true;
-      btnNew.disabled = true;
-      if (mode === 'new') btnNew.textContent = 'Saving...';
-      else btnSave.textContent = 'Saving...';
 
       const subtotal = getSubtotal();
       const discount = Math.max(0, Math.min(subtotal, round2(state.discount || 0)));
@@ -4704,83 +5134,119 @@
       const status = deriveStatus(total, paid);
       const paymentMode = paid > 0.01 ? state.paymentMode : 'Unpaid';
       const role = (window.AppUser && window.AppUser.role) || 'Staff';
+      const nowMs = Date.now();
+      const tokenNo = caps(state.tokenNo || '').trim();
+      const outletKey = caps(state.outlet || '').trim();
+      const liveParty = window.AppParties.find(p => p.id === state.partyId);
 
-      try {
-        const tokenNo = await allocateTokenOnSave(state.tokenNo, state.tokenManuallyEdited, isEdit, state.outlet);
-        const liveParty = window.AppParties.find(p => p.id === state.partyId);
-        const payload = {
-          type: 'SALE',
-          tokenNo: caps(tokenNo || ''),
-          outlet: caps(state.outlet || ''),
-          date: state.date || todayLocal(),
-          partyId: state.partyId,
-          partyName: caps((liveParty && liveParty.name) || state.partyName),
-          partyPhone: (liveParty && liveParty.phone) || state.partyPhone || '',
-          items: state.items.map(i => ({
-            itemId: i.itemId || '',
-            name: caps(i.name),
-            category: caps(i.category || ''),
-            code: caps(i.code || ''),
-            qty: round2(i.qty),
-            rate: round2(i.rate),
-            amount: round2(i.qty * i.rate)
-          })),
-          subtotal,
-          discount,
-          total,
-          paid,
-          balance,
-          paymentMode,
-          status,
-          note: caps(state.note.trim()),
-          expireAt: safeExpireAt(total, paid, status),
-          updatedBy: role,
-          updatedAt: AppDB.serverTimestamp()
-        };
+      // Generate Firestore document ref locally (zero network wait)
+      const docRef = isEdit
+        ? AppDB.collections.txns.doc(txn.id)
+        : AppDB.collections.txns.doc();
+      const txnId = docRef.id;
+      const prevLocalDoc = isEdit ? { ...txn } : null;
 
-        let savedForPrint = null;
-        if (isEdit) {
-          await AppDB.collections.txns.doc(txn.id).update(payload);
-          const updatedDoc = { ...txn, ...payload };
-          if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(updatedDoc);
-          showToast(tokenNo ? `${tokenNo} updated` : 'Updated');
-        } else {
-          payload.timeStr = nowTimeStr();
-          payload.serviceStatus = 'PROCESSING';
-          payload.source = 'POS';
-          payload.createdBy = role;
-          payload.createdAt = AppDB.serverTimestamp();
-          const ref = await AppDB.collections.txns.add(payload);
-          savedForPrint = { id: ref.id, ...payload };
-          if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(savedForPrint);
-          showToast(tokenNo ? `${tokenNo} saved` : 'Saved');
+      const payload = {
+        type: 'SALE',
+        tokenNo,
+        outlet: outletKey,
+        date: state.date || todayLocal(),
+        partyId: state.partyId,
+        partyName: caps((liveParty && liveParty.name) || state.partyName),
+        partyPhone: (liveParty && liveParty.phone) || state.partyPhone || '',
+        items: state.items.map(i => ({
+          itemId: i.itemId || '',
+          name: caps(i.name),
+          category: caps(i.category || ''),
+          code: caps(i.code || ''),
+          qty: round2(i.qty),
+          rate: round2(i.rate),
+          amount: round2(i.qty * i.rate)
+        })),
+        subtotal,
+        discount,
+        total,
+        paid,
+        balance,
+        paymentMode,
+        status,
+        note: caps(state.note.trim()),
+        expireAt: safeExpireAt(total, paid, status),
+        updatedBy: role,
+        updatedAt: AppDB.serverTimestamp()
+      };
+
+      const localDoc = isEdit
+        ? { ...txn, ...payload, id: txnId, updatedAt: makeLocalTs(nowMs) }
+        : {
+            ...payload,
+            id: txnId,
+            timeStr: nowTimeStr(),
+            serviceStatus: 'PROCESSING',
+            source: 'POS',
+            createdBy: role,
+            localCreatedMs: nowMs,
+            createdAt: makeLocalTs(nowMs),
+            updatedAt: makeLocalTs(nowMs)
+          };
+
+      if (!isEdit) {
+        payload.timeStr = localDoc.timeStr;
+        payload.serviceStatus = 'PROCESSING';
+        payload.source = 'POS';
+        payload.createdBy = role;
+        payload.localCreatedMs = nowMs;
+        payload.createdAt = AppDB.serverTimestamp();
+      }
+
+      // Bump local counter immediately so Save & New increments token instantaneously
+      const parsedTok = parseTokenNum(tokenNo);
+      if (parsedTok && (!isEdit || state.tokenManuallyEdited)) {
+        bumpLocalCounter(outletKey, parsedTok);
+      }
+
+      // Update in-memory list & mark as syncing immediately
+      const job = {
+        txnId,
+        docRef,
+        payload,
+        localDoc,
+        prevLocalDoc,
+        isEdit,
+        tokenNo,
+        outlet: outletKey,
+        tokenManuallyEdited: Boolean(state.tokenManuallyEdited),
+        state: 'syncing',
+        errorMsg: '',
+        writeDone: false,
+        writeFailed: false
+      };
+      bgSyncStates.set(txnId, job);
+      if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(localDoc);
+
+      // Close / reset screen immediately (instant UX!)
+      formSaved = true;
+      showToast(isEdit ? (tokenNo ? `${tokenNo} updated` : 'Updated') : (tokenNo ? `${tokenNo} saved` : 'Saved'));
+      if (mode === 'new') {
+        cleanupLeaveGuard(false);
+        activeTxnId = null;
+        openPosForm(null);
+      } else {
+        cleanupLeaveGuard(true);
+        goHomeTxnTab();
+      }
+
+      // Push Firestore write, duplicate check & counter sync AFTER frame paints
+      setTimeout(() => executeBgWriteJob(job, false), 0);
+
+      if (!isEdit && window.AppTagPrinter && AppTagPrinter.getConfig().promptAfterSaveDc && AppTagPrinter.canPrint()) {
+        if (getDryCleanQtyForTxn(localDoc) > 0) {
+          setTimeout(() => AppTagPrinter.openBillPrintModal(localDoc), 180);
         }
-
-        formSaved = true;
-        if (mode === 'new') {
-          cleanupLeaveGuard(false);
-          activeTxnId = null;
-          openPosForm(null);
-        } else {
-          cleanupLeaveGuard(true);
-          goHomeTxnTab();
-        }
-
-        if (savedForPrint && window.AppTagPrinter && AppTagPrinter.getConfig().promptAfterSaveDc && AppTagPrinter.canPrint()) {
-          if (getDryCleanQtyForTxn(savedForPrint) > 0) {
-            setTimeout(() => AppTagPrinter.openBillPrintModal(savedForPrint), 180);
-          }
-        }
-      } catch {
-        btnSave.disabled = false;
-        btnNew.disabled = false;
-        btnSave.textContent = isEdit ? 'Update' : 'Save';
-        btnNew.textContent = 'Save & New';
-        showToast('Failed to save');
       }
     }
 
-    let formSaved = false;
+        let formSaved = false;
     function getFormSnapshot() {
       return JSON.stringify({
         partyId: state.partyId || '',
@@ -5281,7 +5747,7 @@
   }
 
   function openTxnDetail(txnId) {
-    const txn = window.AppTxns.find(t => t.id === txnId);
+    const txn = window.AppTxns.find(t => t.id === txnId) || failedBillDocs.get(txnId);
     if (!txn) { activeTxnId = null; AppActions.closeScreen(); return; }
     activeTxnId = txnId;
 
@@ -5364,6 +5830,13 @@
         <div class="mod-title">${txn.tokenNo ? esc(txn.tokenNo) : 'Receipt'}</div>
       </div>
       <div class="mod-body" style="padding-bottom:36px;">
+        ${(() => {
+          const sj = bgSyncStates.get(txn.id);
+          if (!sj) return '';
+          if (sj.state === 'syncing') return `<div class="pos-sync-banner syncing"><span>Syncing to cloud in background…</span></div>`;
+          if (sj.state === 'error' || sj.state === 'timeout') return `<div class="pos-sync-banner err" id="td-sync-issue-banner"><span>⚠ ${sj.state === 'timeout' ? 'Slow save — tap to check / retry' : 'Sync failed — tap to retry'}</span><span>Fix ›</span></div>`;
+          return `<div class="pos-sync-banner warn" id="td-sync-issue-banner"><span>⚠ Token issue — tap to review</span><span>Fix ›</span></div>`;
+        })()}
         <div class="pos-rcpt">
           <div class="pos-rcpt-head">
             ${logoSrc ? `<img class="pos-rcpt-logo" src="${logoSrc}" alt="Logo" />` : ''}
@@ -5446,6 +5919,8 @@
     `);
 
     document.getElementById('td-back-btn').onclick = () => { activeTxnId = null; AppActions.closeScreen(); };
+    const sbBtn = document.getElementById('td-sync-issue-banner');
+    if (sbBtn) sbBtn.onclick = () => openSyncIssueModal(txn.id);
     const sBtn = document.getElementById('td-shop-edit');
     if (sBtn) sBtn.onclick = openShopInfoModal;
     const rBtn = document.getElementById('td-ready-btn');
@@ -6634,6 +7109,7 @@
   AppActions.register('toggle-ready', ({ id }) => { if (id) toggleTxnReady(id); });
   AppActions.register('share-bill-img', ({ id }) => { if (id) quickShareBillImage(id); });
   AppActions.register('send-ready-msg', ({ id }) => { if (id) sendReadyWhatsApp(id); });
+  AppActions.register('sync-issue', ({ id }) => { if (id) openSyncIssueModal(id); });
   AppActions.register('filter-txns', () => {
     filtersOpen = !filtersOpen;
     syncFilterDrawerUI();
