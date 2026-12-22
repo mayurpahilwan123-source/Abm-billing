@@ -225,6 +225,18 @@
         font-size: 10px; font-weight: 700; color: #15803D; text-transform: uppercase;
         letter-spacing: 0.05em; margin-bottom: 4px; display: block;
       }
+      .st-mode-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; }
+      .st-mode-opt {
+        display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px;
+        border-radius: 11px; border: 1.5px solid var(--brand-border, #DCECEF);
+        background: #F9FCFD; cursor: pointer; user-select: none;
+      }
+      .st-mode-opt.active {
+        border-color: var(--brand-teal, #0097A7); background: #E6F8FB;
+      }
+      .st-mode-opt input { margin-top: 2px; accent-color: #0097A7; width: 16px; height: 16px; flex-shrink: 0; }
+      .st-mode-opt strong { display: block; font-size: 12.5px; color: var(--brand-navy, #062C54); }
+      .st-mode-opt small { display: block; font-size: 10.5px; color: #475569; margin-top: 1px; line-height: 1.35; }
     `;
     document.head.appendChild(s);
   }
@@ -687,6 +699,20 @@
       '',
       'Please collect at your convenience. Thank you!'
     ].join('\n');
+    const defaultBillMsg = [
+      'Thank you *{name}* for choosing *{shop}*!',
+      '',
+      '*Service Bill (Token: {token})*',
+      'Date: {date}',
+      '----------------------------',
+      '{items}',
+      '----------------------------',
+      '*Total: {total}*',
+      'Paid: {paid} | Due: *{due}*',
+      '',
+      'We appreciate your business!'
+    ].join('\n');
+    const curShareMode = b.billShareMode || 'DIRECT_TEXT';
 
     host.innerHTML = `
       <form class="st-card" id="st-shop-form">
@@ -768,6 +794,57 @@
 
         <button type="submit" class="st-btn orange full" id="st-save-shop">Save Shop Details</button>
       </form>
+
+      <div class="st-card">
+        <h4>Share Bill WhatsApp Settings</h4>
+        <p class="st-muted">Choose what happens when you tap the <strong>Share</strong> icon on any bill card, and customize your pre-typed message.</p>
+        <div class="st-mode-list" id="st-bill-modes">
+          <label class="st-mode-opt ${curShareMode === 'DIRECT_TEXT' ? 'active' : ''}">
+            <input type="radio" name="st-share-mode" value="DIRECT_TEXT" ${curShareMode === 'DIRECT_TEXT' ? 'checked' : ''} />
+            <div>
+              <strong>Direct WhatsApp Chat (2-Tap Fastest)</strong>
+              <small>Opens customer's exact WhatsApp chat directly with your custom message &amp; bill pre-typed. Just press Send!</small>
+            </div>
+          </label>
+          <label class="st-mode-opt ${curShareMode === 'PHOTO_CLIPBOARD' ? 'active' : ''}">
+            <input type="radio" name="st-share-mode" value="PHOTO_CLIPBOARD" ${curShareMode === 'PHOTO_CLIPBOARD' ? 'checked' : ''} />
+            <div>
+              <strong>Copy Bill Photo + Direct Chat (Gboard Paste)</strong>
+              <small>Copies Service Bill PNG to clipboard &amp; opens customer's chat directly with your message. Tap photo on keyboard &amp; Send.</small>
+            </div>
+          </label>
+          <label class="st-mode-opt ${curShareMode === 'PHOTO_SHEET' ? 'active' : ''}">
+            <input type="radio" name="st-share-mode" value="PHOTO_SHEET" ${curShareMode === 'PHOTO_SHEET' ? 'checked' : ''} />
+            <div>
+              <strong>Bill Photo (Android Share Sheet)</strong>
+              <small>Generates PNG &amp; opens Android Share menu to attach photo to WhatsApp (requires picking contact).</small>
+            </div>
+          </label>
+        </div>
+
+        <label class="st-label">Customisable Bill Message / Caption</label>
+        <div class="st-var-chips" id="st-bill-chips">
+          <button type="button" class="st-var-chip" data-tag="{name}">+ {name}</button>
+          <button type="button" class="st-var-chip" data-tag="{token}">+ {token}</button>
+          <button type="button" class="st-var-chip" data-tag="{items}">+ {items}</button>
+          <button type="button" class="st-var-chip" data-tag="{total}">+ {total}</button>
+          <button type="button" class="st-var-chip" data-tag="{paid}">+ {paid}</button>
+          <button type="button" class="st-var-chip" data-tag="{due}">+ {due}</button>
+          <button type="button" class="st-var-chip" data-tag="{overall_due}">+ {overall_due}</button>
+          <button type="button" class="st-var-chip" data-tag="{date}">+ {date}</button>
+          <button type="button" class="st-var-chip" data-tag="{shop}">+ {shop}</button>
+          <button type="button" class="st-var-chip" data-tag="{address}">+ {address}</button>
+        </div>
+        <textarea id="st-bill-tpl" class="st-textarea" rows="7">${esc(typeof b.billMsgTemplate === 'string' && b.billMsgTemplate.trim() ? b.billMsgTemplate : defaultBillMsg)}</textarea>
+        <div class="st-wa-preview">
+          <span class="st-wa-preview-lbl">Live Preview (Sample Bill)</span>
+          <div id="st-bill-preview"></div>
+        </div>
+        <div class="st-row2" style="margin-bottom:0;">
+          <button type="button" class="st-btn" id="st-bill-reset">Reset Default</button>
+          <button type="button" class="st-btn orange" id="st-bill-save">Save Bill Share</button>
+        </div>
+      </div>
 
       <div class="st-card">
         <h4>Ready WhatsApp Message</h4>
@@ -877,7 +954,9 @@
           localStorage.setItem('avm_shop_info', JSON.stringify({
             shopName, address, phone, email, signLabel, upiId,
             qrImage: draftQr, signature: draftSign, terms,
-            readyMsgTemplate: (window.AppBranding && window.AppBranding.readyMsgTemplate) || defaultReadyMsg
+            readyMsgTemplate: (window.AppBranding && window.AppBranding.readyMsgTemplate) || defaultReadyMsg,
+            billMsgTemplate: (window.AppBranding && window.AppBranding.billMsgTemplate) || defaultBillMsg,
+            billShareMode: (window.AppBranding && window.AppBranding.billShareMode) || 'DIRECT_TEXT'
           }));
         } catch {}
 
@@ -887,6 +966,105 @@
       } finally {
         btn.disabled = false;
         btn.textContent = 'Save Shop Details';
+      }
+    };
+
+    // --- Share Bill WhatsApp Settings Handlers ---
+    const billTplEl = host.querySelector('#st-bill-tpl');
+    const billPrevEl = host.querySelector('#st-bill-preview');
+
+    function updateBillPreview() {
+      if (!billTplEl || !billPrevEl) return;
+      const sampleShop = host.querySelector('#st-sh-name')?.value.trim() || b.shopName || 'Professional Laundrywala 01';
+      const sampleAddr = host.querySelector('#st-sh-addr')?.value.trim() || b.address || 'Chovisawadi, Charholi Pune';
+      const samplePhone = host.querySelector('#st-sh-phone')?.value.trim() || b.phone || '8530016003';
+      const sampleVars = {
+        name: 'RAJESH PATIL',
+        customer: 'RAJESH PATIL',
+        token: '1634',
+        items: 'SHIRT DRYCLEAN (2 × ₹50) = ₹100\nSAREE DRYCLEAN (1 × ₹150) = ₹150',
+        total: '₹ 250',
+        paid: '₹ 100',
+        due: '₹ 150',
+        balance: '₹ 150',
+        prev_due: '₹ 200',
+        total_payable: '₹ 350',
+        overall_due: '₹ 350',
+        status: 'PARTIALLY PAID',
+        date: '22-12-2026',
+        shop: sampleShop,
+        address: sampleAddr,
+        phone: samplePhone
+      };
+      billPrevEl.textContent = billTplEl.value.replace(/\{\s*([a-zA-Z0-9_]+)\s*\}/g, (m, k) => {
+        const key = String(k).toLowerCase();
+        return Object.prototype.hasOwnProperty.call(sampleVars, key) ? sampleVars[key] : m;
+      });
+    }
+
+    if (billTplEl) {
+      billTplEl.addEventListener('input', updateBillPreview);
+      updateBillPreview();
+    }
+
+    host.querySelectorAll('#st-bill-modes input[name="st-share-mode"]').forEach(rad => {
+      rad.onchange = () => {
+        host.querySelectorAll('#st-bill-modes .st-mode-opt').forEach(lbl => {
+          lbl.classList.toggle('active', lbl.contains(rad) && rad.checked);
+        });
+      };
+    });
+
+    host.querySelectorAll('#st-bill-chips .st-var-chip').forEach(chip => {
+      chip.onclick = () => {
+        if (!billTplEl) return;
+        const tag = chip.dataset.tag || '';
+        const start = typeof billTplEl.selectionStart === 'number' ? billTplEl.selectionStart : billTplEl.value.length;
+        const end = typeof billTplEl.selectionEnd === 'number' ? billTplEl.selectionEnd : billTplEl.value.length;
+        billTplEl.value = billTplEl.value.slice(0, start) + tag + billTplEl.value.slice(end);
+        const nextPos = start + tag.length;
+        billTplEl.focus();
+        try { billTplEl.setSelectionRange(nextPos, nextPos); } catch {}
+        updateBillPreview();
+      };
+    });
+
+    host.querySelector('#st-bill-reset').onclick = () => {
+      if (!billTplEl) return;
+      if (!confirm('Reset Bill message back to default template?')) return;
+      billTplEl.value = defaultBillMsg;
+      updateBillPreview();
+    };
+
+    host.querySelector('#st-bill-save').onclick = async () => {
+      if (!AppDB.requireOnline()) return;
+      const tpl = (billTplEl ? billTplEl.value : '').trim();
+      const selRad = host.querySelector('#st-bill-modes input[name="st-share-mode"]:checked');
+      const mode = selRad ? selRad.value : 'DIRECT_TEXT';
+      if (!tpl) { toast('Message template cannot be empty'); return; }
+      const btn = host.querySelector('#st-bill-save');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      try {
+        await AppDB.collections.meta.doc('branding').set(
+          { billMsgTemplate: tpl, billShareMode: mode, updatedAt: AppDB.serverTimestamp() },
+          { merge: true }
+        );
+        window.AppBranding = window.AppBranding || {};
+        window.AppBranding.billMsgTemplate = tpl;
+        window.AppBranding.billShareMode = mode;
+        try {
+          const cur = JSON.parse(localStorage.getItem('avm_shop_info') || '{}') || {};
+          cur.billMsgTemplate = tpl;
+          cur.billShareMode = mode;
+          localStorage.setItem('avm_shop_info', JSON.stringify(cur));
+        } catch {}
+        toast('Bill share settings saved');
+      } catch {
+        toast('Failed to save bill share settings');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Bill Share';
       }
     };
 

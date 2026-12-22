@@ -34,6 +34,19 @@
     '',
     'Please collect at your convenience. Thank you!'
   ].join('\n');
+  const DEFAULT_BILL_MSG = [
+    'Thank you *{name}* for choosing *{shop}*!',
+    '',
+    '*Service Bill (Token: {token})*',
+    'Date: {date}',
+    '----------------------------',
+    '{items}',
+    '----------------------------',
+    '*Total: {total}*',
+    'Paid: {paid} | Due: *{due}*',
+    '',
+    'We appreciate your business!'
+  ].join('\n');
 
   window.AppBranding = {
     logo: localStorage.getItem(LOGO_CACHE_KEY) || '',
@@ -46,7 +59,9 @@
     qrImage: cachedShop.qrImage || '',
     signature: cachedShop.signature || '',
     terms: (typeof cachedShop.terms === 'string' && cachedShop.terms.trim()) ? cachedShop.terms : DEFAULT_TERMS,
-    readyMsgTemplate: (typeof cachedShop.readyMsgTemplate === 'string' && cachedShop.readyMsgTemplate.trim()) ? cachedShop.readyMsgTemplate : DEFAULT_READY_MSG
+    readyMsgTemplate: (typeof cachedShop.readyMsgTemplate === 'string' && cachedShop.readyMsgTemplate.trim()) ? cachedShop.readyMsgTemplate : DEFAULT_READY_MSG,
+    billMsgTemplate: (typeof cachedShop.billMsgTemplate === 'string' && cachedShop.billMsgTemplate.trim()) ? cachedShop.billMsgTemplate : DEFAULT_BILL_MSG,
+    billShareMode: cachedShop.billShareMode || 'DIRECT_TEXT'
   };
 
   function persistBrandingCache() {
@@ -62,7 +77,9 @@
         qrImage: b.qrImage,
         signature: b.signature,
         terms: b.terms,
-        readyMsgTemplate: b.readyMsgTemplate
+        readyMsgTemplate: b.readyMsgTemplate,
+        billMsgTemplate: b.billMsgTemplate,
+        billShareMode: b.billShareMode
       }));
     } catch {}
   }
@@ -1836,7 +1853,7 @@
               await navigator.share({
                 files: [file],
                 title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${txn.tokenNo || 'Service Bill'}`,
-                text: `Service Bill${txn.tokenNo ? ' ' + caps(txn.tokenNo) : ''} — ${fmtBillRs(txn.total || 0)}`
+                text: buildBillWaText(txn, isNewDraft)
               });
               return;
             }
@@ -2145,6 +2162,17 @@
     }
   }
 
+  function openWhatsAppDirect(phone, messageText) {
+    const wa = waDigits(phone);
+    const txt = encodeURIComponent(messageText || '');
+    if (!wa) {
+      showToast('No phone saved — pick customer in WhatsApp');
+      window.open(`https://wa.me/?text=${txt}`, '_blank', 'noopener');
+    } else {
+      window.open(`https://wa.me/${wa}?text=${txt}`, '_blank', 'noopener');
+    }
+  }
+
   async function quickShareBillImage(txnId) {
     if (!can('sendMessages')) {
       showToast('Owner access only');
@@ -2154,9 +2182,35 @@
     if (!txn || txn.type === 'PAYMENT') return;
     const liveParty = window.AppParties.find(p => p.id === txn.partyId);
     const phone = (liveParty && liveParty.phone) || txn.partyPhone || '';
+    const mode = (window.AppBranding && window.AppBranding.billShareMode) || 'DIRECT_TEXT';
+    const msgText = buildBillWaText(txn, false);
+
+    // Mode 1: Direct WhatsApp Chat (True 2-tap: tap here -> tap Send in WhatsApp)
+    if (mode === 'DIRECT_TEXT') {
+      openWhatsAppDirect(phone, msgText);
+      return;
+    }
+
     const tokSlug = caps(txn.tokenNo || 'BILL').replace(/[^A-Z0-9_-]/g, '');
     const fileName = `Service-Bill-${tokSlug || 'LAUNDRYWALA'}.png`;
 
+    // Mode 2: Copy Bill PNG to Clipboard + Open Customer's Exact WhatsApp Chat Directly
+    if (mode === 'PHOTO_CLIPBOARD') {
+      showToast('Preparing bill photo...');
+      let copied = false;
+      try {
+        const { blob } = await generateServiceBillPNG(txn, false);
+        if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          copied = true;
+        }
+      } catch {}
+      showToast(copied ? 'Bill photo copied! Paste from keyboard & Send' : 'Opening WhatsApp chat...');
+      openWhatsAppDirect(phone, msgText);
+      return;
+    }
+
+    // Mode 3: Android Share Sheet with PNG + customisable caption
     showToast('Generating bill photo...');
     try {
       const { blob } = await generateServiceBillPNG(txn, false);
@@ -2165,10 +2219,13 @@
         const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
         if (canFiles) {
           try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(msgText).catch(() => {});
+            }
             await navigator.share({
               files: [file],
               title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${txn.tokenNo || 'Service Bill'}`,
-              text: `Service Bill${txn.tokenNo ? ' ' + caps(txn.tokenNo) : ''} — ${fmtBillRs(txn.total || 0)}`
+              text: msgText
             });
             return;
           } catch (err) {
@@ -2921,52 +2978,62 @@
 
   function buildBillWaText(txn, isNewDraft = false) {
     const b = window.AppBranding;
+    const shop = b.shopName || DEFAULT_SHOP_NAME;
+    const liveParty = window.AppParties.find(p => p.id === txn.partyId);
+    const name = caps((liveParty && liveParty.name) || txn.partyName || 'CUSTOMER');
+    const token = txn.tokenNo ? caps(txn.tokenNo) : '';
     const total = round2(txn.total || 0);
     const paid = round2(txn.paid || 0);
     const bal = round2(total - paid);
-    const { prevBal, overallBal, unpaidTokens } = getPrevBalanceInfo(txn, isNewDraft);
+    const { prevBal, overallBal } = getPrevBalanceInfo(txn, isNewDraft);
     const combined = round2(prevBal + bal);
+    const st = txn.status || deriveStatus(total, paid);
+    const statusText = st === 'PAID' ? 'PAID' : (st === 'PARTIAL' ? 'PARTIALLY PAID' : 'UNPAID');
+    const dateStr = fmtDateDDMMYYYY(toYmd(txn.date || txn.createdAt));
 
-    const lines = [`*${b.shopName || DEFAULT_SHOP_NAME}*`];
-    if (b.address) lines.push(b.address);
-    if (b.phone) lines.push(`Phone no.: ${b.phone}`);
-    if (b.email) lines.push(`Email: ${b.email}`);
-    lines.push(``);
-    if (txn.tokenNo) lines.push(`*${caps(txn.tokenNo)}*`);
-    lines.push(`Date: ${fmtDate(toYmd(txn.date || txn.createdAt))}`);
-    lines.push(`Customer: ${caps(txn.partyName || 'CUSTOMER')}`);
-    lines.push(`----------------------------`);
-    if (Array.isArray(txn.items)) {
-      txn.items.forEach(i => {
-        const lineAmt = round2(i.amount != null ? i.amount : i.qty * i.rate);
-        lines.push(`${caps(i.name)} (${round2(i.qty)} × ₹${round2(i.rate)}) = ₹${lineAmt}`);
-      });
-    }
-    lines.push(`----------------------------`);
-    if (round2(txn.discount || 0) > 0) {
-      lines.push(`Subtotal: ${fmtRs(txn.subtotal || total)}`);
-      lines.push(`Discount: -${fmtRs(txn.discount)}`);
-    }
-    lines.push(`*Total: ${fmtRs(total)}*`);
-    lines.push(`Paid: ${fmtRs(paid)}`);
-    if (bal > 0.01) lines.push(`Current Bill Due: ${fmtRs(bal)}`);
-    else lines.push(`Current Bill: PAID`);
+    const itemsLines = Array.isArray(txn.items) && txn.items.length
+      ? txn.items.map(i => {
+          const lineAmt = round2(i.amount != null ? i.amount : i.qty * i.rate);
+          return `${caps(i.name)} (${round2(i.qty)} × ₹${round2(i.rate)}) = ₹${lineAmt}`;
+        }).join('\n')
+      : 'LAUNDRY SERVICE';
 
-    if (Math.abs(prevBal) > 0.01) {
-      lines.push(``);
-      const tokStr = unpaidTokens.length ? ` (${unpaidTokens.join(', ')})` : '';
-      if (prevBal > 0.01) {
-        lines.push(`Previous Unpaid${tokStr}: ${fmtRs(prevBal)}`);
-      } else {
-        lines.push(`Previous Advance: -${fmtRs(prevBal)}`);
-      }
-      lines.push(`*Total Payable: ${combined < 0 ? '-' : ''}${fmtRs(combined)}*`);
+    let tpl = (typeof b.billMsgTemplate === 'string' && b.billMsgTemplate.trim())
+      ? b.billMsgTemplate
+      : DEFAULT_BILL_MSG;
+
+    if (!token) {
+      tpl = tpl.replace(/\s*\(\s*token\s*:?\s*\*?\{token\}\*?\s*\)/gi, '');
     }
-    if (!isNewDraft && Math.abs(overallBal - combined) > 0.01) {
-      lines.push(`Overall Pending: ${overallBal < 0 ? '-' : ''}${fmtRs(overallBal)}`);
+
+    const vars = {
+      name,
+      customer: name,
+      token: token || '—',
+      items: itemsLines,
+      total: fmtRs(total),
+      paid: fmtRs(paid),
+      due: bal > 0.01 ? fmtRs(bal) : '₹ 0 (PAID)',
+      balance: bal > 0.01 ? fmtRs(bal) : '₹ 0 (PAID)',
+      prev_due: Math.abs(prevBal) > 0.01 ? `${prevBal < 0 ? '-' : ''}${fmtRs(prevBal)}` : '₹ 0',
+      total_payable: `${combined < 0 ? '-' : ''}${fmtRs(combined)}`,
+      overall_due: overallBal > 0.01 ? fmtRs(overallBal) : '₹ 0 (PAID)',
+      status: statusText,
+      date: dateStr,
+      shop,
+      address: b.address || '',
+      phone: b.phone || ''
+    };
+
+    let msg = tpl.replace(/\{\s*([a-zA-Z0-9_]+)\s*\}/g, (match, key) => {
+      const k = String(key).toLowerCase();
+      return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : match;
+    });
+
+    if (!b.address) {
+      msg = msg.replace(/^\s*Address\s*:\s*$/gim, '');
     }
-    lines.push(``, `Thank you for choosing ${b.shopName || 'Professional Laundrywala'}!`);
-    return lines.join('\n');
+    return msg.replace(/\n{3,}/g, '\n\n').trim();
   }
 
   function openPosForm(txn = null) {
@@ -4094,6 +4161,12 @@
     if (typeof d.terms === 'string') window.AppBranding.terms = d.terms;
     if (typeof d.readyMsgTemplate === 'string' && d.readyMsgTemplate.trim()) {
       window.AppBranding.readyMsgTemplate = d.readyMsgTemplate;
+    }
+    if (typeof d.billMsgTemplate === 'string' && d.billMsgTemplate.trim()) {
+      window.AppBranding.billMsgTemplate = d.billMsgTemplate;
+    }
+    if (typeof d.billShareMode === 'string' && d.billShareMode.trim()) {
+      window.AppBranding.billShareMode = d.billShareMode.trim();
     }
     persistBrandingCache();
     refreshPosUI();
