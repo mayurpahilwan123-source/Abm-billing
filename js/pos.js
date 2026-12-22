@@ -269,6 +269,86 @@
       .txn-toggle-btn.is-partial {
         background: #e0f2fe; border-color: #7dd3fc; color: #0369a1;
       }
+      /* 2x2 Action Block on Sale Card */
+      .txn-act-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px dashed rgba(6, 44, 84, 0.10);
+      }
+      .txn-act-grid .txn-toggle-btn {
+        width: 100%;
+        justify-content: center;
+        border-radius: 9px;
+        min-height: 33px;
+        padding: 5px 8px;
+        font-size: 11.5px;
+      }
+      .txn-ready-btn {
+        width: 100%;
+        min-height: 33px;
+        padding: 5px 8px;
+        border-radius: 9px;
+        border: 1.5px solid #FDE68A;
+        background: #FFFBEB;
+        color: #B45309;
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        white-space: nowrap;
+        transition: all 0.14s ease;
+      }
+      .txn-ready-btn:active { transform: scale(0.95); }
+      .txn-ready-btn.is-ready {
+        background: var(--brand-teal, #0097A7);
+        border-color: var(--brand-teal, #0097A7);
+        color: #ffffff;
+      }
+      .txn-ico-btn {
+        width: 100%;
+        min-height: 33px;
+        padding: 5px 8px;
+        border-radius: 9px;
+        border: 1px solid var(--brand-border, #DCECEF);
+        background: #F8FCFD;
+        color: var(--brand-navy, #062C54);
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        white-space: nowrap;
+        transition: all 0.14s ease;
+      }
+      .txn-ico-btn:active { transform: scale(0.95); background: #E6F4F6; }
+      .txn-ico-btn.is-wa {
+        border-color: #BBF7D0;
+        background: #F0FDF4;
+        color: #15803D;
+      }
+      .txn-ico-btn.is-wa:active { background: #DCFCE7; }
+      .txn-ico-btn svg {
+        width: 14px; height: 14px; flex-shrink: 0;
+        stroke: currentColor; fill: none; stroke-width: 2.1;
+        stroke-linecap: round; stroke-linejoin: round;
+      }
+      body.role-staff-no-wa .txn-wa-only { display: none !important; }
+      .txn-svc-badge {
+        font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+        letter-spacing: 0.04em; display: inline-block;
+      }
+      .txn-svc-badge.READY { background: #E0F7FA; color: #006978; }
+      .txn-svc-badge.PROCESSING { background: #FEF3C7; color: #B45309; }
 
       /* Header Share Button in POS Form */
       .pos-hdr-share {
@@ -1938,6 +2018,135 @@
     }
   }
 
+  async function toggleTxnReady(txnId) {
+    if (!AppDB.requireOnline()) return;
+    const key = 'ready_' + txnId;
+    if (togglingIds.has(key)) return;
+    const txn = window.AppTxns.find(t => t.id === txnId);
+    if (!txn || txn.type === 'PAYMENT') return;
+    if (!canEditTxn(txn)) {
+      showToast('Permission denied');
+      return;
+    }
+
+    const curReady = caps(txn.serviceStatus || '') === 'READY';
+    const nextSvc = curReady ? 'PROCESSING' : 'READY';
+    const role = (window.AppUser && window.AppUser.role) || 'Staff';
+    const label = txn.tokenNo ? String(txn.tokenNo) : (txn.partyName || 'Order');
+
+    togglingIds.add(key);
+    try {
+      await AppDB.collections.txns.doc(txnId).update({
+        serviceStatus: nextSvc,
+        readyAt: nextSvc === 'READY' ? AppDB.serverTimestamp() : null,
+        updatedBy: role,
+        updatedAt: AppDB.serverTimestamp()
+      });
+      showToast(nextSvc === 'READY' ? `${label} marked Ready` : `${label} marked Processing`);
+    } catch {
+      showToast('Failed to update ready status');
+    } finally {
+      togglingIds.delete(key);
+    }
+  }
+
+  async function quickShareBillImage(txnId) {
+    if (!can('sendMessages')) {
+      showToast('Owner access only');
+      return;
+    }
+    const txn = window.AppTxns.find(t => t.id === txnId);
+    if (!txn || txn.type === 'PAYMENT') return;
+    const liveParty = window.AppParties.find(p => p.id === txn.partyId);
+    const phone = (liveParty && liveParty.phone) || txn.partyPhone || '';
+    const tokSlug = caps(txn.tokenNo || 'BILL').replace(/[^A-Z0-9_-]/g, '');
+    const fileName = `Service-Bill-${tokSlug || 'LAUNDRYWALA'}.png`;
+
+    showToast('Generating bill photo...');
+    try {
+      const { blob } = await generateServiceBillPNG(txn, false);
+      if (blob && typeof File === 'function' && navigator.share) {
+        const file = new File([blob], fileName, { type: 'image/png' });
+        const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+        if (canFiles) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${txn.tokenNo || 'Service Bill'}`,
+              text: `Service Bill${txn.tokenNo ? ' ' + caps(txn.tokenNo) : ''} — ${fmtBillRs(txn.total || 0)}`
+            });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+      }
+    } catch {}
+
+    // Fallback to preview modal (1-tap Share / Download / Text)
+    openPhotoBillModal(txn, phone, false);
+  }
+
+  function buildReadyWaText(txn) {
+    const b = window.AppBranding;
+    const shop = b.shopName || DEFAULT_SHOP_NAME;
+    const liveParty = window.AppParties.find(p => p.id === txn.partyId);
+    const name = caps((liveParty && liveParty.name) || txn.partyName || 'CUSTOMER');
+    const tok = txn.tokenNo ? ` (Token: ${caps(txn.tokenNo)})` : '';
+    const total = round2(txn.total || 0);
+    const paid = round2(txn.paid || 0);
+    const bal = round2(total - paid);
+
+    const lines = [
+      `Hello *${name}*,`,
+      ``,
+      `Your clothes${tok} are *READY* to be collected at *${shop}*!`,
+      ``
+    ];
+    if (bal > 0.01) {
+      lines.push(`Bill Total: ${fmtRs(total)}`);
+      lines.push(`Pending Amount: *${fmtRs(bal)}*`);
+    } else if (total > 0.01) {
+      lines.push(`Bill Total: ${fmtRs(total)} (PAID)`);
+    }
+    if (b.address) {
+      lines.push(``);
+      lines.push(`Address: ${b.address}`);
+    }
+    lines.push(``, `Please collect at your convenience. Thank you!`);
+    return lines.join('\n');
+  }
+
+  function sendReadyWhatsApp(txnId) {
+    if (!can('sendMessages')) {
+      showToast('Owner access only');
+      return;
+    }
+    const txn = window.AppTxns.find(t => t.id === txnId);
+    if (!txn || txn.type === 'PAYMENT') return;
+    const liveParty = window.AppParties.find(p => p.id === txn.partyId);
+    const phone = (liveParty && liveParty.phone) || txn.partyPhone || '';
+    const wa = waDigits(phone);
+    const txt = encodeURIComponent(buildReadyWaText(txn));
+
+    // Auto-mark READY in background if still processing
+    if (caps(txn.serviceStatus || '') !== 'READY' && navigator.onLine && canEditTxn(txn)) {
+      AppDB.collections.txns.doc(txnId).update({
+        serviceStatus: 'READY',
+        readyAt: AppDB.serverTimestamp(),
+        updatedBy: (window.AppUser && window.AppUser.role) || 'Owner',
+        updatedAt: AppDB.serverTimestamp()
+      }).catch(() => {});
+    }
+
+    if (!wa) {
+      showToast('No phone saved — pick customer in WhatsApp');
+      window.open(`https://wa.me/?text=${txt}`, '_blank', 'noopener');
+    } else {
+      window.open(`https://wa.me/${wa}?text=${txt}`, '_blank', 'noopener');
+    }
+  }
+
   function openShopInfoModal() {
     const b = window.AppBranding;
     let draftQr = b.qrImage || '';
@@ -2130,6 +2339,8 @@
         <button type="button" class="f-chip" data-tf="UNPAID">Unpaid</button>
         <button type="button" class="f-chip" data-tf="PARTIAL">Partially</button>
         <button type="button" class="f-chip" data-tf="PAID">Paid</button>
+        <button type="button" class="f-chip" data-tf="PROCESSING">Processing</button>
+        <button type="button" class="f-chip" data-tf="READY">Ready</button>
         <button type="button" class="f-chip" data-tf="PAYMENT">Payments</button>
       </div>
       <div id="pos-txn-list"></div>
@@ -2203,7 +2414,12 @@
     const filtered = sorted.filter(t => {
       const isPay = t.type === 'PAYMENT';
       const st = isPay ? 'PAYMENT' : (t.status || deriveStatus(Number(t.total || 0), Number(t.paid || 0)));
-      if (txnFilter !== 'ALL' && st !== txnFilter) return false;
+      const svc = isPay ? '' : (caps(t.serviceStatus || '') === 'READY' ? 'READY' : 'PROCESSING');
+      if (txnFilter === 'READY' || txnFilter === 'PROCESSING') {
+        if (isPay || svc !== txnFilter) return false;
+      } else if (txnFilter !== 'ALL' && st !== txnFilter) {
+        return false;
+      }
       if (!q) return true;
       const itemNames = Array.isArray(t.items) ? t.items.map(i => i.name).join(' ') : '';
       return (t.partyName || '').toLowerCase().includes(q) ||
@@ -2253,7 +2469,7 @@
 
       let statusControl = '';
       if (total <= 0.01) {
-        statusControl = `<span class="txn-badge PAID">Paid</span>`;
+        statusControl = `<span class="txn-badge PAID" style="display:flex;align-items:center;justify-content:center;">✓ Paid</span>`;
       } else if (st === 'PAID') {
         statusControl = `<button type="button" class="txn-toggle-btn is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">✓ Paid</button>`;
       } else if (st === 'PARTIAL') {
@@ -2261,6 +2477,14 @@
       } else {
         statusControl = `<button type="button" class="txn-toggle-btn" data-action="toggle-paid" data-id="${esc(t.id)}">○ Unpaid</button>`;
       }
+
+      const isReady = caps(t.serviceStatus || '') === 'READY';
+      const readyControl = `<button type="button" class="txn-ready-btn ${isReady ? 'is-ready' : ''}" data-action="toggle-ready" data-id="${esc(t.id)}">${isReady ? '✓ Ready' : '⏳ Processing'}</button>`;
+
+      const shareIconSvg = `<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+      const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+
+      const allowWa = can('sendMessages');
       const cardToneClass = st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid');
 
       return `
@@ -2271,9 +2495,14 @@
           </div>
           <div class="txn-mid">
             <span>${metaParts.join(' • ')}</span>
-            ${statusControl}
+            ${st === 'PARTIAL' && bal > 0.01 ? `<span style="color:#be123c;font-weight:700;">Due ${fmtRs(bal)}</span>` : ''}
           </div>
-          ${st === 'PARTIAL' && bal > 0.01 ? `<div class="txn-bal-line">Paid ${fmtRs(paid)} • Due: ${fmtRs(bal)}</div>` : ''}
+          <div class="txn-act-grid">
+            ${readyControl}
+            ${statusControl}
+            ${allowWa ? `<button type="button" class="txn-ico-btn txn-wa-only" data-action="share-bill-img" data-id="${esc(t.id)}">${shareIconSvg}<span>Share Bill</span></button>` : ''}
+            ${allowWa ? `<button type="button" class="txn-ico-btn is-wa txn-wa-only" data-action="send-ready-msg" data-id="${esc(t.id)}">${readyMsgSvg}<span>Ready Msg</span></button>` : ''}
+          </div>
         </article>`;
     }).join('');
   }
@@ -3107,6 +3336,7 @@
           showToast(tokenNo ? `${tokenNo} updated` : 'Updated');
         } else {
           payload.timeStr = nowTimeStr();
+          payload.serviceStatus = 'PROCESSING';
           payload.source = 'POS';
           payload.createdBy = role;
           payload.createdAt = AppDB.serverTimestamp();
@@ -3587,7 +3817,7 @@
               ${txn.tokenNo ? `<span class="pos-rcpt-tok">${esc(caps(txn.tokenNo))}</span>` : ''}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:5px;">
-              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span>
+              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span> &nbsp;<span class="txn-svc-badge ${caps(txn.serviceStatus || '') === 'READY' ? 'READY' : 'PROCESSING'}">${caps(txn.serviceStatus || '') === 'READY' ? '✓ READY' : '⏳ PROCESSING'}</span>
             </div>
           </div>
 
@@ -3641,6 +3871,8 @@
         </div>
 
         <div class="pos-det-actions">
+          ${allowEdit ? `<button type="button" class="txn-ready-btn ${caps(txn.serviceStatus || '') === 'READY' ? 'is-ready' : ''}" id="td-ready-btn" style="height:42px;font-size:13px;">${caps(txn.serviceStatus || '') === 'READY' ? '✓ Ready' : '⏳ Mark Ready'}</button>` : ''}
+          ${allowWa ? `<button type="button" class="txn-ico-btn is-wa txn-wa-only" id="td-ready-wa-btn" style="height:42px;font-size:13px;">Send Ready Msg</button>` : ''}
           ${bal > 0.01 ? `<button type="button" class="pos-collect-btn" id="td-collect-btn">Collect Balance (${fmtRs(bal)})</button>` : ''}
           ${allowEdit ? `<button type="button" class="btn-primary" id="td-edit-btn">Edit</button>` : ''}
           ${allowDel ? `<button type="button" class="btn-danger" id="td-del-btn">Delete</button>` : ''}
@@ -3652,6 +3884,10 @@
     document.getElementById('td-back-btn').onclick = () => { activeTxnId = null; AppActions.closeScreen(); };
     const sBtn = document.getElementById('td-shop-edit');
     if (sBtn) sBtn.onclick = openShopInfoModal;
+    const rBtn = document.getElementById('td-ready-btn');
+    if (rBtn) rBtn.onclick = () => toggleTxnReady(txn.id);
+    const rwBtn = document.getElementById('td-ready-wa-btn');
+    if (rwBtn) rwBtn.onclick = () => sendReadyWhatsApp(txn.id);
     const cBtn = document.getElementById('td-collect-btn');
     if (cBtn) cBtn.onclick = () => openCollectModal(txn);
     const eBtn = document.getElementById('td-edit-btn');
@@ -3685,6 +3921,9 @@
   ['add-new-sale', 'add-txn', 'add-sale', 'new-sale'].forEach(a => AppActions.register(a, () => openPosForm(null)));
   AppActions.register('open-txn', ({ id }) => { if (id) openTxnDetail(id); });
   AppActions.register('toggle-paid', ({ id }) => { if (id) toggleTxnReceived(id); });
+  AppActions.register('toggle-ready', ({ id }) => { if (id) toggleTxnReady(id); });
+  AppActions.register('share-bill-img', ({ id }) => { if (id) quickShareBillImage(id); });
+  AppActions.register('send-ready-msg', ({ id }) => { if (id) sendReadyWhatsApp(id); });
   AppActions.register('filter-txns', () => {
     const bar = document.getElementById('pos-txn-filters');
     if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
