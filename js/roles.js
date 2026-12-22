@@ -77,9 +77,8 @@
     'edit-item': 'manageItems',
     'filter-items': 'viewItemsTab',
 
-    // Biller / Party actions
+    // Biller / Party actions (add-txn is now DC Lots — open to both Owner & Staff)
     'add-new-sale': 'createTxn',
-    'add-txn': 'createTxn',
     'add-sale': 'createTxn',
     'new-sale': 'createTxn',
     'add-new-party': 'createParty',
@@ -149,7 +148,8 @@
       body.role-staff-no-wa .p-actions { grid-template-columns: repeat(2, 1fr) !important; }
 
       body.role-staff-no-create-txn [data-action="add-new-sale"],
-      body.role-staff-no-create-txn [data-action="add-txn"] { display: none !important; }
+      body.role-staff-no-create-txn [data-action="add-sale"],
+      body.role-staff-no-create-txn [data-action="new-sale"] { display: none !important; }
       body.role-staff-no-create-party #p-add-btn,
       body.role-staff-no-create-party #pos-new-party-btn,
       body.role-staff-no-create-party #pp-new { display: none !important; }
