@@ -2689,6 +2689,130 @@
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 300);
   }
 
+  // =========================================================
+  // NATIVE ANDROID APK SHARE & SAVE (Capacitor Filesystem + Share)
+  // Exposed globally as window.AppNativeShare for Reminder QR etc.
+  // =========================================================
+  function isNativeApk() {
+    try {
+      const cap = window.Capacitor;
+      if (!cap) return false;
+      if (typeof cap.isNativePlatform === 'function') return Boolean(cap.isNativePlatform());
+      if (typeof cap.getPlatform === 'function') return cap.getPlatform() !== 'web';
+    } catch {}
+    return false;
+  }
+
+  function getCapPlugin(name) {
+    try {
+      return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function sanitizeShareFileName(name, fallback) {
+    const clean = String(name || fallback || 'ProLaundrywala-File.png')
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, '-');
+    return clean || (fallback || 'ProLaundrywala-File.png');
+  }
+
+  function blobToBase64Raw(blob) {
+    return new Promise((resolve, reject) => {
+      if (!blob) return reject(new Error('Empty file'));
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        const comma = res.indexOf(',');
+        resolve(comma >= 0 ? res.slice(comma + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('Could not read file data'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function resolveBase64Raw(blob, dataUrl) {
+    if (dataUrl && typeof dataUrl === 'string') {
+      const comma = dataUrl.indexOf(',');
+      const raw = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+      if (raw) return raw;
+    }
+    return blobToBase64Raw(blob);
+  }
+
+  function isShareCancelledError(err) {
+    const name = String((err && err.name) || '').toLowerCase();
+    const msg = String((err && err.message) || err || '').toLowerCase();
+    return name === 'aborterror' || msg.includes('cancel') || msg.includes('dismiss');
+  }
+
+  async function nativeShareFile({ blob, dataUrl, fileName, title, text, dialogTitle }) {
+    if (!isNativeApk()) return { status: 'not_native' };
+    const Filesystem = getCapPlugin('Filesystem');
+    const Share = getCapPlugin('Share');
+    if (!Filesystem || typeof Filesystem.writeFile !== 'function' || !Share || typeof Share.share !== 'function') {
+      return { status: 'missing_plugin' };
+    }
+    try {
+      const safeName = sanitizeShareFileName(fileName, 'Service-Bill.png');
+      const b64 = await resolveBase64Raw(blob, dataUrl);
+      const writeRes = await Filesystem.writeFile({
+        path: safeName,
+        data: b64,
+        directory: 'CACHE'
+      });
+      const fileUri = (writeRes && writeRes.uri) ? writeRes.uri : '';
+      if (!fileUri) return { status: 'error', error: 'No cached file URI returned' };
+
+      const shareOpts = {
+        files: [fileUri],
+        dialogTitle: dialogTitle || title || 'Share Bill'
+      };
+      if (title) shareOpts.title = String(title);
+      if (text) shareOpts.text = String(text);
+
+      await Share.share(shareOpts);
+      return { status: 'shared' };
+    } catch (err) {
+      if (isShareCancelledError(err)) return { status: 'cancelled' };
+      return { status: 'error', error: (err && err.message) ? String(err.message) : 'Native share failed' };
+    }
+  }
+
+  async function nativeSaveFile({ blob, dataUrl, fileName, title, text }) {
+    if (!isNativeApk()) return { status: 'not_native' };
+    const Filesystem = getCapPlugin('Filesystem');
+    if (!Filesystem || typeof Filesystem.writeFile !== 'function') {
+      return { status: 'missing_plugin' };
+    }
+    const safeName = sanitizeShareFileName(fileName, 'Service-Bill.png');
+    try {
+      const b64 = await resolveBase64Raw(blob, dataUrl);
+      await Filesystem.writeFile({
+        path: safeName,
+        data: b64,
+        directory: 'DOCUMENTS',
+        recursive: true
+      });
+      return { status: 'saved', path: 'Documents/' + safeName };
+    } catch (err) {
+      // Fallback on older/restricted Android: open Share sheet so user can Save to Files / Drive / Gallery
+      const fallback = await nativeShareFile({ blob, dataUrl, fileName: safeName, title, text, dialogTitle: 'Save / Share File' });
+      if (fallback.status === 'shared' || fallback.status === 'cancelled') {
+        return { status: fallback.status, fallback: true };
+      }
+      return { status: 'error', error: (err && err.message) ? String(err.message) : 'Could not save file' };
+    }
+  }
+
+  window.AppNativeShare = {
+    isNative: isNativeApk,
+    hasPlugins: () => Boolean(getCapPlugin('Filesystem') && getCapPlugin('Share')),
+    shareFile: nativeShareFile,
+    saveFile: nativeSaveFile
+  };
+
   async function openPhotoBillModal(txn, phone, isNewDraft = false) {
     if (!can('sendMessages')) {
       showToast('Owner access only');
@@ -2766,11 +2890,33 @@
         shareBtn.disabled = false;
         dlBtn.disabled = false;
 
-        dlBtn.onclick = () => {
+        const pdfTitle = `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`;
+        dlBtn.onclick = async () => {
+          if (isNativeApk()) {
+            dlBtn.disabled = true;
+            const res = await nativeSaveFile({ blob: pdfBlob, fileName, title: pdfTitle, text: buildBillWaText(txn, isNewDraft) });
+            dlBtn.disabled = false;
+            if (res.status === 'saved') showToast(`Saved in ${res.path}`);
+            else if (res.status === 'missing_plugin') showToast('Rebuild APK to enable PDF save');
+            else if (res.status === 'error') showToast(`Save failed: ${res.error}`);
+            return;
+          }
           downloadPdfBlob(pdfBlob, fileName);
           showToast('Bill PDF saved');
         };
         shareBtn.onclick = async () => {
+          const shareText = buildBillWaText(txn, isNewDraft);
+          if (isNativeApk()) {
+            shareBtn.disabled = true;
+            const origLbl = shareBtn.textContent;
+            shareBtn.textContent = 'Opening Share...';
+            const res = await nativeShareFile({ blob: pdfBlob, fileName, title: pdfTitle, text: shareText, dialogTitle: 'Share Service Bill PDF' });
+            shareBtn.disabled = false;
+            shareBtn.textContent = origLbl;
+            if (res.status === 'missing_plugin') showToast('Rebuild APK to enable PDF share');
+            else if (res.status === 'error') showToast(`Share failed: ${res.error}`);
+            return;
+          }
           try {
             if (pdfBlob && typeof File === 'function' && navigator.share) {
               const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
@@ -2778,8 +2924,8 @@
               if (canFiles) {
                 await navigator.share({
                   files: [file],
-                  title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`,
-                  text: buildBillWaText(txn, isNewDraft)
+                  title: pdfTitle,
+                  text: shareText
                 });
                 return;
               }
@@ -2787,7 +2933,7 @@
             downloadPdfBlob(pdfBlob, fileName);
             showToast('Saved PDF — attach it in WhatsApp');
           } catch (err) {
-            if (err && err.name === 'AbortError') return;
+            if (isShareCancelledError(err)) return;
             downloadPdfBlob(pdfBlob, fileName);
             showToast('Saved PDF — attach it in WhatsApp');
           }
@@ -2802,12 +2948,34 @@
         shareBtn.disabled = false;
         dlBtn.disabled = false;
 
-        dlBtn.onclick = () => {
+        const pngTitle = `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`;
+        dlBtn.onclick = async () => {
+          if (isNativeApk()) {
+            dlBtn.disabled = true;
+            const res = await nativeSaveFile({ blob, dataUrl, fileName, title: pngTitle, text: buildBillWaText(txn, isNewDraft) });
+            dlBtn.disabled = false;
+            if (res.status === 'saved') showToast(`Saved in ${res.path}`);
+            else if (res.status === 'missing_plugin') showToast('Rebuild APK to enable photo save');
+            else if (res.status === 'error') showToast(`Save failed: ${res.error}`);
+            return;
+          }
           downloadDataUrl(dataUrl, fileName);
           showToast('Bill photo saved');
         };
 
         shareBtn.onclick = async () => {
+          const shareText = buildBillWaText(txn, isNewDraft);
+          if (isNativeApk()) {
+            shareBtn.disabled = true;
+            const origLbl = shareBtn.textContent;
+            shareBtn.textContent = 'Opening Share...';
+            const res = await nativeShareFile({ blob, dataUrl, fileName, title: pngTitle, text: shareText, dialogTitle: 'Share Service Bill Photo' });
+            shareBtn.disabled = false;
+            shareBtn.textContent = origLbl;
+            if (res.status === 'missing_plugin') showToast('Rebuild APK to enable photo share');
+            else if (res.status === 'error') showToast(`Share failed: ${res.error}`);
+            return;
+          }
           try {
             if (blob && typeof File === 'function' && navigator.share) {
               const file = new File([blob], fileName, { type: 'image/png' });
@@ -2815,8 +2983,8 @@
               if (canFiles) {
                 await navigator.share({
                   files: [file],
-                  title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`,
-                  text: buildBillWaText(txn, isNewDraft)
+                  title: pngTitle,
+                  text: shareText
                 });
                 return;
               }
@@ -2824,7 +2992,7 @@
             downloadDataUrl(dataUrl, fileName);
             showToast('Saved PNG — attach it in WhatsApp');
           } catch (err) {
-            if (err && err.name === 'AbortError') return;
+            if (isShareCancelledError(err)) return;
             downloadDataUrl(dataUrl, fileName);
             showToast('Saved PNG — attach it in WhatsApp');
           }
@@ -3629,25 +3797,32 @@
     const outSlug = caps(txn.outlet || '').replace(/[^A-Z0-9_-]/g, '');
     const baseSlug = [outSlug, tokSlug || 'LAUNDRYWALA'].filter(Boolean).join('-');
 
+    const shareTitle = `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`;
+
     // Auto-switch to multi-page PDF when unique item rows > 15
     if (shouldUseBillPdf(txn)) {
       const pdfName = `Service-Bill-${baseSlug}.pdf`;
       showToast('16+ items — generating PDF...');
       try {
         const { pdfBlob } = await generateServiceBillPDF(txn, false);
-        if (pdfBlob && typeof File === 'function' && navigator.share) {
+        if (isNativeApk()) {
+          const res = await nativeShareFile({ blob: pdfBlob, fileName: pdfName, title: shareTitle, text: msgText, dialogTitle: 'Share Service Bill PDF' });
+          if (res.status === 'shared' || res.status === 'cancelled') return;
+          if (res.status === 'missing_plugin') showToast('Rebuild APK to enable PDF share');
+          else if (res.status === 'error') showToast(`Share failed: ${res.error}`);
+        } else if (pdfBlob && typeof File === 'function' && navigator.share) {
           const file = new File([pdfBlob], pdfName, { type: 'application/pdf' });
           const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
           if (canFiles) {
             try {
               await navigator.share({
                 files: [file],
-                title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`,
+                title: shareTitle,
                 text: msgText
               });
               return;
             } catch (err) {
-              if (err && err.name === 'AbortError') return;
+              if (isShareCancelledError(err)) return;
             }
           }
         }
@@ -3658,8 +3833,8 @@
 
     const fileName = `Service-Bill-${baseSlug}.png`;
 
-    // Mode 2: Copy Bill PNG to Clipboard + Open Customer's Exact WhatsApp Chat Directly
-    if (mode === 'PHOTO_CLIPBOARD') {
+    // Mode 2: On mobile APK, WebView cannot reliably copy PNG to clipboard — use Native Share Sheet instead
+    if (mode === 'PHOTO_CLIPBOARD' && !isNativeApk()) {
       showToast('Preparing bill photo...');
       let copied = false;
       try {
@@ -3674,11 +3849,16 @@
       return;
     }
 
-    // Mode 3: Android Share Sheet with PNG + customisable caption
+    // Mode 3 (and APK fallback for Mode 2): Native Android Share Sheet with PNG + caption
     showToast('Generating bill photo...');
     try {
-      const { blob } = await generateServiceBillPNG(txn, false);
-      if (blob && typeof File === 'function' && navigator.share) {
+      const { blob, dataUrl } = await generateServiceBillPNG(txn, false);
+      if (isNativeApk()) {
+        const res = await nativeShareFile({ blob, dataUrl, fileName, title: shareTitle, text: msgText, dialogTitle: 'Share Service Bill Photo' });
+        if (res.status === 'shared' || res.status === 'cancelled') return;
+        if (res.status === 'missing_plugin') showToast('Rebuild APK to enable photo share');
+        else if (res.status === 'error') showToast(`Share failed: ${res.error}`);
+      } else if (blob && typeof File === 'function' && navigator.share) {
         const file = new File([blob], fileName, { type: 'image/png' });
         const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
         if (canFiles) {
@@ -3688,12 +3868,12 @@
             }
             await navigator.share({
               files: [file],
-              title: `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${txn.tokenNo || 'Service Bill'}`,
+              title: shareTitle,
               text: msgText
             });
             return;
           } catch (err) {
-            if (err && err.name === 'AbortError') return;
+            if (isShareCancelledError(err)) return;
           }
         }
       }
