@@ -355,6 +355,9 @@
     const msgText = buildRemindWaText(party);
     const mode = b.remindShareMode || 'COPY_IMAGE_DIRECT';
     const imgSrc = safeImgUrl(b.remindImage || '');
+    const nativeApi = window.AppNativeShare || null;
+    const isNative = Boolean(nativeApi && typeof nativeApi.isNative === 'function' && nativeApi.isNative());
+    const remTitle = `${b.shopName || 'Professional Laundrywala'} - Payment Reminder`;
 
     if (mode === 'DIRECT_TEXT') {
       openWhatsAppDirect(phone, msgText);
@@ -375,20 +378,34 @@
     if (mode === 'SHARE_SHEET') {
       showToast('Preparing reminder image...');
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(msgText).catch(() => {});
-        }
         const blob = await dataUrlToPngBlob(imgSrc);
-        if (blob && typeof File === 'function' && navigator.share) {
-          const file = new File([blob], 'Payment-Reminder-QR.png', { type: 'image/png' });
-          const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
-          if (canFiles) {
-            await navigator.share({
-              files: [file],
-              title: `${b.shopName || 'Professional Laundrywala'} - Payment Reminder`,
-              text: msgText
-            });
-            return;
+        if (isNative && typeof nativeApi.shareFile === 'function') {
+          const res = await nativeApi.shareFile({
+            blob,
+            dataUrl: blob ? undefined : imgSrc,
+            fileName: 'Payment-Reminder-QR.png',
+            title: remTitle,
+            text: msgText,
+            dialogTitle: 'Share Payment Reminder'
+          });
+          if (res.status === 'shared' || res.status === 'cancelled') return;
+          if (res.status === 'missing_plugin') showToast('Rebuild APK to enable image share');
+          else if (res.status === 'error') showToast(`Share failed: ${res.error}`);
+        } else {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(msgText).catch(() => {});
+          }
+          if (blob && typeof File === 'function' && navigator.share) {
+            const file = new File([blob], 'Payment-Reminder-QR.png', { type: 'image/png' });
+            const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+            if (canFiles) {
+              await navigator.share({
+                files: [file],
+                title: remTitle,
+                text: msgText
+              });
+              return;
+            }
           }
         }
       } catch (err) {
@@ -398,12 +415,26 @@
       return;
     }
 
-    // COPY_IMAGE_DIRECT (default — exact same flow as Bill Share PHOTO_CLIPBOARD)
-    showToast('Preparing reminder QR...');
+    // COPY_IMAGE_DIRECT (default — matches Bill Share PHOTO_CLIPBOARD on both Android APK & Web)
+    showToast('Copying reminder QR...');
     let copiedImg = false;
     try {
       const blob = await dataUrlToPngBlob(imgSrc);
-      if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
+      if (isNative && typeof nativeApi.copyImage === 'function') {
+        const res = await nativeApi.copyImage({
+          blob,
+          dataUrl: blob ? undefined : imgSrc,
+          mimeType: 'image/png',
+          label: remTitle
+        });
+        if (res.status === 'copied') {
+          copiedImg = true;
+        } else if (res.status === 'missing_plugin') {
+          showToast('Rebuild APK for QR copy — opening WhatsApp');
+        } else if (res.status === 'error') {
+          showToast(`QR copy failed: ${res.error || 'error'}`);
+        }
+      } else if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         copiedImg = true;
       }

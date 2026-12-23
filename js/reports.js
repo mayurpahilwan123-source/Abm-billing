@@ -1556,6 +1556,36 @@
   }
 
   async function deliverPdfBlob(pdfBlob, finalName, shareMode) {
+    const cleanTitle = finalName.replace(/\.pdf$/i, '');
+    const shareText = `${getBranding().shopName} — ${cleanTitle.replace(/_/g, ' ')}`;
+    const nativeApi = window.AppNativeShare || null;
+    if (nativeApi && typeof nativeApi.isNative === 'function' && nativeApi.isNative()) {
+      if (shareMode && typeof nativeApi.shareFile === 'function') {
+        const res = await nativeApi.shareFile({
+          blob: pdfBlob,
+          fileName: finalName,
+          title: cleanTitle,
+          text: shareText,
+          dialogTitle: 'Share PDF Report'
+        });
+        if (res.status === 'shared' || res.status === 'cancelled') return;
+        if (res.status === 'missing_plugin') toast('Rebuild APK to enable PDF share');
+        else if (res.status === 'error') toast(`Share failed: ${res.error}`);
+        return;
+      }
+      if (!shareMode && typeof nativeApi.saveFile === 'function') {
+        const res = await nativeApi.saveFile({
+          blob: pdfBlob,
+          fileName: finalName,
+          title: cleanTitle,
+          text: shareText
+        });
+        if (res.status === 'saved') toast(`Saved in ${res.path}`);
+        else if (res.status === 'missing_plugin') toast('Rebuild APK to enable PDF save');
+        else if (res.status === 'error') toast(`Save failed: ${res.error}`);
+        return;
+      }
+    }
     if (shareMode && typeof File === 'function' && navigator.share) {
       const file = new File([pdfBlob], finalName, { type: 'application/pdf' });
       const canFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
@@ -1563,8 +1593,8 @@
         try {
           await navigator.share({
             files: [file],
-            title: finalName.replace(/\.pdf$/i, ''),
-            text: `${getBranding().shopName} — ${finalName.replace(/_/g, ' ').replace(/\.pdf$/i, '')}`
+            title: cleanTitle,
+            text: shareText
           });
           return;
         } catch (err) {
@@ -2268,7 +2298,11 @@
       }
     }, () => {});
   }
-  if (AppDB.collections.meta) {
+  if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
+    AppDB.metaSync.onDoc('outlets', () => {
+      if (state.open && state.section === 'SHOP') renderReportsBody();
+    });
+  } else if (AppDB.collections.meta) {
     AppDB.collections.meta.doc('outlets').onSnapshot(() => {
       if (state.open && state.section === 'SHOP') renderReportsBody();
     }, () => {});
