@@ -47,6 +47,157 @@ jobs:
             sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.READ_CONTACTS" />\n    <uses-permission android:name="android.permission.WRITE_CONTACTS" />|' "$MANIFEST"
           fi
 
+      - name: Ensure FileProvider Cache Path
+        run: |
+          FP="android/app/src/main/res/xml/file_paths.xml"
+          if [ -f "$FP" ]; then
+            if ! grep -q "cache-path" "$FP"; then
+              sed -i 's|</paths>|    <cache-path name="my_cache_images" path="." />\n</paths>|' "$FP"
+            fi
+          fi
+
+      - name: Add Native Image Clipboard Plugin
+        run: |
+          PKG_DIR="android/app/src/main/java/com/prolaundrywala/billing"
+          mkdir -p "$PKG_DIR"
+
+          cat << 'EOF' > "$PKG_DIR/ImageClipboardPlugin.java"
+          package com.prolaundrywala.billing;
+
+          import android.app.Activity;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.provider.Settings;
+          import android.util.Base64;
+          import androidx.core.content.FileProvider;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.io.File;
+          import java.io.FileOutputStream;
+
+          @CapacitorPlugin(name = "ImageClipboard")
+          public class ImageClipboardPlugin extends Plugin {
+
+              @PluginMethod
+              public void copyImage(PluginCall call) {
+                  String rawData = call.getString("data", "");
+                  if (rawData == null || rawData.trim().isEmpty()) {
+                      call.reject("Image data is empty");
+                      return;
+                  }
+                  String mimeType = call.getString("mimeType", "image/png");
+                  if (mimeType == null || mimeType.trim().isEmpty()) {
+                      mimeType = "image/png";
+                  }
+                  String label = call.getString("label", "Image");
+                  if (label == null || label.trim().isEmpty()) {
+                      label = "Image";
+                  }
+
+                  try {
+                      int comma = rawData.indexOf(',');
+                      String b64 = comma >= 0 ? rawData.substring(comma + 1) : rawData;
+                      byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                      if (bytes == null || bytes.length == 0) {
+                          call.reject("Decoded image is empty");
+                          return;
+                      }
+
+                      Context ctx = getContext();
+                      File cacheDir = ctx.getCacheDir();
+                      long now = System.currentTimeMillis();
+
+                      // Clean up old temporary clipboard images (> 5 minutes old)
+                      File[] existing = cacheDir.listFiles();
+                      if (existing != null) {
+                          for (File f : existing) {
+                              String nm = f.getName();
+                              if (nm.startsWith("clip_") && (now - f.lastModified() > 300000L)) {
+                                  //noinspection ResultOfMethodCallIgnored
+                                  f.delete();
+                              }
+                          }
+                      }
+
+                      String lowerMime = mimeType.toLowerCase();
+                      String ext = (lowerMime.contains("jpeg") || lowerMime.contains("jpg")) ? ".jpg" : ".png";
+                      File outFile = new File(cacheDir, "clip_" + now + ext);
+
+                      try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                          fos.write(bytes);
+                          fos.flush();
+                      }
+
+                      final String authority = ctx.getPackageName() + ".fileprovider";
+                      final Uri contentUri = FileProvider.getUriForFile(ctx, authority, outFile);
+
+                      // Grant read permission to WhatsApp / WhatsApp Business / active keyboard (IME)
+                      grantSafe(ctx, "com.whatsapp", contentUri);
+                      grantSafe(ctx, "com.whatsapp.w4b", contentUri);
+                      try {
+                          String ime = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+                          if (ime != null && ime.contains("/")) {
+                              grantSafe(ctx, ime.substring(0, ime.indexOf('/')), contentUri);
+                          }
+                      } catch (Exception ignored) {}
+
+                      final String finalLabel = label;
+                      final Activity activity = getActivity();
+                      if (activity == null) {
+                          call.reject("Activity unavailable");
+                          return;
+                      }
+
+                      activity.runOnUiThread(() -> {
+                          try {
+                              ClipboardManager clipboard = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                              if (clipboard == null) {
+                                  call.reject("Clipboard service unavailable");
+                                  return;
+                              }
+                              ClipData clip = ClipData.newUri(ctx.getContentResolver(), finalLabel, contentUri);
+                              clipboard.setPrimaryClip(clip);
+                              JSObject ret = new JSObject();
+                              ret.put("uri", contentUri.toString());
+                              call.resolve(ret);
+                          } catch (Exception e) {
+                              call.reject("Clipboard error: " + e.getMessage());
+                          }
+                      });
+                  } catch (Exception e) {
+                      call.reject("Failed to copy image: " + e.getMessage());
+                  }
+              }
+
+              private void grantSafe(Context ctx, String pkg, Uri uri) {
+                  try {
+                      ctx.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                  } catch (Exception ignored) {}
+              }
+          }
+          EOF
+
+          cat << 'EOF' > "$PKG_DIR/MainActivity.java"
+          package com.prolaundrywala.billing;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(ImageClipboardPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          EOF
+
       - name: Generate App Icons & Splash Screen
         run: |
           if [ -f assets/icon.png ]; then
