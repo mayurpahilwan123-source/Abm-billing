@@ -209,14 +209,46 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK (or Debug Fallback)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Signing with persistent Android release keystore..."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > app/release-keystore.jks
+            cat << 'GRADLE_EOF' >> app/build.gradle
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("release-keystore.jks")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          GRADLE_EOF
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ../ProLaundrywala.apk
+          else
+            echo "Keystore secrets not set — building unsigned debug APK..."
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../ProLaundrywala.apk
+          fi
 
       - name: Upload ProLaundrywala APK
         uses: actions/upload-artifact@v4
         with:
           name: ProLaundrywala-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ProLaundrywala.apk
