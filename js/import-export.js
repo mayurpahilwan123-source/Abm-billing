@@ -72,6 +72,12 @@
   function normNameKey(name) {
     return caps(name).replace(/\s+/g, ' ').trim();
   }
+  function hasAvmPrefix(name) {
+    return /^AVM[\s._-]+\S/i.test(String(name || '').trim());
+  }
+  function stripAvmPrefix(name) {
+    return caps(String(name || '').trim().replace(/^AVM[\s._-]+/i, '')).replace(/\s+/g, ' ').trim();
+  }
   function safeDocIdPart(id) {
     return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 90);
   }
@@ -1483,6 +1489,10 @@
 
   // --- Full Modal UI ---
   let pendingContacts = [];
+  let lastRawContacts = [];
+  let contactFilterAvmOnly = true;
+  let contactStripAvm = true;
+  let nativeContactsSynced = false;
   let vyaparState = null;
   let itemsCsvState = null;
 
@@ -1639,7 +1649,15 @@
     host.innerHTML = `
       <div class="ie-card">
         <h4>Bulk Import Phone Contacts</h4>
-        <p class="ie-muted">All imported names and addresses are saved in <strong>ALL CAPS</strong>. Duplicate mobile numbers are skipped automatically.</p>
+        <p class="ie-muted">Save customers in phonebook as <strong>AVM NAME</strong> (e.g. <code>AVM RAJESH PATIL</code>). The app filters only AVM contacts, removes <strong>"AVM "</strong> automatically, and skips duplicates.</p>
+        <div class="ie-toggle-row" style="border-top:none;padding-top:2px;">
+          <span>Only import "AVM ..." contacts</span>
+          <input type="checkbox" id="ie-ct-avm-only" ${contactFilterAvmOnly ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
+        </div>
+        <div class="ie-toggle-row" style="padding-bottom:10px;">
+          <span>Remove "AVM " prefix from name</span>
+          <input type="checkbox" id="ie-ct-strip-avm" ${contactStripAvm ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0097A7;" />
+        </div>
         <button type="button" class="ie-btn orange full" id="ie-pick-contacts" ${pickerSupported ? '' : 'disabled'}>
           ${pickerSupported ? 'Pick Multiple from Phone Contacts' : 'Direct Contact Picker Not Supported Here'}
         </button>
@@ -1678,12 +1696,22 @@
         </div>` : ''}
     `;
 
-    function stageContacts(rawList) {
+    function stageContacts(rawList, saveRaw = true) {
+      if (saveRaw) lastRawContacts = Array.isArray(rawList) ? rawList.slice() : [];
       const existing = (state.partiesLoaded ? state.latestParties : window.AppParties).slice();
       const seenLocal = new Set();
       pendingContacts = [];
-      rawList.forEach(c => {
-        const name = caps(String(c.name || '').trim());
+      let skippedNonAvm = 0;
+      (rawList || []).forEach(c => {
+        const rawName = String(c.name || '').trim();
+        if (contactFilterAvmOnly && !hasAvmPrefix(rawName)) {
+          skippedNonAvm++;
+          return;
+        }
+        const cleanedName = contactStripAvm && hasAvmPrefix(rawName)
+          ? stripAvmPrefix(rawName)
+          : caps(rawName);
+        const name = caps(cleanedName).trim();
         const phone = cleanPhoneDisplay(c.phone || '');
         const address = caps(String(c.address || '').trim());
         const notes = caps(String(c.notes || '').trim());
@@ -1699,8 +1727,20 @@
           dup, checked: !dup
         });
       });
+      if (saveRaw && !pendingContacts.length && skippedNonAvm > 0) {
+        toast(`No "AVM ..." contacts found (${skippedNonAvm} personal skipped)`);
+      }
       renderContactsTab(host);
     }
+
+    host.querySelector('#ie-ct-avm-only').onchange = (e) => {
+      contactFilterAvmOnly = Boolean(e.target.checked);
+      if (lastRawContacts.length) stageContacts(lastRawContacts, false);
+    };
+    host.querySelector('#ie-ct-strip-avm').onchange = (e) => {
+      contactStripAvm = Boolean(e.target.checked);
+      if (lastRawContacts.length) stageContacts(lastRawContacts, false);
+    };
 
     const pickBtn = host.querySelector('#ie-pick-contacts');
     if (pickBtn && pickerSupported) {
@@ -1780,6 +1820,7 @@
       };
       host.querySelector('#ie-ct-clear').onclick = () => {
         pendingContacts = [];
+        lastRawContacts = [];
         renderContactsTab(host);
       };
       host.querySelector('#ie-ct-import').onclick = async () => {
@@ -1790,6 +1831,7 @@
         btn.disabled = true; btn.textContent = 'Importing...';
         await bulkAddParties(chosen, 'CONTACT', prog);
         pendingContacts = [];
+        lastRawContacts = [];
         renderContactsTab(host);
       };
     }
@@ -3331,6 +3373,35 @@
     AppDB.collections.meta.doc('backup_info').onSnapshot(onBackupInfoDoc, () => {});
   }
 
+  // APK-Ready Native Phonebook Auto-Sync (Capacitor Contacts plugin: reads "AVM ..." contacts, strips "AVM ")
+  async function syncNativeAvmContacts() {
+    if (nativeContactsSynced || !navigator.onLine || !state.partiesLoaded) return;
+    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Contacts;
+    if (!plugin || typeof plugin.getContacts !== 'function') return;
+    nativeContactsSynced = true;
+    try {
+      if (typeof plugin.requestPermissions === 'function') {
+        const perm = await plugin.requestPermissions();
+        if (perm && perm.contacts && perm.contacts !== 'granted') return;
+      }
+      const res = await plugin.getContacts({ projection: { name: true, phones: true } });
+      const list = (res && Array.isArray(res.contacts)) ? res.contacts : [];
+      const candidates = [];
+      list.forEach(ct => {
+        const rawName = (ct.name && (ct.name.display || ct.name.given)) || '';
+        if (!hasAvmPrefix(rawName)) return;
+        const cleanName = stripAvmPrefix(rawName);
+        const ph = (Array.isArray(ct.phones) && ct.phones[0] && ct.phones[0].number) ? ct.phones[0].number : '';
+        if (cleanName || ph) {
+          candidates.push({ name: cleanName, phone: ph, address: '', notes: '', openingBalance: 0 });
+        }
+      });
+      if (candidates.length) {
+        await bulkAddParties(candidates, 'PHONE_AVM', null);
+      }
+    } catch {}
+  }
+
   const onPartiesUpdate = (list) => {
     state.latestParties = Array.isArray(list) ? list.slice() : [];
     state.partiesLoaded = true;
@@ -3341,6 +3412,7 @@
     if (state.pushToDispatch && state.metaLoaded && state.dispatchLoaded) {
       pushBillingPartiesToDispatch({ manual: false });
     }
+    syncNativeAvmContacts();
   };
   if (AppDB.partiesSync && typeof AppDB.partiesSync.onChange === 'function') {
     AppDB.partiesSync.onChange(onPartiesUpdate);
