@@ -2806,9 +2806,33 @@
     }
   }
 
+  async function nativeCopyImage({ blob, dataUrl, mimeType, label }) {
+    if (!isNativeApk()) return { status: 'not_native' };
+    const ImageClipboard = getCapPlugin('ImageClipboard');
+    if (!ImageClipboard || typeof ImageClipboard.copyImage !== 'function') {
+      return { status: 'missing_plugin' };
+    }
+    try {
+      const b64 = await resolveBase64Raw(blob, dataUrl);
+      const inferredMime = mimeType
+        || (blob && blob.type)
+        || ((typeof dataUrl === 'string' && dataUrl.startsWith('data:image/jpeg')) ? 'image/jpeg' : 'image/png');
+      const res = await ImageClipboard.copyImage({
+        data: b64,
+        mimeType: inferredMime,
+        label: label || 'Service Bill'
+      });
+      return { status: 'copied', uri: (res && res.uri) || '' };
+    } catch (err) {
+      return { status: 'error', error: (err && err.message) ? String(err.message) : 'Could not copy image' };
+    }
+  }
+
   window.AppNativeShare = {
     isNative: isNativeApk,
     hasPlugins: () => Boolean(getCapPlugin('Filesystem') && getCapPlugin('Share')),
+    hasCopyPlugin: () => Boolean(getCapPlugin('ImageClipboard')),
+    copyImage: nativeCopyImage,
     shareFile: nativeShareFile,
     saveFile: nativeSaveFile
   };
@@ -2837,14 +2861,21 @@
           <div id="pb-loading" style="padding:36px 12px;color:#475569;font-size:13px;font-weight:600;">${isPdf ? 'Generating multi-page PDF...' : 'Generating bill photo...'}</div>
           <img id="pb-img" class="pb-img" alt="Service Bill" style="display:none;" />
           <div id="pb-pager-wrap"></div>
-          <div class="pb-hint">${isPdf ? 'Tap Share PDF → select WhatsApp → pick customer chat.' : 'Tap Share Photo → select WhatsApp → pick customer chat.'}</div>
+          <div class="pb-hint">${isPdf ? 'Tap Share PDF → select WhatsApp → pick customer chat.' : 'Tap Copy Photo &amp; Open WhatsApp → paste from keyboard &amp; Send (or use Share Sheet).'}</div>
         </div>
         <div class="pb-foot">
-          <button type="button" class="pb-btn-share" id="pb-share-btn" disabled>${isPdf ? 'Share PDF on WhatsApp' : 'Share Photo on WhatsApp'}</button>
-          <div class="pb-btn-row">
-            <button type="button" class="pb-btn-sec" id="pb-dl-btn" disabled>${isPdf ? 'Download PDF' : 'Download PNG'}</button>
-            <button type="button" class="pb-btn-sec" id="pb-txt-btn">Send Text Instead</button>
-          </div>
+          ${isPdf
+            ? `<button type="button" class="pb-btn-share" id="pb-share-btn" disabled>Share PDF on WhatsApp</button>
+               <div class="pb-btn-row">
+                 <button type="button" class="pb-btn-sec" id="pb-dl-btn" disabled>Download PDF</button>
+                 <button type="button" class="pb-btn-sec" id="pb-txt-btn">Send Text Instead</button>
+               </div>`
+            : `<button type="button" class="pb-btn-share" id="pb-copy-btn" disabled>Copy Photo &amp; Open WhatsApp</button>
+               <div class="pb-btn-row" style="grid-template-columns:1fr 1fr 1fr;">
+                 <button type="button" class="pb-btn-sec" id="pb-share-btn" disabled>Share Sheet</button>
+                 <button type="button" class="pb-btn-sec" id="pb-dl-btn" disabled>Download</button>
+                 <button type="button" class="pb-btn-sec" id="pb-txt-btn">Text Only</button>
+               </div>`}
         </div>
       </div>
     `;
@@ -2942,13 +2973,51 @@
         const { blob, dataUrl } = await generateServiceBillPNG(txn, isNewDraft);
         if (!bg.isConnected) return;
 
+        const copyBtn = bg.querySelector('#pb-copy-btn');
         imgEl.src = dataUrl;
         imgEl.style.display = 'block';
         loadEl.style.display = 'none';
         shareBtn.disabled = false;
         dlBtn.disabled = false;
+        if (copyBtn) copyBtn.disabled = false;
 
         const pngTitle = `${window.AppBranding.shopName || DEFAULT_SHOP_NAME} - ${formatTokenWithOutlet(txn.tokenNo, txn.outlet) || 'Service Bill'}`;
+
+        if (copyBtn) {
+          copyBtn.onclick = async () => {
+            const shareText = buildBillWaText(txn, isNewDraft);
+            copyBtn.disabled = true;
+            const origTxt = copyBtn.textContent;
+            copyBtn.textContent = 'Copying...';
+            try {
+              if (isNativeApk()) {
+                const res = await nativeCopyImage({ blob, dataUrl, mimeType: 'image/png', label: pngTitle });
+                if (res.status === 'copied') {
+                  showToast('Bill photo copied! Paste from keyboard & Send');
+                  openWhatsAppDirect(phone, shareText);
+                  return;
+                }
+                if (res.status === 'missing_plugin') {
+                  showToast('Rebuild APK to enable Copy Photo — use Share Sheet');
+                } else {
+                  showToast(`Copy failed: ${res.error || 'Unknown error'}`);
+                }
+              } else if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                showToast('Bill photo copied! Paste from keyboard & Send');
+                openWhatsAppDirect(phone, shareText);
+                return;
+              } else {
+                showToast('Image copy not supported — use Share Sheet');
+              }
+            } catch (err) {
+              showToast(`Copy failed: ${(err && err.message) ? err.message : 'blocked'}`);
+            } finally {
+              copyBtn.disabled = false;
+              copyBtn.textContent = origTxt;
+            }
+          };
+        }
         dlBtn.onclick = async () => {
           if (isNativeApk()) {
             dlBtn.disabled = true;
@@ -3833,23 +3902,54 @@
 
     const fileName = `Service-Bill-${baseSlug}.png`;
 
-    // Mode 2: On mobile APK, WebView cannot reliably copy PNG to clipboard — use Native Share Sheet instead
-    if (mode === 'PHOTO_CLIPBOARD' && !isNativeApk()) {
-      showToast('Preparing bill photo...');
-      let copied = false;
-      try {
-        const { blob } = await generateServiceBillPNG(txn, false);
-        if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          copied = true;
+    // Mode 2: Copy Bill PNG to Clipboard + Open Customer's Exact WhatsApp Chat Directly
+    if (mode === 'PHOTO_CLIPBOARD') {
+      showToast('Copying bill photo...');
+      if (isNativeApk()) {
+        try {
+          const { blob, dataUrl } = await generateServiceBillPNG(txn, false);
+          const res = await nativeCopyImage({ blob, dataUrl, mimeType: 'image/png', label: shareTitle });
+          if (res.status === 'copied') {
+            showToast('Bill photo copied! Paste from keyboard & Send');
+            openWhatsAppDirect(phone, msgText);
+            return;
+          }
+          if (res.status === 'missing_plugin') {
+            showToast('Rebuild APK for copy — opening Share Sheet');
+          } else {
+            showToast(`Copy failed: ${res.error || 'error'} — opening Preview`);
+            openPhotoBillModal(txn, phone, false);
+            return;
+          }
+        } catch (err) {
+          showToast(`Copy failed: ${(err && err.message) ? err.message : 'error'}`);
+          openPhotoBillModal(txn, phone, false);
+          return;
         }
-      } catch {}
-      showToast(copied ? 'Bill photo copied! Paste from keyboard & Send' : 'Opening WhatsApp chat...');
-      openWhatsAppDirect(phone, msgText);
-      return;
+      } else {
+        let copied = false;
+        let copyErr = '';
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
+            const blobPromise = generateServiceBillPNG(txn, false).then(r => {
+              if (!r || !r.blob) throw new Error('Empty image');
+              return r.blob;
+            });
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+            copied = true;
+          } else {
+            copyErr = 'not supported';
+          }
+        } catch (err) {
+          copyErr = (err && err.message) ? String(err.message) : 'blocked';
+        }
+        showToast(copied ? 'Bill photo copied! Paste from keyboard & Send' : `Copy failed (${copyErr}) — opening WhatsApp`);
+        openWhatsAppDirect(phone, msgText);
+        return;
+      }
     }
 
-    // Mode 3 (and APK fallback for Mode 2): Native Android Share Sheet with PNG + caption
+    // Mode 3 (and fallback if copy plugin missing on old APK): Native Android Share Sheet with PNG + caption
     showToast('Generating bill photo...');
     try {
       const { blob, dataUrl } = await generateServiceBillPNG(txn, false);
