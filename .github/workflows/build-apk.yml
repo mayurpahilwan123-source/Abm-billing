@@ -1,0 +1,71 @@
+name: Build ProLaundrywala APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web assets (www/)
+        run: |
+          mkdir -p www
+          cp index.html www/
+          cp style.css www/
+          cp -r js www/
+          if [ -d css ]; then cp -r css www/; fi
+          if [ -d images ]; then cp -r images www/; fi
+          if [ -f manifest.json ]; then cp manifest.json www/; fi
+
+      - name: Install Capacitor & Plugins
+        run: npm install
+
+      - name: Add Android Platform
+        run: npx cap add android
+
+      - name: Add Contacts Permissions to AndroidManifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "READ_CONTACTS" "$MANIFEST"; then
+            sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.READ_CONTACTS" />\n    <uses-permission android:name="android.permission.WRITE_CONTACTS" />|' "$MANIFEST"
+          fi
+
+      - name: Generate App Icons & Splash Screen
+        run: |
+          if [ -f assets/icon.png ]; then
+            cp assets/icon.png assets/icon-only.png
+            cp assets/icon.png assets/icon-foreground.png
+            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'
+          fi
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload ProLaundrywala APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProLaundrywala-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
