@@ -3522,24 +3522,34 @@
     }
 
     togglingIds.add(txnId);
-    try {
-      const patch = {
-        paid: nextPaid,
-        balance: round2(total - nextPaid),
-        status: nextStatus,
-        paymentMode: nextMode,
-        expireAt: safeExpireAt(total, nextPaid, nextStatus),
-        updatedBy: role,
-        updatedAt: AppDB.serverTimestamp()
-      };
-      await AppDB.collections.txns.doc(txnId).update(patch);
-      if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ ...txn, ...patch });
-      showToast(nextStatus === 'PAID' ? `${label} marked Paid` : `${label} marked Unpaid`);
-    } catch {
-      showToast('Failed to update status');
-    } finally {
-      togglingIds.delete(txnId);
+    const prevSnapshot = { ...txn };
+    const patch = {
+      paid: nextPaid,
+      balance: round2(total - nextPaid),
+      status: nextStatus,
+      paymentMode: nextMode,
+      expireAt: safeExpireAt(total, nextPaid, nextStatus),
+      updatedBy: role,
+      updatedAt: AppDB.serverTimestamp()
+    };
+    const localNext = { ...txn, ...patch, updatedAt: makeLocalTs(Date.now()) };
+    if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(localNext);
+    else {
+      Object.assign(txn, localNext);
+      refreshPosUI();
     }
+    showToast(nextStatus === 'PAID' ? `${label} marked Paid` : `${label} marked Unpaid`);
+
+    AppDB.collections.txns.doc(txnId).update(patch).catch(() => {
+      if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(prevSnapshot);
+      else {
+        Object.assign(txn, prevSnapshot);
+        refreshPosUI();
+      }
+      showToast('Failed to sync status — reverted');
+    }).finally(() => {
+      togglingIds.delete(txnId);
+    });
   }
 
   async function toggleTxnReady(txnId) {
@@ -3559,19 +3569,31 @@
     const label = txn.tokenNo ? String(txn.tokenNo) : (txn.partyName || 'Order');
 
     togglingIds.add(key);
-    try {
-      await AppDB.collections.txns.doc(txnId).update({
-        serviceStatus: nextSvc,
-        readyAt: nextSvc === 'READY' ? AppDB.serverTimestamp() : null,
-        updatedBy: role,
-        updatedAt: AppDB.serverTimestamp()
-      });
-      showToast(nextSvc === 'READY' ? `${label} marked Ready` : `${label} marked Processing`);
-    } catch {
-      showToast('Failed to update ready status');
-    } finally {
-      togglingIds.delete(key);
+    const prevSnapshot = { ...txn };
+    const patch = {
+      serviceStatus: nextSvc,
+      readyAt: nextSvc === 'READY' ? AppDB.serverTimestamp() : null,
+      updatedBy: role,
+      updatedAt: AppDB.serverTimestamp()
+    };
+    const localNext = { ...txn, ...patch, updatedAt: makeLocalTs(Date.now()) };
+    if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(localNext);
+    else {
+      Object.assign(txn, localNext);
+      refreshPosUI();
     }
+    showToast(nextSvc === 'READY' ? `${label} marked Ready` : `${label} marked Processing`);
+
+    AppDB.collections.txns.doc(txnId).update(patch).catch(() => {
+      if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(prevSnapshot);
+      else {
+        Object.assign(txn, prevSnapshot);
+        refreshPosUI();
+      }
+      showToast('Failed to sync ready status — reverted');
+    }).finally(() => {
+      togglingIds.delete(key);
+    });
   }
 
   function openWhatsAppDirect(phone, messageText) {

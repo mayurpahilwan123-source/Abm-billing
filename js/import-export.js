@@ -1492,7 +1492,8 @@
   let lastRawContacts = [];
   let contactFilterAvmOnly = true;
   let contactStripAvm = true;
-  let nativeContactsSynced = false;
+  let nativeContactsSyncing = false;
+  let lastNativeSyncMs = 0;
   let vyaparState = null;
   let itemsCsvState = null;
 
@@ -3373,12 +3374,15 @@
     AppDB.collections.meta.doc('backup_info').onSnapshot(onBackupInfoDoc, () => {});
   }
 
-  // APK-Ready Native Phonebook Auto-Sync (Capacitor Contacts plugin: reads "AVM ..." contacts, strips "AVM ")
-  async function syncNativeAvmContacts() {
-    if (nativeContactsSynced || !navigator.onLine || !state.partiesLoaded) return;
+  // APK-Ready Native Phonebook Auto-Sync (runs on app open & resume; 0 Firebase reads)
+  async function syncNativeAvmContacts(force = false) {
+    if (nativeContactsSyncing || !navigator.onLine || !state.partiesLoaded) return;
+    const now = Date.now();
+    if (!force && now - lastNativeSyncMs < 4000) return;
     const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Contacts;
     if (!plugin || typeof plugin.getContacts !== 'function') return;
-    nativeContactsSynced = true;
+    nativeContactsSyncing = true;
+    lastNativeSyncMs = now;
     try {
       if (typeof plugin.requestPermissions === 'function') {
         const perm = await plugin.requestPermissions();
@@ -3399,8 +3403,17 @@
       if (candidates.length) {
         await bulkAddParties(candidates, 'PHONE_AVM', null);
       }
-    } catch {}
+    } catch {} finally {
+      nativeContactsSyncing = false;
+    }
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncNativeAvmContacts(false);
+  });
+  document.addEventListener('resume', () => {
+    syncNativeAvmContacts(false);
+  });
 
   const onPartiesUpdate = (list) => {
     state.latestParties = Array.isArray(list) ? list.slice() : [];
