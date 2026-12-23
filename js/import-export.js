@@ -418,6 +418,40 @@
       .ie-switch.is-on::after {
         transform: translateX(20px);
       }
+      @keyframes ie-spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      .ie-home-sync-btn {
+        margin-left: auto;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border-radius: 8px;
+        border: 1px solid var(--brand-border, #DCECEF);
+        background: #ffffff;
+        color: var(--brand-teal, #0097A7);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        box-shadow: 0 1px 4px rgba(6,44,84,0.06);
+        transition: transform 0.12s ease, background 0.14s ease;
+      }
+      .ie-home-sync-btn:active { transform: scale(0.9); background: #E0F7FA; }
+      .ie-home-sync-btn svg {
+        width: 15px;
+        height: 15px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ie-home-sync-btn.is-spinning svg {
+        animation: ie-spin 0.85s linear infinite;
+      }
     `;
     document.head.appendChild(st);
   }
@@ -1300,7 +1334,8 @@
   }
 
   // --- Bulk Import Parties Helper ---
-  async function bulkAddParties(candidates, sourceTag, progressEl) {
+  async function bulkAddParties(candidates, sourceTag, progressEl, options = {}) {
+    const silent = Boolean(options && options.silent);
     if (!AppDB.requireOnline()) return 0;
     const working = (state.partiesLoaded ? state.latestParties : window.AppParties).slice();
     const toInsert = [];
@@ -1328,7 +1363,7 @@
     });
 
     if (!toInsert.length) {
-      toast('All selected contacts already exist');
+      if (!silent) toast('All selected contacts already exist');
       return 0;
     }
 
@@ -1493,7 +1528,7 @@
   let contactFilterAvmOnly = true;
   let contactStripAvm = true;
   let nativeContactsSyncing = false;
-  let lastNativeSyncMs = 0;
+  let nativeAutoSyncedOnce = false;
   let vyaparState = null;
   let itemsCsvState = null;
 
@@ -3275,6 +3310,24 @@
 
     injectIntoShowAllSheet();
 
+    // Compact manual Sync icon at the very top of Home screen (.role-strip)
+    const roleStrip = document.querySelector('#tab-home .role-strip');
+    if (roleStrip && !document.getElementById('ie-home-sync-btn')) {
+      const sBtn = document.createElement('button');
+      sBtn.type = 'button';
+      sBtn.id = 'ie-home-sync-btn';
+      sBtn.className = 'ie-home-sync-btn';
+      sBtn.title = 'Sync AVM Contacts';
+      sBtn.setAttribute('aria-label', 'Sync AVM Contacts');
+      sBtn.innerHTML = `<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>`;
+      sBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        runManualHomeSync(sBtn);
+      };
+      roleStrip.appendChild(sBtn);
+    }
+
     const menuTab = document.getElementById('tab-menu');
     if (menuTab && !document.getElementById('ie-menu-card')) {
       const card = document.createElement('div');
@@ -3374,19 +3427,33 @@
     AppDB.collections.meta.doc('backup_info').onSnapshot(onBackupInfoDoc, () => {});
   }
 
-  // APK-Ready Native Phonebook Auto-Sync (runs on app open & resume; 0 Firebase reads)
-  async function syncNativeAvmContacts(force = false) {
-    if (nativeContactsSyncing || !navigator.onLine || !state.partiesLoaded) return;
-    const now = Date.now();
-    if (!force && now - lastNativeSyncMs < 4000) return;
+  // APK-Ready Native Phonebook Sync:
+  // Runs ONCE on fresh cold app start (silent if nothing new), or on-demand when tapping the Home Sync icon.
+  // Does NOT run on resume / recent-apps switch / back navigation.
+  async function syncNativeAvmContacts(manual = false) {
+    if (nativeContactsSyncing) return { added: 0, supported: true };
+    if (!navigator.onLine) {
+      if (manual) toast('Offline — connect to internet first');
+      return { added: 0, supported: true };
+    }
+    if (!state.partiesLoaded) return { added: 0, supported: true };
+    if (!manual && nativeAutoSyncedOnce) return { added: 0, supported: true };
+
     const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Contacts;
-    if (!plugin || typeof plugin.getContacts !== 'function') return;
+    if (!plugin || typeof plugin.getContacts !== 'function') {
+      if (!manual) nativeAutoSyncedOnce = true;
+      return { added: 0, supported: false };
+    }
+
+    if (!manual) nativeAutoSyncedOnce = true;
     nativeContactsSyncing = true;
-    lastNativeSyncMs = now;
     try {
       if (typeof plugin.requestPermissions === 'function') {
         const perm = await plugin.requestPermissions();
-        if (perm && perm.contacts && perm.contacts !== 'granted') return;
+        if (perm && perm.contacts && perm.contacts !== 'granted') {
+          if (manual) toast('Contacts permission denied');
+          return { added: 0, supported: true };
+        }
       }
       const res = await plugin.getContacts({ projection: { name: true, phones: true } });
       const list = (res && Array.isArray(res.contacts)) ? res.contacts : [];
@@ -3401,19 +3468,44 @@
         }
       });
       if (candidates.length) {
-        await bulkAddParties(candidates, 'PHONE_AVM', null);
+        const added = await bulkAddParties(candidates, 'PHONE_AVM', null, { silent: true });
+        return { added, supported: true };
       }
-    } catch {} finally {
+      return { added: 0, supported: true };
+    } catch {
+      return { added: 0, supported: true };
+    } finally {
       nativeContactsSyncing = false;
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncNativeAvmContacts(false);
-  });
-  document.addEventListener('resume', () => {
-    syncNativeAvmContacts(false);
-  });
+  async function runManualHomeSync(btnEl) {
+    if (!navigator.onLine) {
+      toast('Offline — connect to internet first');
+      return;
+    }
+    if (btnEl && btnEl.classList.contains('is-spinning')) return;
+    if (btnEl) btnEl.classList.add('is-spinning');
+    try {
+      const nativeRes = await syncNativeAvmContacts(true);
+      let dspAdded = 0;
+      let dspPushed = 0;
+      if (state.metaLoaded && state.partiesLoaded && state.dispatchLoaded) {
+        if (state.dispatchDocs.length) {
+          const r = await syncDispatchNow({ manual: false });
+          dspAdded = (r && r.added) || 0;
+        }
+        if (state.pushToDispatch) {
+          dspPushed = await pushBillingPartiesToDispatch({ manual: false });
+        }
+      }
+      if (!nativeRes.added && !dspAdded && !dspPushed) {
+        toast('Contacts up to date');
+      }
+    } finally {
+      if (btnEl) btnEl.classList.remove('is-spinning');
+    }
+  }
 
   const onPartiesUpdate = (list) => {
     state.latestParties = Array.isArray(list) ? list.slice() : [];
@@ -3425,7 +3517,9 @@
     if (state.pushToDispatch && state.metaLoaded && state.dispatchLoaded) {
       pushBillingPartiesToDispatch({ manual: false });
     }
-    syncNativeAvmContacts();
+    if (!nativeAutoSyncedOnce) {
+      syncNativeAvmContacts(false);
+    }
   };
   if (AppDB.partiesSync && typeof AppDB.partiesSync.onChange === 'function') {
     AppDB.partiesSync.onChange(onPartiesUpdate);
