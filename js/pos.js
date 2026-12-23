@@ -172,7 +172,7 @@
   let filtersOpen = false;
   let activeTxnId = null;
   let searchBound = false;
-  const HOME_PAGE_SIZE = 50;
+  const HOME_PAGE_SIZE = 30;
   let homeDisplayLimit = HOME_PAGE_SIZE;
   const togglingIds = new Set();
   let activePosLeaveCleanup = null;
@@ -5986,6 +5986,7 @@
   })();
   let dcListFilter = 'SENT'; // SENT | RECEIVED | ALL
   let dcSearchQuery = '';
+  let dcDetailSearchQuery = '';
   let activeDcLotId = null;
   let dcLoadErrorShown = false;
 
@@ -6636,52 +6637,79 @@
         return;
       }
 
-      const btn = document.getElementById('dcf-save-btn');
-      btn.disabled = true;
-      btn.textContent = isEdit ? 'Updating Lot...' : 'Saving Lot...';
+      const totalPcs = round2(entries.reduce((s, e) => s + Number(e.pcs || 0), 0));
+      const allRec = entries.length > 0 && entries.every(e => isEntryFullyReceived(e));
+      const nowMs = Date.now();
 
-      try {
-        const totalPcs = round2(entries.reduce((s, e) => s + Number(e.pcs || 0), 0));
-        const allRec = entries.length > 0 && entries.every(e => isEntryFullyReceived(e));
+      if (isEdit) {
+        const patch = {
+          partnerName: caps(fState.partner),
+          date: fState.date || todayLocal(),
+          entries,
+          totalPcs,
+          status: allRec ? 'RECEIVED' : 'SENT',
+          receivedAtStr: allRec ? (existingLot.receivedAtStr || `${fmtDate(todayLocal())} ${nowTimeStr()}`) : '',
+          note: caps(fState.note.trim()),
+          updatedAt: AppDB.serverTimestamp()
+        };
+        const idx = window.AppDcLots.findIndex(l => l.id === existingLot.id);
+        if (idx >= 0) window.AppDcLots[idx] = { ...window.AppDcLots[idx], ...patch, updatedAt: makeLocalTs(nowMs) };
+        updateDcHomeBadge();
+        showToast(`${existingLot.lotNo} updated`);
+        openDcLotDetail(existingLot.id);
 
-        if (isEdit) {
-          await dcLotsCol().doc(existingLot.id).update({
-            partnerName: caps(fState.partner),
-            date: fState.date || todayLocal(),
-            entries,
-            totalPcs,
-            status: allRec ? 'RECEIVED' : 'SENT',
-            receivedAtStr: allRec ? (existingLot.receivedAtStr || `${fmtDate(todayLocal())} ${nowTimeStr()}`) : '',
-            note: caps(fState.note.trim()),
-            updatedAt: AppDB.serverTimestamp()
+        setTimeout(() => {
+          dcLotsCol().doc(existingLot.id).update(patch).catch((err) => {
+            showToast(dcErrMsg(err, `Failed to sync ${existingLot.lotNo}`));
           });
-          showToast(`${existingLot.lotNo} updated`);
-          openDcLotDetail(existingLot.id);
-        } else {
-          const lotNo = await allocateDcLotNo();
-          const user = window.AppUser || {};
-          const createdBy = user.name ? `${user.role} (${caps(user.name)})` : (user.role || 'Staff');
-          await dcLotsCol().add({
-            lotNo,
-            partnerName: caps(fState.partner),
-            date: fState.date || todayLocal(),
-            timeStr: nowTimeStr(),
-            entries,
-            totalPcs,
-            status: 'SENT',
-            receivedAtStr: '',
-            note: caps(fState.note.trim()),
-            createdBy,
-            createdAt: AppDB.serverTimestamp(),
-            updatedAt: AppDB.serverTimestamp()
-          });
-          showToast(`${lotNo} saved (${totalPcs} clothes)`);
-          openDcLotsScreen();
+        }, 0);
+      } else {
+        let localMax = 0;
+        window.AppDcLots.forEach(l => {
+          const m = String(l.lotNo || '').match(/(\d+)$/);
+          if (m) localMax = Math.max(localMax, parseInt(m[1], 10) || 0);
+        });
+        const lotNo = `DC-${localMax + 1}`;
+        const user = window.AppUser || {};
+        const createdBy = user.name ? `${user.role} (${caps(user.name)})` : (user.role || 'Staff');
+        const docRef = dcLotsCol().doc();
+        const tStr = nowTimeStr();
+        const payload = {
+          lotNo,
+          partnerName: caps(fState.partner),
+          date: fState.date || todayLocal(),
+          timeStr: tStr,
+          entries,
+          totalPcs,
+          status: 'SENT',
+          receivedAtStr: '',
+          note: caps(fState.note.trim()),
+          createdBy,
+          localCreatedMs: nowMs,
+          createdAt: AppDB.serverTimestamp(),
+          updatedAt: AppDB.serverTimestamp()
+        };
+        const localLot = { ...payload, id: docRef.id, createdAt: makeLocalTs(nowMs), updatedAt: makeLocalTs(nowMs) };
+        if (!window.AppDcLots.find(l => l.id === docRef.id)) {
+          window.AppDcLots.unshift(localLot);
         }
-      } catch (err) {
-        btn.disabled = false;
-        btn.textContent = isEdit ? 'Update Dryclean Lot' : 'Save Dryclean Lot';
-        showToast(dcErrMsg(err, 'Failed to save lot'));
+        updateDcHomeBadge();
+        showToast(`${lotNo} saved (${totalPcs} clothes)`);
+        openDcLotsScreen();
+
+        setTimeout(() => {
+          docRef.set(payload).catch((err) => {
+            showToast(dcErrMsg(err, `Failed to sync ${lotNo}`));
+          });
+          // Sync DC lot counter quietly in background
+          const cRef = AppDB.collections.meta.doc('counters');
+          AppDB.db.runTransaction(async (tx) => {
+            const doc = await tx.get(cRef);
+            const dbLast = doc.exists ? (Number(doc.data().lastDcLotNo) || 0) : 0;
+            const n = Math.max(dbLast, localMax + 1);
+            tx.set(cRef, { lastDcLotNo: n, updatedAt: AppDB.serverTimestamp() }, { merge: true });
+          }).catch(() => {});
+        }, 0);
       }
     };
 
@@ -6723,6 +6751,10 @@
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;">
             <strong style="font-size:13px;color:var(--brand-navy,#062C54);">Recheck Clothes (${info.recPcs}/${info.totalPcs} pcs)</strong>
             <span style="font-size:10.5px;color:#64748b;">Tap row or adjust −/+</span>
+          </div>
+          <div class="dc-search-wrap" style="margin-bottom:8px;">
+            <input type="search" id="dcd-search" class="dc-search-inp" placeholder="Search token or name (Enter = +1 Rec)..." value="${esc(dcDetailSearchQuery)}" style="height:38px;font-size:12.5px;" />
+            <button type="button" id="dcd-search-clr" class="dc-search-clr" style="top:6px;display:${dcDetailSearchQuery ? 'inline-flex' : 'none'};" aria-label="Clear search">✕</button>
           </div>
           <div id="dcd-entries">
             ${entries.map((e, idx) => {
@@ -6767,7 +6799,86 @@
       </div>
     `);
 
-    document.getElementById('dcd-back').onclick = () => { activeDcLotId = null; openDcLotsScreen(); };
+    document.getElementById('dcd-back').onclick = () => { activeDcLotId = null; dcDetailSearchQuery = ''; openDcLotsScreen(); };
+
+    const dcdSearchInp = document.getElementById('dcd-search');
+    const dcdSearchClr = document.getElementById('dcd-search-clr');
+    function filterDcDetailRows() {
+      const q = dcDetailSearchQuery.trim().toLowerCase();
+      if (dcdSearchClr) dcdSearchClr.style.display = q ? 'inline-flex' : 'none';
+      let shownCnt = 0;
+      document.querySelectorAll('#dcd-entries .dc-recheck-row').forEach(row => {
+        const idx = Number(row.dataset.eidx);
+        const entry = entries[idx] || {};
+        const match = !q ||
+          String(entry.tokenNo || '').toLowerCase().includes(q) ||
+          String(entry.outlet || '').toLowerCase().includes(q) ||
+          String(entry.partyName || '').toLowerCase().includes(q);
+        row.style.display = match ? '' : 'none';
+        if (match) shownCnt++;
+      });
+      let emptyEl = document.getElementById('dcd-no-match');
+      if (q && shownCnt === 0) {
+        if (!emptyEl) {
+          emptyEl = document.createElement('div');
+          emptyEl.id = 'dcd-no-match';
+          emptyEl.style.cssText = 'text-align:center;color:#64748b;font-size:12px;padding:12px 4px;';
+          document.getElementById('dcd-entries').appendChild(emptyEl);
+        }
+        emptyEl.textContent = `No item matching "${caps(dcDetailSearchQuery)}" in this lot`;
+      } else if (emptyEl) {
+        emptyEl.remove();
+      }
+    }
+    if (dcdSearchInp) {
+      dcdSearchInp.addEventListener('input', () => {
+        dcDetailSearchQuery = dcdSearchInp.value;
+        filterDcDetailRows();
+      });
+      dcdSearchInp.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        const q = dcDetailSearchQuery.trim().toLowerCase();
+        if (!q) return;
+        e.preventDefault();
+        // Prefer exact token match, else single visible match
+        let targetIdx = entries.findIndex(en => String(en.tokenNo || '').trim().toLowerCase() === q);
+        if (targetIdx < 0) {
+          const matches = [];
+          entries.forEach((en, idx) => {
+            if (String(en.tokenNo || '').toLowerCase().includes(q) ||
+                String(en.partyName || '').toLowerCase().includes(q)) {
+              matches.push(idx);
+            }
+          });
+          if (matches.length === 1) targetIdx = matches[0];
+        }
+        if (targetIdx >= 0) {
+          const en = entries[targetIdx];
+          const tot = Math.max(0, round2(Number(en.pcs || 0)));
+          const cur = getEntryRecPcs(en);
+          if (cur < tot - 0.01) {
+            const nextVal = Math.min(tot, round2(cur + 1));
+            dcDetailSearchQuery = '';
+            dcdSearchInp.value = '';
+            saveEntryRecPcs(targetIdx, nextVal);
+            showToast(`${en.tokenNo || en.partyName}: ${nextVal}/${tot} rec`);
+          } else {
+            showToast(`${en.tokenNo || en.partyName} already fully received`);
+            dcDetailSearchQuery = '';
+            dcdSearchInp.value = '';
+            filterDcDetailRows();
+          }
+        }
+      });
+      filterDcDetailRows();
+    }
+    if (dcdSearchClr) {
+      dcdSearchClr.onclick = () => {
+        dcDetailSearchQuery = '';
+        if (dcdSearchInp) { dcdSearchInp.value = ''; dcdSearchInp.focus(); }
+        filterDcDetailRows();
+      };
+    }
     document.getElementById('dcd-edit-btn').onclick = () => openDcLotForm(lot);
     const lotPtBtn = document.getElementById('dcd-print-tags-btn');
     if (lotPtBtn && window.AppTagPrinter) {
