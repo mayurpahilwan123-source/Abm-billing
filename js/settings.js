@@ -26,11 +26,41 @@
     return {
       ownerUsername: 'owner',
       ownerPin: '1234',
-      staffAccounts: [
-        { id: 'stf_default', name: 'COUNTER STAFF', username: 'staff', pin: '1234', active: true }
+      ownerAccounts: [
+        { id: 'own_primary', name: 'OWNER 1', username: 'owner', pin: '1234', active: true }
       ],
-      staffPerms: getDefaultPerms()
+      staffAccounts: [
+        { id: 'stf_default', name: 'COUNTER STAFF', username: 'staff', pin: '1234', role: 'Staff', canRide: true, active: true }
+      ],
+      staffPerms: getDefaultPerms(),
+      perUserPerms: {}
     };
+  }
+
+  function normalizeOwnerAccounts(raw) {
+    const primU = String((raw && raw.ownerUsername) || 'owner').trim().toLowerCase();
+    const primP = String((raw && raw.ownerPin) || '1234').trim();
+    let list = Array.isArray(raw && raw.ownerAccounts) && raw.ownerAccounts.length
+      ? raw.ownerAccounts.map((o, idx) => ({
+          id: o.id || ('own_' + idx),
+          name: String(o.name || o.username || ('OWNER ' + (idx + 1))).trim().toUpperCase(),
+          username: String(o.username || '').trim().toLowerCase(),
+          pin: String(o.pin || '').trim(),
+          active: o.active !== false
+        })).filter(o => o.username && o.pin)
+      : [{ id: 'own_primary', name: 'OWNER 1', username: primU, pin: primP, active: true }];
+
+    // If primary ownerUsername/ownerPin was edited directly in Firebase Console, ensure it's reflected
+    const hasPrim = list.some(o => o.username === primU);
+    if (!hasPrim && primU && primP) {
+      if (list.length === 1 && list[0].id === 'own_primary') {
+        list[0].username = primU;
+        list[0].pin = primP;
+      } else {
+        list.unshift({ id: 'own_primary', name: primU.toUpperCase(), username: primU, pin: primP, active: true });
+      }
+    }
+    return list;
   }
 
   let authConfig = defaultAuthConfig();
@@ -40,10 +70,12 @@
       authConfig = {
         ownerUsername: String(raw.ownerUsername || 'owner').trim().toLowerCase(),
         ownerPin: String(raw.ownerPin || '1234').trim(),
+        ownerAccounts: normalizeOwnerAccounts(raw),
         staffAccounts: Array.isArray(raw.staffAccounts) && raw.staffAccounts.length
           ? raw.staffAccounts
           : defaultAuthConfig().staffAccounts,
-        staffPerms: { ...getDefaultPerms(), ...(raw.staffPerms || {}) }
+        staffPerms: { ...getDefaultPerms(), ...(raw.staffPerms || {}) },
+        perUserPerms: (raw.perUserPerms && typeof raw.perUserPerms === 'object') ? raw.perUserPerms : {}
       };
     }
   } catch {}
@@ -65,20 +97,27 @@
 
   async function saveAuthConfig(successMsg) {
     if (!AppDB.requireOnline()) return false;
+    const primaryOwner = (authConfig.ownerAccounts || []).find(o => o.active !== false) || (authConfig.ownerAccounts || [])[0];
+    if (primaryOwner) {
+      authConfig.ownerUsername = String(primaryOwner.username || 'owner').trim().toLowerCase();
+      authConfig.ownerPin = String(primaryOwner.pin || '1234').trim();
+    }
     persistAuthCache();
     try {
       await AppDB.collections.meta.doc('auth_config').set(
         {
           ownerUsername: authConfig.ownerUsername,
           ownerPin: authConfig.ownerPin,
+          ownerAccounts: authConfig.ownerAccounts,
           staffAccounts: authConfig.staffAccounts,
           staffPerms: authConfig.staffPerms,
+          perUserPerms: authConfig.perUserPerms || {},
           updatedAt: AppDB.serverTimestamp()
         },
         { merge: true }
       );
       if (window.AppRoles && typeof AppRoles.setPerms === 'function') {
-        AppRoles.setPerms(authConfig.staffPerms);
+        AppRoles.setPerms(authConfig.staffPerms, authConfig.perUserPerms || {});
       }
       if (successMsg) toast(successMsg);
       return true;
@@ -278,11 +317,14 @@
     document.head.appendChild(s);
   }
 
-  // --- Capture-phase Login Upgrade (Supports custom Owner PIN & multiple Staff logins) ---
+  // --- Capture-phase Login Upgrade (Keypad PIN + Editable Multiple Owners, Staff & Riders in Firebase) ---
   function applyLoggedInUser(userObj) {
     window.AppUser = userObj;
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(userObj)); } catch {}
-
+    if (window.AppSession && typeof window.AppSession.enterApp === 'function') {
+      window.AppSession.enterApp(userObj);
+      return;
+    }
     const loginScreen = document.getElementById('login-screen');
     const appShell = document.getElementById('app-shell');
     if (loginScreen) loginScreen.classList.add('hidden');
@@ -290,14 +332,17 @@
 
     const banner = document.getElementById('role-banner-text');
     if (banner) {
-      if (userObj.role === 'Owner') {
-        banner.innerHTML = `You're now logged in as <strong>Owner</strong>`;
-      } else {
-        const nm = userObj.name ? ` (${esc(caps(userObj.name))})` : '';
-        banner.innerHTML = `You're now logged in as <strong>Staff</strong>${nm}`;
-      }
+      const nm = userObj.name ? ` (${esc(caps(userObj.name))})` : '';
+      banner.innerHTML = `You're now logged in as <strong>${esc(userObj.role)}</strong>${nm}`;
     }
     if (window.AppRoles && typeof AppRoles.apply === 'function') AppRoles.apply();
+    if (userObj.role === 'Rider') {
+      const trkBtn = document.querySelector('.nav-btn[data-tab="tab-tracker"]');
+      if (trkBtn) trkBtn.click();
+    }
+    if (window.AppTracker && typeof window.AppTracker.onRoleChange === 'function') {
+      window.AppTracker.onRoleChange(userObj);
+    }
   }
 
   function forceLogout(reason) {
@@ -307,6 +352,10 @@
       localStorage.removeItem('avm_user');
       localStorage.removeItem('avm_billing_user');
     } catch {}
+    if (typeof window.clearKeypadPin === 'function') window.clearKeypadPin();
+    if (window.AppTracker && typeof window.AppTracker.onLogout === 'function') {
+      window.AppTracker.onLogout();
+    }
     const loginScreen = document.getElementById('login-screen');
     const appShell = document.getElementById('app-shell');
     if (appShell) appShell.classList.add('hidden');
@@ -317,20 +366,31 @@
 
   function checkActiveStaffRevocation() {
     const u = window.AppUser;
-    if (!u || u.role !== 'Staff') return;
+    if (!u) return;
     const uname = String(u.username || '').trim().toLowerCase();
-    const staff = authConfig.staffAccounts.find(
-      s => (u.staffId && s.id === u.staffId) || (uname && String(s.username || '').toLowerCase() === uname)
+    if (u.role === 'Owner') {
+      const owners = authConfig.ownerAccounts || [];
+      if (owners.length) {
+        const own = owners.find(o => (u.ownerId && o.id === u.ownerId) || (uname && String(o.username || '').trim().toLowerCase() === uname));
+        if (own && own.active === false) {
+          forceLogout('Your Owner access was revoked');
+        }
+      }
+      return;
+    }
+    if (u.role !== 'Staff' && u.role !== 'Rider') return;
+    const staff = (authConfig.staffAccounts || []).find(
+      s => (u.staffId && s.id === u.staffId) || (uname && String(s.username || '').trim().toLowerCase() === uname)
     );
     if (!staff || staff.active === false) {
-      forceLogout('Your staff access was revoked by Owner');
+      forceLogout('Your access was revoked by Owner');
     }
   }
 
   function findLoginInputs(form) {
     const inputs = Array.from(form.querySelectorAll('input, select')).filter(el => el.type !== 'hidden' && el.type !== 'submit');
     const userEl = form.querySelector('#login-user, #login-username, #username, input[name*="user"], input[type="text"]') || inputs[0];
-    const pinEl = form.querySelector('#login-pin, #login-pass, #login-password, #password, #pin, input[type="password"], input[type="number"], input[type="tel"]') || inputs[1];
+    const pinEl = form.querySelector('#login-pin, #login-pass, #login-password, #password, #pin, input[type="password"], input[type="number"], input[type="tel"]') || null;
     return { userEl, pinEl };
   }
 
@@ -352,35 +412,79 @@
     if (!d || typeof d !== 'object') return;
     if (d.ownerUsername) authConfig.ownerUsername = String(d.ownerUsername).trim().toLowerCase();
     if (d.ownerPin) authConfig.ownerPin = String(d.ownerPin).trim();
+    authConfig.ownerAccounts = normalizeOwnerAccounts(d);
     if (Array.isArray(d.staffAccounts)) authConfig.staffAccounts = d.staffAccounts;
     if (d.staffPerms && typeof d.staffPerms === 'object') {
       authConfig.staffPerms = { ...getDefaultPerms(), ...d.staffPerms };
-      if (window.AppRoles && typeof AppRoles.setPerms === 'function') {
-        AppRoles.setPerms(authConfig.staffPerms);
-      }
+    }
+    if (d.perUserPerms && typeof d.perUserPerms === 'object') {
+      authConfig.perUserPerms = d.perUserPerms;
+    }
+    if (window.AppRoles && typeof AppRoles.setPerms === 'function') {
+      AppRoles.setPerms(authConfig.staffPerms, authConfig.perUserPerms || {});
     }
     authConfigSynced = true;
     persistAuthCache();
   }
 
   function checkCredentials(uname, pin) {
-    if (uname === String(authConfig.ownerUsername || 'owner').trim().toLowerCase() && pin === String(authConfig.ownerPin || '1234').trim()) {
-      return { ok: true, user: { role: 'Owner', username: authConfig.ownerUsername, name: 'OWNER' }, msg: 'Welcome, Owner' };
+    const uLow = String(uname || '').trim().toLowerCase();
+    const pStr = String(pin || '').trim();
+
+    // 1. Check all editable Owner accounts (case-insensitive username)
+    const owners = authConfig.ownerAccounts || [];
+    const matchedOwner = owners.find(o => String(o.username || '').trim().toLowerCase() === uLow);
+    if (matchedOwner) {
+      if (matchedOwner.active === false) {
+        return { ok: false, error: 'Owner access revoked' };
+      }
+      if (pStr === String(matchedOwner.pin || '').trim()) {
+        return {
+          ok: true,
+          user: {
+            role: 'Owner',
+            username: String(matchedOwner.username).trim().toUpperCase(),
+            name: caps(matchedOwner.name || matchedOwner.username || 'OWNER'),
+            ownerId: matchedOwner.id
+          },
+          msg: `Welcome, ${caps(matchedOwner.name || 'OWNER')}`
+        };
+      }
+      return { ok: false, error: 'Wrong PIN for Owner account' };
     }
-    const match = (authConfig.staffAccounts || []).find(s => String(s.username || '').trim().toLowerCase() === uname);
+
+    // Legacy fallback if ownerUsername/ownerPin edited directly in Firebase Console
+    if (uLow === String(authConfig.ownerUsername || 'owner').trim().toLowerCase() && pStr === String(authConfig.ownerPin || '1234').trim()) {
+      return {
+        ok: true,
+        user: { role: 'Owner', username: uLow.toUpperCase(), name: uLow.toUpperCase() },
+        msg: 'Welcome, Owner'
+      };
+    }
+
+    // 2. Check all editable Staff / Rider accounts (case-insensitive username)
+    const match = (authConfig.staffAccounts || []).find(s => String(s.username || '').trim().toLowerCase() === uLow);
     if (match) {
       if (match.active === false) {
         return { ok: false, error: 'Access revoked — contact Owner' };
       }
-      if (pin === String(match.pin || '').trim()) {
+      if (pStr === String(match.pin || '').trim()) {
+        const assignedRole = match.role === 'Rider' ? 'Rider' : 'Staff';
         return {
           ok: true,
-          user: { role: 'Staff', username: match.username, name: caps(match.name || match.username), staffId: match.id },
-          msg: `Welcome, ${caps(match.name || 'STAFF')}`
+          user: {
+            role: assignedRole,
+            username: String(match.username).trim().toUpperCase(),
+            name: caps(match.name || match.username),
+            staffId: match.id,
+            canRide: match.canRide !== false
+          },
+          msg: `Welcome, ${caps(match.name || assignedRole)}`
         };
       }
+      return { ok: false, error: 'Wrong PIN' };
     }
-    return { ok: false, error: 'Invalid username or password/PIN' };
+    return { ok: false, error: 'Invalid username or PIN' };
   }
 
   let loginBusy = false;
@@ -388,24 +492,26 @@
     if (loginBusy || !form) return;
     const { userEl, pinEl } = findLoginInputs(form);
     const uname = String(userEl ? userEl.value : '').trim().toLowerCase();
-    const pin = String(pinEl ? pinEl.value : '').trim();
+    const keypadPin = typeof window.getKeypadPin === 'function' ? String(window.getKeypadPin() || '').trim() : '';
+    const pin = keypadPin || String(pinEl ? pinEl.value : '').trim();
 
     if (!uname || !pin) {
-      setLoginError('Enter username and password/PIN');
+      setLoginError('Enter username and PIN');
       return;
     }
 
     let res = checkCredentials(uname, pin);
 
-    // If not matched locally (e.g. new device or updated PIN not yet synced), fetch live auth_config once
+    // If not matched locally (e.g. new device or updated PIN in Firebase), fetch live auth_config once
     if (!res.ok && navigator.onLine) {
       loginBusy = true;
       const submitBtn = form.querySelector('.login-btn, button[type="submit"]');
       const origTxt = submitBtn ? submitBtn.textContent : '';
       if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Checking...'; }
       try {
-        const snap = await AppDB.collections.meta.doc('auth_config').get();
-        if (snap.exists) applyAuthDocData(snap.data());
+        if (window.AppDB && window.AppDB.persistenceReady) await window.AppDB.persistenceReady;
+        const snap = await AppDB.collections.meta.doc('auth_config').get({ source: 'server' }).catch(() => AppDB.collections.meta.doc('auth_config').get());
+        if (snap && snap.exists) applyAuthDocData(snap.data());
         res = checkCredentials(uname, pin);
       } catch {}
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origTxt || 'Sign In'; }
@@ -415,6 +521,7 @@
     if (res.ok) {
       setLoginError('');
       if (pinEl) pinEl.value = '';
+      if (typeof window.clearKeypadPin === 'function') window.clearKeypadPin();
       applyLoggedInUser(res.user);
       toast(res.msg);
     } else {
@@ -451,7 +558,7 @@
   // Restore saved custom session if present
   try {
     const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    if (saved && (saved.role === 'Owner' || saved.role === 'Staff')) {
+    if (saved && (saved.role === 'Owner' || saved.role === 'Staff' || saved.role === 'Rider')) {
       applyLoggedInUser(saved);
     }
   } catch {}
@@ -471,7 +578,9 @@
         { key: 'deleteParty', label: 'Delete Customers', desc: 'Remove customer from Billing app' },
         { key: 'viewPartyDues', label: 'View Individual Customer Dues', desc: 'See due balance on each customer card' },
         { key: 'viewPartyStatement', label: 'View Party Statement', desc: 'See customer bill & payment ledger' },
-        { key: 'printTags', label: 'Print Dryclean Tags', desc: 'Print token tags on taffeta/label roll (zero data stored)' }
+        { key: 'printTags', label: 'Print Dryclean Tags', desc: 'Print token tags on taffeta/label roll (zero data stored)' },
+        { key: 'viewTrackerTab', label: 'View Tracker Tab', desc: 'Show Pickup & Drop Tracker tab in bottom bar' },
+        { key: 'riderModeEnabled', label: 'Act as Rider (Stops + Live GPS)', desc: 'Allow this staff to work pickup/drop stops & share live GPS' }
       ]
     },
     {
@@ -491,29 +600,102 @@
     }
   ];
 
-  // --- Staff Add / Edit Modal ---
-  function openStaffModal(existing = null) {
+  // --- Owner Add / Edit Modal (Multiple Owners, all editable in Firebase) ---
+  function openOwnerModal(existing = null) {
     const isEdit = Boolean(existing);
     const bg = document.createElement('div');
     bg.className = 'st-modal-bg';
     bg.innerHTML = `
+      <form class="st-modal" id="st-owner-form">
+        <h4>${isEdit ? 'Edit Owner Account' : 'Add New Owner'} <button type="button" id="owm-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
+        <div class="field">
+          <label class="st-label">Owner Name *</label>
+          <input type="text" id="owm-name" data-caps="1" autocapitalize="characters" class="st-input" placeholder="E.G. VINMAI" value="${esc(caps(existing?.name || ''))}" required />
+        </div>
+        <div class="field">
+          <label class="st-label">Login Username * (CAPS / no spaces)</label>
+          <input type="text" id="owm-user" data-caps="1" autocapitalize="characters" class="st-input" placeholder="E.G. VINMAI" value="${esc(caps(existing?.username || ''))}" required />
+        </div>
+        <div class="field">
+          <label class="st-label">Numeric PIN * (for Keypad login)</label>
+          <input type="tel" inputmode="numeric" id="owm-pin" class="st-input" placeholder="e.g. 311085" value="${esc(existing?.pin || '')}" required />
+        </div>
+        <div class="mod-actions">
+          <button type="button" class="btn-danger" id="owm-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
+          <button type="submit" class="btn-primary" id="owm-save">${isEdit ? 'Update Owner' : 'Add Owner'}</button>
+        </div>
+      </form>
+    `;
+    document.body.appendChild(bg);
+    if (window.bindAutoCaps) window.bindAutoCaps(bg);
+    const close = () => bg.remove();
+    bg.querySelector('#owm-x').onclick = close;
+    bg.querySelector('#owm-cancel').onclick = close;
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    bg.querySelector('#st-owner-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = caps(bg.querySelector('#owm-name').value.trim());
+      const username = bg.querySelector('#owm-user').value.trim().toLowerCase().replace(/\s+/g, '');
+      const pin = bg.querySelector('#owm-pin').value.trim();
+
+      if (!name || !username || !pin) { toast('Fill all fields'); return; }
+      if (!/^\d{4,12}$/.test(pin)) { toast('Use 4 to 12 digits for Keypad PIN'); return; }
+
+      const dupOwn = (authConfig.ownerAccounts || []).find(o =>
+        String(o.username || '').toLowerCase() === username && (!isEdit || o.id !== existing.id)
+      );
+      const dupStf = (authConfig.staffAccounts || []).find(s => String(s.username || '').toLowerCase() === username);
+      if (dupOwn || dupStf) { toast('This username is already taken'); return; }
+
+      if (isEdit) {
+        authConfig.ownerAccounts = (authConfig.ownerAccounts || []).map(o =>
+          o.id === existing.id ? { ...o, name, username, pin } : o
+        );
+      } else {
+        authConfig.ownerAccounts = authConfig.ownerAccounts || [];
+        authConfig.ownerAccounts.push({ id: 'own_' + Date.now(), name, username, pin, active: true });
+      }
+
+      const ok = await saveAuthConfig(isEdit ? 'Owner updated' : 'Owner added');
+      if (ok) { close(); renderSettingsBody(); }
+    };
+  }
+
+  // --- Staff / Rider Add / Edit Modal ---
+  function openStaffModal(existing = null) {
+    const isEdit = Boolean(existing);
+    const curMode = existing
+      ? (existing.role === 'Rider' ? 'RIDER_ONLY' : (existing.canRide === false ? 'STAFF_ONLY' : 'STAFF_RIDER'))
+      : 'STAFF_RIDER';
+    const bg = document.createElement('div');
+    bg.className = 'st-modal-bg';
+    bg.innerHTML = `
       <form class="st-modal" id="st-staff-form">
-        <h4>${isEdit ? 'Edit Staff Account' : 'Add New Staff'} <button type="button" id="stm-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
+        <h4>${isEdit ? 'Edit Staff / Rider' : 'Add New Staff / Rider'} <button type="button" id="stm-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
         <div class="field">
-          <label class="st-label">Staff Full Name *</label>
-          <input type="text" id="stm-name" data-caps="1" autocapitalize="characters" class="st-input" placeholder="E.G. RAMESH" value="${esc(caps(existing?.name || ''))}" required />
+          <label class="st-label">Full Name *</label>
+          <input type="text" id="stm-name" data-caps="1" autocapitalize="characters" class="st-input" placeholder="E.G. SUMAN" value="${esc(caps(existing?.name || ''))}" required />
         </div>
         <div class="field">
-          <label class="st-label">Login Username * (lowercase, no spaces)</label>
-          <input type="text" id="stm-user" class="st-input" placeholder="e.g. ramesh" value="${esc(existing?.username || '')}" required />
+          <label class="st-label">Login Username * (CAPS / no spaces)</label>
+          <input type="text" id="stm-user" data-caps="1" autocapitalize="characters" class="st-input" placeholder="E.G. SUMAN" value="${esc(caps(existing?.username || ''))}" required />
         </div>
         <div class="field">
-          <label class="st-label">Password / PIN *</label>
-          <input type="text" id="stm-pin" class="st-input" placeholder="e.g. 4567" value="${esc(existing?.pin || '')}" required />
+          <label class="st-label">Numeric PIN * (for Keypad login)</label>
+          <input type="tel" inputmode="numeric" id="stm-pin" class="st-input" placeholder="e.g. 4567" value="${esc(existing?.pin || '')}" required />
+        </div>
+        <div class="field">
+          <label class="st-label">Role Type</label>
+          <select id="stm-role-mode" class="st-input">
+            <option value="STAFF_RIDER" ${curMode === 'STAFF_RIDER' ? 'selected' : ''}>Staff + Rider (Shop &amp; Pickup/Drop)</option>
+            <option value="STAFF_ONLY" ${curMode === 'STAFF_ONLY' ? 'selected' : ''}>Staff Only (Shop Counter)</option>
+            <option value="RIDER_ONLY" ${curMode === 'RIDER_ONLY' ? 'selected' : ''}>Rider Only (Tracker &amp; GPS Only)</option>
+          </select>
         </div>
         <div class="mod-actions">
           <button type="button" class="btn-danger" id="stm-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
-          <button type="submit" class="btn-primary" id="stm-save">${isEdit ? 'Update Staff' : 'Add Staff'}</button>
+          <button type="submit" class="btn-primary" id="stm-save">${isEdit ? 'Update Account' : 'Add Account'}</button>
         </div>
       </form>
     `;
@@ -529,26 +711,23 @@
       const name = caps(bg.querySelector('#stm-name').value.trim());
       const username = bg.querySelector('#stm-user').value.trim().toLowerCase().replace(/\s+/g, '');
       const pin = bg.querySelector('#stm-pin').value.trim();
+      const modeVal = bg.querySelector('#stm-role-mode').value;
+      const role = modeVal === 'RIDER_ONLY' ? 'Rider' : 'Staff';
+      const canRide = modeVal !== 'STAFF_ONLY';
 
-      if (!name || !username || !pin) {
-        toast('Fill all fields');
-        return;
-      }
-      if (username === String(authConfig.ownerUsername || 'owner').toLowerCase()) {
-        toast('Username cannot be same as Owner username');
-        return;
-      }
-      const dup = authConfig.staffAccounts.find(s =>
+      if (!name || !username || !pin) { toast('Fill all fields'); return; }
+      if (!/^\d{4,12}$/.test(pin)) { toast('Use 4 to 12 digits for Keypad PIN'); return; }
+
+      const dupOwn = (authConfig.ownerAccounts || []).find(o => String(o.username || '').toLowerCase() === username);
+      if (dupOwn) { toast('Username clashes with an Owner account'); return; }
+      const dup = (authConfig.staffAccounts || []).find(s =>
         String(s.username || '').toLowerCase() === username && (!isEdit || s.id !== existing.id)
       );
-      if (dup) {
-        toast('This username is already used by another staff');
-        return;
-      }
+      if (dup) { toast('This username is already used'); return; }
 
       if (isEdit) {
         authConfig.staffAccounts = authConfig.staffAccounts.map(s =>
-          s.id === existing.id ? { ...s, name, username, pin } : s
+          s.id === existing.id ? { ...s, name, username, pin, role, canRide } : s
         );
       } else {
         authConfig.staffAccounts.push({
@@ -556,11 +735,22 @@
           name,
           username,
           pin,
+          role,
+          canRide,
           active: true
         });
       }
 
-      const ok = await saveAuthConfig(isEdit ? 'Staff updated' : 'Staff added');
+      // Sync riderModeEnabled into perUserPerms for Staff accounts
+      authConfig.perUserPerms = authConfig.perUserPerms || {};
+      const uKey = username.toUpperCase();
+      authConfig.perUserPerms[uKey] = {
+        ...(authConfig.perUserPerms[uKey] || {}),
+        riderModeEnabled: canRide,
+        viewTrackerTab: canRide ? true : (authConfig.perUserPerms[uKey]?.viewTrackerTab ?? false)
+      };
+
+      const ok = await saveAuthConfig(isEdit ? 'Account updated' : 'Account added');
       if (ok) {
         close();
         renderSettingsBody();
@@ -619,66 +809,106 @@
     else renderShopTab(host);
   }
 
+  let selectedPermTarget = '__DEFAULT__';
+
   function renderStaffTab(host) {
+    const owners = authConfig.ownerAccounts || normalizeOwnerAccounts(authConfig);
+    authConfig.ownerAccounts = owners;
     const accounts = authConfig.staffAccounts || [];
+
     host.innerHTML = `
       <div class="st-card">
-        <h4>Owner Login Credentials</h4>
-        <p class="st-muted">Change your Owner username &amp; password/PIN anytime. Syncs instantly to all your devices.</p>
-        <div class="st-row2">
-          <div>
-            <label class="st-label">Owner Username</label>
-            <input type="text" id="st-owner-user" class="st-input" value="${esc(authConfig.ownerUsername || 'owner')}" />
-          </div>
-          <div>
-            <label class="st-label">Owner Password / PIN</label>
-            <input type="text" id="st-owner-pin" class="st-input" value="${esc(authConfig.ownerPin || '1234')}" />
-          </div>
+        <h4>
+          <span>Owner Accounts (${owners.length})</span>
+          <button type="button" class="st-btn navy sm" id="st-add-owner">+ Add Owner</button>
+        </h4>
+        <p class="st-muted">Add or edit multiple Owner logins. All usernames &amp; PINs sync live via Firebase (nothing hardcoded).</p>
+        <div id="st-owner-list">
+          ${owners.map(o => `
+            <div class="st-staff-item ${o.active === false ? 'revoked' : ''}" data-oid="${esc(o.id)}">
+              <div class="st-staff-top">
+                <div>
+                  <div class="st-staff-name">${esc(caps(o.name || o.username))}</div>
+                  <div class="st-staff-meta">Username: <strong>${esc(caps(o.username))}</strong> &nbsp;•&nbsp; PIN: <strong>${esc(o.pin)}</strong></div>
+                </div>
+                <span class="st-badge ${o.active === false ? 'off' : 'on'}">${o.active === false ? 'REVOKED' : 'OWNER'}</span>
+              </div>
+              <div class="st-staff-acts">
+                <button type="button" class="st-btn sm" data-oact="edit">Edit</button>
+                ${owners.length > 1 ? `<button type="button" class="st-btn sm" data-oact="toggle">${o.active === false ? 'Restore' : 'Revoke'}</button>` : ''}
+                ${owners.length > 1 ? `<button type="button" class="st-btn sm danger" data-oact="del">Delete</button>` : ''}
+              </div>
+            </div>
+          `).join('')}
         </div>
-        <button type="button" class="st-btn navy full" id="st-save-owner">Update Owner Login</button>
       </div>
 
       <div class="st-card">
         <h4>
-          <span>Staff Accounts (${accounts.length})</span>
+          <span>Staff &amp; Rider Accounts (${accounts.length})</span>
           <button type="button" class="st-btn orange sm" id="st-add-staff">+ Add Staff</button>
         </h4>
-        <p class="st-muted">Create separate logins for each counter staff. Turn off the switch to instantly revoke a staff member's access.</p>
+        <p class="st-muted">Each account can be <strong>Staff + Rider</strong>, <strong>Staff Only</strong>, or <strong>Rider Only</strong>. Edit PINs or revoke access anytime.</p>
         <div id="st-staff-list">
-          ${accounts.length ? accounts.map(s => `
+          ${accounts.length ? accounts.map(s => {
+            const roleTag = s.role === 'Rider' ? 'RIDER ONLY' : (s.canRide === false ? 'STAFF ONLY' : 'STAFF + RIDER');
+            return `
             <div class="st-staff-item ${s.active === false ? 'revoked' : ''}" data-sid="${esc(s.id)}">
               <div class="st-staff-top">
                 <div>
                   <div class="st-staff-name">${esc(caps(s.name || s.username))}</div>
-                  <div class="st-staff-meta">Username: <strong>${esc(s.username)}</strong> &nbsp;•&nbsp; PIN: <strong>${esc(s.pin)}</strong></div>
+                  <div class="st-staff-meta">User: <strong>${esc(caps(s.username))}</strong> &nbsp;•&nbsp; PIN: <strong>${esc(s.pin)}</strong> &nbsp;•&nbsp; <strong>${roleTag}</strong></div>
                 </div>
                 <span class="st-badge ${s.active === false ? 'off' : 'on'}">${s.active === false ? 'REVOKED' : 'ACTIVE'}</span>
               </div>
               <div class="st-staff-acts">
-                <button type="button" class="st-btn sm" data-sact="toggle">${s.active === false ? 'Restore Access' : 'Revoke Access'}</button>
+                <button type="button" class="st-btn sm" data-sact="toggle">${s.active === false ? 'Restore' : 'Revoke'}</button>
                 <button type="button" class="st-btn sm" data-sact="edit">Edit</button>
                 <button type="button" class="st-btn sm danger" data-sact="del">Delete</button>
               </div>
-            </div>
-          `).join('') : '<div class="st-muted" style="text-align:center;padding:12px 0;">No staff accounts yet — tap + Add Staff</div>'}
+            </div>`;
+          }).join('') : '<div class="st-muted" style="text-align:center;padding:12px 0;">No staff accounts yet — tap + Add Staff</div>'}
         </div>
       </div>
     `;
 
-    host.querySelector('#st-save-owner').onclick = async () => {
-      const u = host.querySelector('#st-owner-user').value.trim().toLowerCase().replace(/\s+/g, '');
-      const p = host.querySelector('#st-owner-pin').value.trim();
-      if (!u || !p) { toast('Enter both username and PIN'); return; }
-      const clash = authConfig.staffAccounts.find(s => String(s.username || '').toLowerCase() === u);
-      if (clash) { toast('Username clashes with a Staff account'); return; }
-      authConfig.ownerUsername = u;
-      authConfig.ownerPin = p;
-      await saveAuthConfig('Owner credentials updated');
-    };
+    host.querySelector('#st-add-owner').onclick = () => openOwnerModal(null);
+
+    host.querySelectorAll('[data-oid]').forEach(card => {
+      const oid = card.dataset.oid;
+      const own = authConfig.ownerAccounts.find(o => o.id === oid);
+      if (!own) return;
+      const editBtn = card.querySelector('[data-oact="edit"]');
+      if (editBtn) editBtn.onclick = () => openOwnerModal(own);
+      const togBtn = card.querySelector('[data-oact="toggle"]');
+      if (togBtn) {
+        togBtn.onclick = async () => {
+          const activeCount = authConfig.ownerAccounts.filter(o => o.active !== false).length;
+          if (own.active !== false && activeCount <= 1) {
+            toast('At least one active Owner is required');
+            return;
+          }
+          own.active = (own.active === false);
+          await saveAuthConfig(own.active ? 'Owner access restored' : 'Owner access revoked');
+          renderStaffTab(host);
+        };
+      }
+      const delBtn = card.querySelector('[data-oact="del"]');
+      if (delBtn) {
+        delBtn.onclick = async () => {
+          const activeAfter = authConfig.ownerAccounts.filter(o => o.id !== oid && o.active !== false).length;
+          if (activeAfter < 1) { toast('Cannot delete the last active Owner'); return; }
+          if (!confirm(`Delete Owner "${caps(own.name)}" (${caps(own.username)})?`)) return;
+          authConfig.ownerAccounts = authConfig.ownerAccounts.filter(o => o.id !== oid);
+          await saveAuthConfig('Owner deleted');
+          renderStaffTab(host);
+        };
+      }
+    });
 
     host.querySelector('#st-add-staff').onclick = () => openStaffModal(null);
 
-    host.querySelectorAll('.st-staff-item').forEach(card => {
+    host.querySelectorAll('[data-sid]').forEach(card => {
       const sid = card.dataset.sid;
       const staff = authConfig.staffAccounts.find(s => s.id === sid);
       if (!staff) return;
@@ -690,24 +920,42 @@
       };
       card.querySelector('[data-sact="edit"]').onclick = () => openStaffModal(staff);
       card.querySelector('[data-sact="del"]').onclick = async () => {
-        if (!confirm(`Delete staff account "${caps(staff.name)}" (${staff.username})?`)) return;
+        if (!confirm(`Delete account "${caps(staff.name)}" (${caps(staff.username)})?`)) return;
         authConfig.staffAccounts = authConfig.staffAccounts.filter(s => s.id !== sid);
-        await saveAuthConfig('Staff account deleted');
+        await saveAuthConfig('Account deleted');
         renderStaffTab(host);
       };
     });
   }
 
   function renderPermsTab(host) {
-    const perms = authConfig.staffPerms || getDefaultPerms();
+    const staffOnly = (authConfig.staffAccounts || []).filter(s => s.role !== 'Rider');
+    if (selectedPermTarget !== '__DEFAULT__' && !staffOnly.some(s => caps(s.username) === selectedPermTarget)) {
+      selectedPermTarget = '__DEFAULT__';
+    }
+    const isIndividual = selectedPermTarget !== '__DEFAULT__';
+    const basePerms = authConfig.staffPerms || getDefaultPerms();
+    const userOv = isIndividual ? ((authConfig.perUserPerms && authConfig.perUserPerms[selectedPermTarget]) || {}) : {};
+    const effective = isIndividual ? { ...basePerms, ...userOv } : basePerms;
+
     host.innerHTML = `
       <div class="st-card">
         <h4>Staff Permissions</h4>
-        <p class="st-muted">Toggle any permission ON or OFF. Changes sync live to all Staff phones immediately.</p>
+        <p class="st-muted">Set default rules for all Staff, or select a specific Staff member to customize their exact tasks.</p>
+        <div class="st-field">
+          <label class="st-label">Configure Permissions For:</label>
+          <select id="st-perm-target" class="st-input">
+            <option value="__DEFAULT__" ${!isIndividual ? 'selected' : ''}>ALL STAFF (Default Rules)</option>
+            ${staffOnly.map(s => {
+              const uKey = caps(s.username);
+              return `<option value="${esc(uKey)}" ${selectedPermTarget === uKey ? 'selected' : ''}>${esc(caps(s.name || s.username))} (${esc(uKey)})</option>`;
+            }).join('')}
+          </select>
+        </div>
         ${PERM_GROUPS.map(grp => `
           <div class="st-perm-group">${esc(grp.title)}</div>
           ${grp.items.map(it => {
-            const on = Boolean(perms[it.key]);
+            const on = Boolean(effective[it.key]);
             return `
               <div class="st-perm-row" data-pkey="${it.key}">
                 <div class="st-perm-txt">
@@ -718,24 +966,49 @@
               </div>`;
           }).join('')}
         `).join('')}
-        <button type="button" class="st-btn full" id="st-reset-perms" style="margin-top:14px;">Reset to Default Staff Rules</button>
+        <button type="button" class="st-btn full" id="st-reset-perms" style="margin-top:14px;">
+          ${isIndividual ? `Reset ${esc(selectedPermTarget)} to Default Rules` : 'Reset Default Staff Rules'}
+        </button>
       </div>
     `;
+
+    host.querySelector('#st-perm-target').onchange = (e) => {
+      selectedPermTarget = e.target.value || '__DEFAULT__';
+      renderPermsTab(host);
+    };
 
     host.querySelectorAll('.st-perm-row').forEach(row => {
       row.onclick = async () => {
         const key = row.dataset.pkey;
-        const nextVal = !Boolean(authConfig.staffPerms[key]);
-        authConfig.staffPerms[key] = nextVal;
+        const nextVal = !Boolean(effective[key]);
+        if (isIndividual) {
+          authConfig.perUserPerms = authConfig.perUserPerms || {};
+          authConfig.perUserPerms[selectedPermTarget] = {
+            ...(authConfig.perUserPerms[selectedPermTarget] || {}),
+            [key]: nextVal
+          };
+          effective[key] = nextVal;
+        } else {
+          authConfig.staffPerms[key] = nextVal;
+          effective[key] = nextVal;
+        }
         row.querySelector('.st-switch').classList.toggle('on', nextVal);
-        await saveAuthConfig(nextVal ? 'Permission enabled for Staff' : 'Permission revoked for Staff');
+        await saveAuthConfig(isIndividual
+          ? `${selectedPermTarget}: ${nextVal ? 'Enabled' : 'Disabled'}`
+          : (nextVal ? 'Permission enabled for Staff' : 'Permission revoked for Staff'));
       };
     });
 
     host.querySelector('#st-reset-perms').onclick = async () => {
-      if (!confirm('Reset all Staff permissions back to default biller rules?')) return;
-      authConfig.staffPerms = getDefaultPerms();
-      await saveAuthConfig('Staff permissions reset to default');
+      if (isIndividual) {
+        if (!confirm(`Reset custom overrides for ${selectedPermTarget} back to default staff rules?`)) return;
+        if (authConfig.perUserPerms) delete authConfig.perUserPerms[selectedPermTarget];
+        await saveAuthConfig(`${selectedPermTarget} reset to default rules`);
+      } else {
+        if (!confirm('Reset all Staff permissions back to default biller rules?')) return;
+        authConfig.staffPerms = getDefaultPerms();
+        await saveAuthConfig('Staff permissions reset to default');
+      }
       renderPermsTab(host);
     };
   }

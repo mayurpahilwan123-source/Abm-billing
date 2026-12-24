@@ -1,13 +1,3 @@
-const ACCOUNTS = {
-  OWNER: { pass: '311085', role: 'Owner', displayName: 'OWNER 1', canRide: true },
-  OWNER1: { pass: '311085', role: 'Owner', displayName: 'OWNER 1', canRide: true },
-  OWNER2: { pass: '311085', role: 'Owner', displayName: 'OWNER 2', canRide: true },
-  STAFF: { pass: '1234', role: 'Staff', displayName: 'STAFF 1', canRide: true },
-  STAFF1: { pass: '1234', role: 'Staff', displayName: 'STAFF 1', canRide: true },
-  STAFF2: { pass: '1234', role: 'Staff', displayName: 'STAFF 2', canRide: true },
-  RIDER: { pass: '0000', role: 'Rider', displayName: 'RIDER 1', canRide: true }
-};
-
 window.AppUser = null;
 let rrPinBuffer = '';
 
@@ -45,19 +35,37 @@ function showToast(msg) {
 
 const loginScreen = document.getElementById('login-screen');
 const appShell = document.getElementById('app-shell');
-const loginForm = document.getElementById('login-form');
 const loginError = document.getElementById('login-error');
 const loginUserInput = document.getElementById('login-user');
 
 function renderPinDots() {
-  const dots = document.querySelectorAll('#rr-pin-dots .pin-dot-item');
-  dots.forEach((d, idx) => {
+  const container = document.getElementById('rr-pin-dots');
+  if (!container) return;
+  const needed = Math.max(6, rrPinBuffer.length);
+  while (container.children.length < needed) {
+    const sp = document.createElement('span');
+    sp.className = 'pin-dot-item';
+    container.appendChild(sp);
+  }
+  while (container.children.length > needed) {
+    container.removeChild(container.lastElementChild);
+  }
+  Array.from(container.children).forEach((d, idx) => {
     d.classList.toggle('filled', idx < rrPinBuffer.length);
   });
 }
 
+window.getKeypadPin = function () {
+  return rrPinBuffer;
+};
+
+window.clearKeypadPin = function () {
+  rrPinBuffer = '';
+  renderPinDots();
+};
+
 window.rrPressKey = function (digit) {
-  if (rrPinBuffer.length >= 6) return;
+  if (rrPinBuffer.length >= 12) return;
   rrPinBuffer += String(digit);
   if (loginError) loginError.classList.add('hidden');
   renderPinDots();
@@ -81,52 +89,24 @@ if (loginUserInput) {
   });
 }
 
-function resolveAccount(rawUser, rawPin) {
-  const u = String(rawUser || '').trim().toUpperCase();
-  const p = String(rawPin || '').trim();
-  if (!u || !p) return null;
-
-  // Check custom multi-owner / per-staff accounts saved in localStorage first
-  let customMap = {};
-  try {
-    customMap = JSON.parse(localStorage.getItem('avm_custom_accounts_v1') || '{}') || {};
-  } catch {}
-
-  const merged = { ...ACCOUNTS, ...customMap };
-  if (merged[u] && String(merged[u].pass) === p) {
-    return {
-      username: u,
-      role: merged[u].role || 'Staff',
-      displayName: merged[u].displayName || u,
-      canRide: merged[u].canRide !== false
-    };
-  }
-
-  // Allow OWNER1 / OWNER2 / STAFF1 / STAFF2 / RIDER1 style names using base role PINs
-  if (/^OWNER\d*$/.test(u) && p === String(merged.OWNER.pass)) {
-    return { username: u, role: 'Owner', displayName: u, canRide: true };
-  }
-  if (/^STAFF\d*$/.test(u) && p === String(merged.STAFF.pass)) {
-    return { username: u, role: 'Staff', displayName: u, canRide: true };
-  }
-  if (/^RIDER\d*$/.test(u) && p === String(merged.RIDER.pass)) {
-    return { username: u, role: 'Rider', displayName: u, canRide: true };
-  }
-  return null;
-}
-
 function enterApp(userObj) {
   window.AppUser = userObj;
-  localStorage.setItem('avm_user', JSON.stringify(userObj));
+  try { localStorage.setItem('avm_user', JSON.stringify(userObj)); } catch {}
   const banner = document.getElementById('role-banner-text');
   if (banner) {
-    const label = userObj.displayName && userObj.displayName !== userObj.role
-      ? `${userObj.displayName} (${userObj.role})`
-      : userObj.role;
-    banner.textContent = `You're now logged in as ${label}`;
+    const nm = userObj.name || userObj.displayName || '';
+    if (userObj.role === 'Owner') {
+      banner.innerHTML = nm && nm.toUpperCase() !== 'OWNER'
+        ? `You're now logged in as <strong>Owner</strong> (${nm.toUpperCase()})`
+        : `You're now logged in as <strong>Owner</strong>`;
+    } else {
+      banner.innerHTML = nm
+        ? `You're now logged in as <strong>${userObj.role}</strong> (${nm.toUpperCase()})`
+        : `You're now logged in as <strong>${userObj.role}</strong>`;
+    }
   }
-  loginScreen.classList.add('hidden');
-  appShell.classList.remove('hidden');
+  if (loginScreen) loginScreen.classList.add('hidden');
+  if (appShell) appShell.classList.remove('hidden');
 
   if (window.AppRoles && typeof window.AppRoles.apply === 'function') {
     window.AppRoles.apply();
@@ -140,47 +120,23 @@ function enterApp(userObj) {
   }
 }
 
-function doLogin() {
-  const u = (loginUserInput ? loginUserInput.value : '').trim().toUpperCase();
-  const p = rrPinBuffer.trim();
-  const matched = resolveAccount(u, p);
-
-  if (matched) {
-    if (loginError) loginError.classList.add('hidden');
-    rrPinBuffer = '';
-    renderPinDots();
-    enterApp(matched);
-  } else if (loginError) {
-    loginError.textContent = 'Invalid uppercase username or PIN';
-    loginError.classList.remove('hidden');
-  }
-}
-
-if (loginForm) {
-  loginForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    doLogin();
-  });
-}
+window.AppSession = { enterApp };
 
 const logoutBtn = document.getElementById('logout-btn');
 if (logoutBtn) {
   logoutBtn.addEventListener('click', () => {
-    localStorage.removeItem('avm_user');
+    try {
+      localStorage.removeItem('avm_user');
+      localStorage.removeItem('avm_custom_session_v1');
+    } catch {}
     window.AppUser = null;
-    rrPinBuffer = '';
-    renderPinDots();
+    window.clearKeypadPin();
     if (window.AppTracker && typeof window.AppTracker.onLogout === 'function') {
       window.AppTracker.onLogout();
     }
-    appShell.classList.add('hidden');
-    loginScreen.classList.remove('hidden');
+    if (appShell) appShell.classList.add('hidden');
+    if (loginScreen) loginScreen.classList.remove('hidden');
   });
-}
-
-const savedUser = localStorage.getItem('avm_user');
-if (savedUser) {
-  try { enterApp(JSON.parse(savedUser)); } catch { localStorage.removeItem('avm_user'); }
 }
 
 document.querySelectorAll('.nav-btn').forEach(btn => {
