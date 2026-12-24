@@ -1,7 +1,7 @@
 :root {
-  --bg-page: #edf6fd;
+  --bg-page: #f4f7fa;
   --bg-card: #ffffff;
-  --text-main: #1e293b;
+  --text-main: #0d2b4e;
   --text-muted: #64748b;
   --brand-teal: #0d9488;
   --brand-teal-dark: #0f766e;
@@ -11,7 +11,7 @@
   --accent-blue-soft: #e0f2fe;
   --accent-green: #059669;
   --accent-green-soft: #d1fae5;
-  --border-light: #e2e8f0;
+  --border-light: #e6eef5;
   --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
