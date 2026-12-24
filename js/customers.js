@@ -698,7 +698,9 @@
       if (!q) return true;
       return (p.name || '').toLowerCase().includes(q) ||
         (p.phone || '').toLowerCase().includes(q) ||
-        (p.address || '').toLowerCase().includes(q);
+        (p.address || '').toLowerCase().includes(q) ||
+        (p.flatNo || '').toLowerCase().includes(q) ||
+        (p.area || '').toLowerCase().includes(q);
     });
 
     if (!filtered.length) {
@@ -1060,8 +1062,23 @@
     renderStep1();
   }
 
+  function splitPartyAddress(party) {
+    if (!party) return { flatNo: '', area: '' };
+    const f = caps(party.flatNo || '').trim();
+    const a = caps(party.area || '').trim();
+    if (f || a) return { flatNo: f, area: a };
+    const raw = caps(party.address || '').trim();
+    if (!raw) return { flatNo: '', area: '' };
+    const commaIdx = raw.indexOf(',');
+    if (commaIdx > 0) {
+      return { flatNo: raw.slice(0, commaIdx).trim(), area: raw.slice(commaIdx + 1).trim() };
+    }
+    return { flatNo: '', area: raw };
+  }
+
   function openPartyForm(party = null) {
     const isEdit = Boolean(party);
+    const addrParts = splitPartyAddress(party);
     const allowDelete = window.AppRoles
       ? AppRoles.can('deleteParty')
       : (window.AppUser && window.AppUser.role === 'Owner');
@@ -1081,8 +1098,13 @@
           <input type="tel" id="pt-phone" class="p-mod-input" placeholder="10-digit mobile number" maxlength="13" value="${esc(party?.phone || '')}" />
         </div>
         <div class="field">
-          <label for="pt-addr">Flat / Wing &amp; Society</label>
-          <input type="text" id="pt-addr" class="p-mod-input" data-caps="1" autocapitalize="characters" placeholder="E.G. A-402, PRIDE WORLD CITY" value="${esc(caps(party?.address || ''))}" />
+          <label for="pt-flat">Flat / Wing No.</label>
+          <input type="text" id="pt-flat" class="p-mod-input" data-caps="1" autocapitalize="characters" placeholder="E.G. A-402 / 3RD FLOOR" value="${esc(addrParts.flatNo)}" />
+        </div>
+        <div class="field">
+          <label for="pt-area">Society / Area (for Google Maps)</label>
+          <input type="text" id="pt-area" class="p-mod-input" data-caps="1" autocapitalize="characters" placeholder="E.G. PRIDE WORLD CITY, CHARHOLI" value="${esc(addrParts.area)}" />
+          <small class="p-note-sm">Only Society / Area is sent to Google Maps for accurate routing</small>
         </div>
         <div class="field">
           <label for="pt-open">Opening Balance (₹)</label>
@@ -1161,7 +1183,9 @@
       if (!AppDB.requireOnline()) return;
       const name = caps(document.getElementById('pt-name').value.trim());
       const phone = document.getElementById('pt-phone').value.trim();
-      const address = caps(document.getElementById('pt-addr').value.trim());
+      const flatNo = caps(document.getElementById('pt-flat').value.trim());
+      const area = caps(document.getElementById('pt-area').value.trim());
+      const address = [flatNo, area].filter(Boolean).join(', ');
       const openingBalance = round2(document.getElementById('pt-open').value || 0);
       const notes = caps(document.getElementById('pt-notes').value.trim());
       if (!name) return;
@@ -1171,12 +1195,12 @@
       btn.textContent = 'Saving...';
 
       try {
-        const data = { name, phone, address, openingBalance, notes, updatedAt: AppDB.serverTimestamp() };
+        const data = { name, phone, flatNo, area, address, openingBalance, notes, updatedAt: AppDB.serverTimestamp() };
         if (isEdit) {
           await AppDB.collections.parties.doc(party.id).update(data);
           const pIdx = (window.AppParties || []).findIndex(p => p.id === party.id);
           if (pIdx >= 0) {
-            window.AppParties[pIdx] = { ...window.AppParties[pIdx], name, phone, address, openingBalance, notes };
+            window.AppParties[pIdx] = { ...window.AppParties[pIdx], name, phone, flatNo, area, address, openingBalance, notes };
           }
           const oldName = caps(party.name || '').trim();
           const oldPhone = String(party.phone || '').trim();
@@ -1750,22 +1774,24 @@
     const wa = waDigits(party.phone);
     const callHref = party.phone ? `tel:${String(party.phone).replace(/\s+/g, '')}` : '';
     const pName = caps(party.name);
-    const pAddr = party.address ? caps(party.address) : '';
+    const pParts = splitPartyAddress(party);
+    const pAddr = [pParts.flatNo, pParts.area].filter(Boolean).join(', ') || (party.address ? caps(party.address) : '');
     const pNotes = party.notes ? caps(party.notes) : '';
     // Remind uses sendPartyReminderWhatsApp(party.id) with custom template + QR image
 
     AppActions.openScreen(`
       <div class="mod-header">
         <button class="mod-back" id="pd-back-btn">←</button>
-        <div class="mod-title" style="text-transform:uppercase;">${esc(pName)}</div>
+        <div class="mod-title">CUSTOMER DETAILS</div>
         <button type="button" class="p-edit-top" id="pd-edit-btn">Edit</button>
       </div>
       <div class="mod-body" style="padding-bottom:36px;">
         <div class="p-hero">
           <div class="p-info">
-            <div class="p-sub" style="margin:0;color:#475569;">${esc(party.phone || 'No phone number')}</div>
-            ${pAddr ? `<div class="p-sub" style="margin-top:3px;">${esc(pAddr)}</div>` : ''}
-            ${pNotes ? `<div class="p-sub" style="margin-top:3px;font-style:italic;">${esc(pNotes)}</div>` : ''}
+            <div style="font-size:16px;font-weight:700;color:var(--brand-navy,#0D2B4E);line-height:1.25;text-transform:uppercase;word-break:break-word;">${esc(pName)}</div>
+            <div style="font-size:12px;color:#475569;margin-top:3px;font-weight:500;">${esc(party.phone || 'No phone number')}</div>
+            ${pAddr ? `<div style="font-size:11.5px;color:#64748B;margin-top:2px;line-height:1.35;white-space:normal;">${esc(pAddr)}</div>` : ''}
+            ${pNotes ? `<div style="font-size:11px;color:#64748B;margin-top:3px;font-style:italic;white-space:normal;">${esc(pNotes)}</div>` : ''}
           </div>
           <div class="p-bal-wrap">
             <div style="font-size:10.5px;color:#64748b;">${m.label}</div>

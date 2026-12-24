@@ -4754,7 +4754,8 @@
         <h4>New Customer <button type="button" id="qp-x" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">✕</button></h4>
         <div class="field"><label>Customer Name *</label><input type="text" id="qp-name" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. AMIT KULKARNI" required /></div>
         <div class="field"><label>Phone Number</label><input type="tel" id="qp-phone" class="pos-input" maxlength="13" placeholder="10-digit mobile" /></div>
-        <div class="field"><label>Flat / Wing &amp; Society</label><input type="text" id="qp-addr" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="FLAT, WING & SOCIETY" /></div>
+        <div class="field"><label>Flat / Wing No.</label><input type="text" id="qp-flat" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. A-402 / 3RD FLOOR" /></div>
+        <div class="field"><label>Society / Area (for Google Maps)</label><input type="text" id="qp-area" data-caps="1" autocapitalize="characters" class="pos-input" placeholder="E.G. PRIDE WORLD CITY, CHARHOLI" /></div>
         <div class="mod-actions">
           <button type="button" class="btn-danger" id="qp-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
           <button type="submit" class="btn-primary" id="qp-save">Save &amp; Select</button>
@@ -4773,14 +4774,16 @@
       if (!AppDB.requireOnline()) return;
       const name = caps(bg.querySelector('#qp-name').value.trim());
       const phone = bg.querySelector('#qp-phone').value.trim();
-      const address = caps(bg.querySelector('#qp-addr').value.trim());
+      const flatNo = caps(bg.querySelector('#qp-flat').value.trim());
+      const area = caps(bg.querySelector('#qp-area').value.trim());
+      const address = [flatNo, area].filter(Boolean).join(', ');
       if (!name) return;
 
       const btn = bg.querySelector('#qp-save');
       btn.disabled = true;
       btn.textContent = 'Saving...';
       try {
-        const data = { name, phone, address, openingBalance: 0, notes: '', createdAt: AppDB.serverTimestamp(), updatedAt: AppDB.serverTimestamp() };
+        const data = { name, phone, flatNo, area, address, openingBalance: 0, notes: '', createdAt: AppDB.serverTimestamp(), updatedAt: AppDB.serverTimestamp() };
         const ref = await AppDB.collections.parties.add(data);
         const created = { id: ref.id, ...data };
         if (!window.AppParties.find(p => p.id === ref.id)) {
