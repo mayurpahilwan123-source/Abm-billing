@@ -6,31 +6,59 @@
   <title>AVM Professional Laundrywala</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
 
-  <!-- ==================== LOGIN SCREEN ==================== -->
+  <!-- ==================== RITERASSA-STYLE LOGIN SCREEN ==================== -->
   <div id="login-screen" class="login-screen">
     <div class="login-card">
       <div class="login-logo">
-        <svg viewBox="0 0 48 48" width="52" height="52">
+        <svg viewBox="0 0 48 48" width="46" height="46">
           <polygon points="24,2 46,24 24,46 2,24" fill="#0d9488"/>
           <text x="24" y="28" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="700" font-family="Poppins, sans-serif">AVM</text>
         </svg>
       </div>
       <h1 class="login-title">Professional Laundrywala</h1>
-      <p class="login-sub">Sign in to your account</p>
+      <p class="login-sub">Uppercase Username + Keypad PIN</p>
 
       <form id="login-form" autocomplete="off" onsubmit="return false;">
         <div class="field">
-          <label for="login-user">Username</label>
-          <input type="text" id="login-user" placeholder="Username" required />
+          <label for="login-user">Username (CAPS LOCK)</label>
+          <input type="text" id="login-user" class="caps-input" placeholder="OWNER / STAFF / RIDER" autocapitalize="characters" required />
         </div>
+
         <div class="field">
-          <label for="login-pass">Password</label>
-          <input type="password" id="login-pass" placeholder="Password" required />
+          <label>Password PIN (Keypad)</label>
+          <div class="pin-display-box">
+            <span style="font-size:11.5px;color:#475569;font-weight:600;">PIN</span>
+            <div id="rr-pin-dots" class="pin-dots-row">
+              <span class="pin-dot-item"></span>
+              <span class="pin-dot-item"></span>
+              <span class="pin-dot-item"></span>
+              <span class="pin-dot-item"></span>
+              <span class="pin-dot-item"></span>
+              <span class="pin-dot-item"></span>
+            </div>
+          </div>
+          <div class="rr-keypad">
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('1')">1</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('2')">2</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('3')">3</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('4')">4</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('5')">5</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('6')">6</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('7')">7</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('8')">8</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('9')">9</button>
+            <button type="button" class="rr-key-btn util" onclick="rrClearPin()">Clear</button>
+            <button type="button" class="rr-key-btn" onclick="rrPressKey('0')">0</button>
+            <button type="button" class="rr-key-btn util" onclick="rrBackspace()">⌫</button>
+          </div>
         </div>
+
         <p id="login-error" class="login-error hidden"></p>
         <button type="submit" class="login-btn">Sign In</button>
       </form>
@@ -285,7 +313,62 @@
         </button>
       </section>
 
-      <!-- ==================== 4. MENU TAB ==================== -->
+      <!-- ==================== 4. TRACKER TAB (PICKUP / DROP + MIL GAYA + ON-DEMAND GPS) ==================== -->
+      <section id="tab-tracker" class="tab-view">
+        <div class="card" style="padding:11px 12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">Pickup &amp; Drop Tracker</div>
+              <div id="trk-status-line" style="font-size:11px;color:#64748b;">Standby • Single DB Sync</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="trk-btn-sm trk-btn-teal" onclick="window.AppTracker.openGpsModal()">📍 GPS</button>
+              <button type="button" class="trk-btn-sm owner-only" onclick="window.AppTracker.openStaffAccessModal()">👥 Staff Tasks</button>
+              <button type="button" class="trk-btn-sm" onclick="window.AppTracker.openQr('payment')">Pay QR</button>
+              <button type="button" class="trk-btn-sm" onclick="window.AppTracker.openQr('rating')">5★ QR</button>
+            </div>
+          </div>
+
+          <!-- Owner Dispatch Search + 1-Tap Pick/Drop/Both -->
+          <div class="owner-only" style="display:flex;gap:6px;margin-bottom:6px;">
+            <input type="text" id="trk-cust-search" oninput="window.AppTracker.renderSearch()" onfocus="window.AppTracker.renderSearch()" placeholder="Search customer to add Pick / Drop..." style="flex:1;height:36px;padding:0 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:12.5px;font-family:inherit;" />
+            <input type="text" id="trk-quick-note" placeholder="Note / ₹" style="width:76px;height:36px;padding:0 8px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;font-family:inherit;" />
+          </div>
+          <div id="trk-search-results" class="owner-only hidden" style="border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;margin-bottom:8px;max-height:180px;overflow-y:auto;"></div>
+
+          <!-- Filter pills + Group Area -->
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <div style="display:flex;gap:5px;">
+              <button type="button" id="trk-f-all" class="trk-btn-sm trk-btn-teal" onclick="window.AppTracker.setFilter('ALL')">All</button>
+              <button type="button" id="trk-f-pick" class="trk-btn-sm" onclick="window.AppTracker.setFilter('PICK')">Pick</button>
+              <button type="button" id="trk-f-drop" class="trk-btn-sm" onclick="window.AppTracker.setFilter('DROP')">Drop</button>
+            </div>
+            <button type="button" class="trk-btn-sm" onclick="window.AppTracker.groupByArea()">Group Area</button>
+          </div>
+        </div>
+
+        <!-- Rider GPS Status Strip -->
+        <div id="trk-rider-bar" class="card" style="padding:9px 12px;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;">
+          <button type="button" onclick="window.AppTracker.renameRider()" style="background:none;border:none;font-weight:700;color:#0f172a;font-family:inherit;cursor:pointer;">
+            🛵 <span id="trk-rider-name">RIDER 1</span> <span style="font-weight:400;color:#64748b;">(tap name)</span>
+          </button>
+          <span id="trk-rider-gps-status" style="font-weight:600;color:#0d9488;">📍 GPS: Standby</span>
+        </div>
+
+        <!-- Owner "Mil Gaya" Confirmation Box -->
+        <div id="trk-milgaya-box" class="trk-milgaya-card hidden owner-only">
+          <div class="trk-milgaya-hdr">
+            <span>💰 Rider Paid — Tap Mil Gaya</span>
+            <span id="trk-milgaya-total">₹0</span>
+          </div>
+          <div id="trk-milgaya-list"></div>
+        </div>
+
+        <!-- Active Stops List -->
+        <div id="trk-stops-list"></div>
+      </section>
+
+      <!-- ==================== 5. MENU TAB ==================== -->
       <section id="tab-menu" class="tab-view">
         <div class="card menu-card">
           <div class="menu-section-title">My Business</div>
@@ -355,22 +438,26 @@
 
     </main>
 
-    <!-- BOTTOM NAVIGATION -->
+    <!-- BOTTOM NAVIGATION (5 TABS: TRACKER ADDED BEFORE MENU) -->
     <nav class="bottom-nav">
       <button class="nav-btn active" data-tab="tab-home">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
         <span>HOME</span>
       </button>
       <button class="nav-btn" data-tab="tab-dashboard">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 20h16M7 20v-7M12 20V9M17 20V5"/></svg>
-        <span>DASHBOARD</span>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 20h16M7 20v-7M12 20V9M17 20V5"/></svg>
+        <span>DASH</span>
       </button>
       <button class="nav-btn" data-tab="tab-items">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
         <span>ITEMS</span>
       </button>
+      <button class="nav-btn" data-tab="tab-tracker">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+        <span>TRACKER</span>
+      </button>
       <button class="nav-btn" data-tab="tab-menu">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         <span>MENU</span>
       </button>
     </nav>
@@ -409,20 +496,96 @@
       </div>
     </div>
 
+    <!-- TRACKER PAYMENT / MIL GAYA MODAL -->
+    <div id="trk-pay-modal" class="trk-modal-backdrop" onclick="if(event.target===this)window.AppTracker.closePayModal()">
+      <div class="trk-modal-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 id="trk-pay-title" style="font-size:15px;font-weight:700;">Payment</h3>
+          <button type="button" onclick="window.AppTracker.closePayModal()" style="background:none;border:none;font-size:18px;cursor:pointer;">✕</button>
+        </div>
+        <div id="trk-pay-cust" style="font-size:12.5px;color:#475569;margin-bottom:10px;font-weight:600;"></div>
+        <input type="hidden" id="trk-pay-stop-id" />
+        <input type="hidden" id="trk-pay-mode-type" value="collect" />
+        <div class="field">
+          <label>Amount (₹)</label>
+          <input type="number" id="trk-pay-amount" step="any" min="1" style="width:100%;height:42px;padding:0 10px;border-radius:8px;border:1.5px solid #cbd5e1;font-size:14px;font-weight:700;font-family:inherit;" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+          <button type="button" id="trk-pm-cash" class="trk-btn-sm trk-btn-teal" style="justify-content:center;padding:8px;" onclick="window.AppTracker.setPayMode('Cash')">💵 Cash</button>
+          <button type="button" id="trk-pm-upi" class="trk-btn-sm" style="justify-content:center;padding:8px;" onclick="window.AppTracker.setPayMode('UPI')">📱 UPI</button>
+        </div>
+        <button type="button" id="trk-pay-submit" class="login-btn" onclick="window.AppTracker.submitPayModal()">Confirm</button>
+      </div>
+    </div>
+
+    <!-- TRACKER SINGLE LIVE MAP MODAL (ON-DEMAND) -->
+    <div id="trk-gps-modal" class="trk-modal-backdrop" onclick="if(event.target===this)window.AppTracker.closeGpsModal()">
+      <div class="trk-modal-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <h3 style="font-size:15px;font-weight:700;">📍 Live Rider Map</h3>
+            <div style="font-size:11px;color:#059669;font-weight:600;">Active only while this screen is open</div>
+          </div>
+          <button type="button" class="trk-btn-sm trk-btn-red" onclick="window.AppTracker.closeGpsModal()">Close ✕</button>
+        </div>
+        <div id="trk-leaflet-map" style="width:100%;height:220px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:10px;background:#f1f5f9;"></div>
+        <div id="trk-gps-riders"></div>
+      </div>
+    </div>
+
+    <!-- OWNER PER-STAFF TASK & RIDER TOGGLE MODAL -->
+    <div id="trk-staff-modal" class="trk-modal-backdrop" onclick="if(event.target===this)window.AppTracker.closeStaffAccessModal()">
+      <div class="trk-modal-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div>
+            <h3 style="font-size:15px;font-weight:700;">👥 Staff Tasks &amp; Rider Mode</h3>
+            <div style="font-size:11px;color:#64748b;">Toggle what each staff member can do</div>
+          </div>
+          <button type="button" onclick="window.AppTracker.closeStaffAccessModal()" style="background:none;border:none;font-size:18px;cursor:pointer;">✕</button>
+        </div>
+        <div class="field">
+          <label>Select Staff Username (CAPS)</label>
+          <select id="trk-staff-select" onchange="window.AppTracker.renderStaffToggles()" style="width:100%;height:38px;padding:0 8px;border-radius:8px;border:1.5px solid #cbd5e1;font-size:13px;font-weight:700;font-family:inherit;">
+            <option value="STAFF">STAFF (Default)</option>
+            <option value="STAFF1">STAFF1</option>
+            <option value="STAFF2">STAFF2</option>
+          </select>
+        </div>
+        <div id="trk-staff-toggle-list" style="space-y:8px;"></div>
+      </div>
+    </div>
+
+    <!-- TRACKER QR MODAL -->
+    <div id="trk-qr-modal" class="trk-modal-backdrop" onclick="if(event.target===this)window.AppTracker.closeQr()">
+      <div class="trk-modal-card" style="text-align:center;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 id="trk-qr-title" style="font-size:15px;font-weight:700;">QR Code</h3>
+          <button type="button" onclick="window.AppTracker.closeQr()" style="background:none;border:none;font-size:18px;cursor:pointer;">✕</button>
+        </div>
+        <img id="trk-qr-img" alt="QR" style="max-width:100%;max-height:55vh;border-radius:10px;display:none;margin:0 auto 10px;" />
+        <p id="trk-qr-empty" style="font-size:12px;color:#64748b;margin-bottom:10px;">Upload QR image below to save &amp; share.</p>
+        <label class="trk-btn-sm trk-btn-teal" style="cursor:pointer;">
+          Upload QR Photo
+          <input type="file" accept="image/*" style="display:none;" onchange="window.AppTracker.uploadQr(event)" />
+        </label>
+      </div>
+    </div>
+
     <!-- FULL-SCREEN MODULE CONTAINER -->
     <div id="module-screen" class="module-screen hidden"></div>
 
     <!-- TOAST -->
     <div id="toast" class="toast"></div>
   </div>
+
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="js/firebase.js?v=2"></script>
-  <script src="js/app.js?v=2"></script>
+  <script src="js/firebase.js?v=3"></script>
+  <script src="js/app.js?v=3"></script>
   <script src="js/items.js?v=1"></script>
   <script src="js/ui-polish.js?v=3"></script>
   <script src="js/customers.js?v=2"></script>
-  <script src="js/roles.js?v=1"></script>
+  <script src="js/roles.js?v=2"></script>
   <script src="js/settings.js?v=1"></script>
   <script src="js/pos.js?v=2"></script>
   <script src="js/expenses.js?v=1"></script>
@@ -430,5 +593,792 @@
   <script src="js/reports.js?v=2"></script>
   <script src="js/import-export.js?v=2"></script>
   <script src="js/whatsapp.js?v=1"></script>
+
+  <!-- ==================== INTEGRATED TRACKER + UNIFIED BILLING PAYMENT ENGINE ==================== -->
+  <script>
+  (function () {
+    if (window.__trackerIntegrated) return;
+    window.__trackerIntegrated = true;
+
+    const APP_ID = 'plw-dispatch-v1';
+    const LS_STOPS = 'plw_merged_stops_v1';
+    const LS_RIDER_NAME = 'plw_merged_rider_name';
+    const LS_RIDER_DEV = 'plw_merged_rider_dev';
+    const LS_QR_CACHE = 'plw_merged_qr_v1';
+
+    const trkState = {
+      filter: 'ALL',
+      stops: [],
+      payMode: 'Cash',
+      gpsActive: false,
+      gpsExpiresAt: 0,
+      gpsTimer: null,
+      bgWatcherId: null,
+      unsubStops: null,
+      unsubRiderMap: null,
+      ownerHeartbeat: null,
+      leafletMap: null,
+      leafletMarkers: [],
+      qrType: 'payment',
+      qrData: { payment: '', rating: '' }
+    };
+
+    try {
+      const s = JSON.parse(localStorage.getItem(LS_STOPS) || '[]');
+      if (Array.isArray(s)) trkState.stops = s;
+    } catch {}
+    try {
+      const q = JSON.parse(localStorage.getItem(LS_QR_CACHE) || '{}');
+      if (q && typeof q === 'object') trkState.qrData = { ...trkState.qrData, ...q };
+    } catch {}
+
+    const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    const todayYmd = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    function getDb() {
+      return (window.AppDB && window.AppDB.db) || firebase.firestore();
+    }
+    function stopsCol() {
+      return getDb().collection('artifacts').doc(APP_ID).collection('public').doc('data').collection('tasks');
+    }
+    function riderLocsCol() {
+      return getDb().collection('artifacts').doc(APP_ID).collection('public').doc('data').collection('rider_locations');
+    }
+    function gpsSignalDoc() {
+      return stopsCol().doc('__gps_signal__');
+    }
+
+    function saveStopsLocal() {
+      try { localStorage.setItem(LS_STOPS, JSON.stringify(trkState.stops)); } catch {}
+    }
+
+    function ensureStopsListener() {
+      if (trkState.unsubStops) return;
+      const startFn = () => {
+        trkState.unsubStops = stopsCol().onSnapshot((snap) => {
+          let sig = null;
+          const rows = [];
+          snap.docs.forEach((d) => {
+            const data = d.data() || {};
+            if (d.id === '__gps_signal__' || data.isSystemSignal) {
+              sig = data;
+            } else {
+              rows.push({ id: d.id, ...data });
+            }
+          });
+          trkState.stops = rows.sort((a, b) => (a.orderIndex ?? 9999) - (b.orderIndex ?? 9999));
+          saveStopsLocal();
+          renderTracker();
+
+          trkState.gpsActive = Boolean(sig && sig.gpsActive && Number(sig.gpsExpiresAt || 0) > Date.now());
+          trkState.gpsExpiresAt = Number((sig && sig.gpsExpiresAt) || 0);
+          const canRideNow = window.AppUser && (window.AppUser.role === 'Rider' || (window.AppUser.role === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'))));
+          if (canRideNow) {
+            syncRiderGps();
+          }
+        }, () => {});
+      };
+      if (window.AppDB && window.AppDB.persistenceReady) {
+        window.AppDB.persistenceReady.then(startFn);
+      } else {
+        startFn();
+      }
+    }
+
+    function getRiderName() {
+      return (localStorage.getItem(LS_RIDER_NAME) || 'RIDER 1').trim().toUpperCase() || 'RIDER 1';
+    }
+    function getRiderDeviceId() {
+      let id = localStorage.getItem(LS_RIDER_DEV);
+      if (!id) {
+        id = 'rider_' + Math.random().toString(36).slice(2, 10);
+        try { localStorage.setItem(LS_RIDER_DEV, id); } catch {}
+      }
+      return id;
+    }
+
+    function setRiderGpsLabel(txt) {
+      const el = document.getElementById('trk-rider-gps-status');
+      if (el) el.textContent = txt;
+    }
+
+    function getBgGeo() {
+      return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation) || null;
+    }
+
+    async function writeRiderCoords(lat, lng, accuracy) {
+      if (!window.AppUser || (window.AppUser.role !== 'Rider' && !(window.AppUser.role === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'))))) return;
+      try {
+        await riderLocsCol().doc(getRiderDeviceId()).set({
+          name: getRiderName(),
+          lat,
+          lng,
+          accuracy: Math.round(accuracy || 0),
+          updatedAtMs: Date.now(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        setRiderGpsLabel('📍 GPS Live (Owner viewing)');
+      } catch {}
+    }
+
+    async function stopRiderGps() {
+      if (trkState.gpsTimer) { clearInterval(trkState.gpsTimer); trkState.gpsTimer = null; }
+      if (trkState.bgWatcherId) {
+        const wid = trkState.bgWatcherId;
+        trkState.bgWatcherId = null;
+        const bg = getBgGeo();
+        if (bg && typeof bg.removeWatcher === 'function') {
+          try { await bg.removeWatcher({ id: wid }); } catch {}
+        }
+      }
+    }
+
+    async function startRiderGps() {
+      await stopRiderGps();
+      if (!window.AppUser || window.AppUser.role !== 'Rider') return;
+
+      const bg = getBgGeo();
+      if (bg && typeof bg.addWatcher === 'function') {
+        try {
+          trkState.bgWatcherId = await bg.addWatcher({
+            backgroundMessage: 'Owner is viewing live GPS',
+            backgroundTitle: 'ProLaundrywala — GPS Active',
+            requestPermissions: true,
+            stale: false,
+            distanceFilter: 15
+          }, (loc, err) => {
+            if (err) {
+              if (err.code === 'NOT_AUTHORIZED') setRiderGpsLabel('📍 Allow All-Time GPS');
+              return;
+            }
+            if (!loc || !trkState.gpsActive || Date.now() > trkState.gpsExpiresAt) return;
+            writeRiderCoords(loc.latitude, loc.longitude, loc.accuracy);
+          });
+          setRiderGpsLabel('📍 Background GPS Active');
+          trkState.gpsTimer = setInterval(() => {
+            if (!trkState.gpsActive || Date.now() > trkState.gpsExpiresAt) {
+              stopRiderGps();
+              setRiderGpsLabel('📍 GPS: Standby');
+            }
+          }, 15000);
+          return;
+        } catch {
+          trkState.bgWatcherId = null;
+        }
+      }
+
+      const pingWeb = () => {
+        if (!navigator.geolocation) return;
+        navigator.geolocation.getCurrentPosition(
+          (pos) => writeRiderCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+          () => setRiderGpsLabel('📍 GPS permission needed'),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        );
+      };
+      pingWeb();
+      trkState.gpsTimer = setInterval(() => {
+        if (!trkState.gpsActive || Date.now() > trkState.gpsExpiresAt) {
+          stopRiderGps();
+          setRiderGpsLabel('📍 GPS: Standby');
+          return;
+        }
+        pingWeb();
+      }, 15000);
+    }
+
+    function syncRiderGps() {
+      if (!window.AppUser || window.AppUser.role !== 'Rider') {
+        stopRiderGps();
+        return;
+      }
+      if (trkState.gpsActive && Date.now() < trkState.gpsExpiresAt) {
+        if (!trkState.gpsTimer && !trkState.bgWatcherId) startRiderGps();
+      } else {
+        stopRiderGps();
+        setRiderGpsLabel('📍 GPS: Standby');
+      }
+    }
+
+    function getCustomerPendingDue(partyId) {
+      if (!partyId) return 0;
+      const party = (window.AppParties || []).find(p => p.id === partyId);
+      let bal = party ? Number(party.openingBalance || 0) : 0;
+      (window.AppTxns || []).forEach(t => {
+        if (t.partyId !== partyId) return;
+        if (t.type === 'PAYMENT') {
+          const unl = t.unlinkedAmount != null
+            ? Number(t.unlinkedAmount)
+            : (Number(t.amount || 0) - Number(t.linkedAmount || 0));
+          bal -= unl;
+        } else {
+          bal += (Number(t.total || 0) - Number(t.paid || 0));
+        }
+      });
+      return Math.max(0, round2(bal));
+    }
+
+    // UNIFIED BILLING PAYMENT LOGIC:
+    // Searches for an unpaid bill of exact amount first; if not found, creates a PAYMENT (Payment-In)
+    // and applies it to the latest unpaid bill(s) sequentially, keeping any remainder as advance (unlinkedAmount).
+    async function applyPaymentToBilling(partyId, partyName, amount, mode, noteText = '') {
+      const dbRef = getDb();
+      const txnsRef = dbRef.collection('billing_txns');
+      let allBills = (window.AppTxns || []).filter(b => b.partyId === partyId && b.type !== 'PAYMENT');
+      if (!allBills.length && partyId) {
+        const snap = await txnsRef.where('partyId', '==', partyId).get();
+        allBills = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(b => b.type !== 'PAYMENT');
+      }
+
+      const unpaidBills = allBills.filter(b => round2((Number(b.total) || 0) - (Number(b.paid) || 0)) > 0.01);
+
+      const getMs = (b) => {
+        if (b.createdAt && typeof b.createdAt.toMillis === 'function') return b.createdAt.toMillis();
+        if (b.createdAt && typeof b.createdAt.seconds === 'number') return b.createdAt.seconds * 1000;
+        return Number(b.localCreatedMs || 0);
+      };
+      // Latest first for exact match lookup
+      const latestFirst = [...unpaidBills].sort((a, b) => {
+        const da = String(a.date || '');
+        const db = String(b.date || '');
+        if (da !== db) return db.localeCompare(da);
+        return getMs(b) - getMs(a);
+      });
+
+      const exactBill = latestFirst.find(b => {
+        const due = round2((Number(b.total) || 0) - (Number(b.paid) || 0));
+        return Math.abs(due - amount) <= 0.01;
+      });
+
+      let orderedTargets = [];
+      if (exactBill) {
+        orderedTargets = [exactBill];
+      } else {
+        // Oldest unpaid first when paying across latest/current bills sequentially
+        orderedTargets = [...unpaidBills].sort((a, b) => {
+          const da = String(a.date || '');
+          const db = String(b.date || '');
+          if (da !== db) return da.localeCompare(db);
+          return getMs(a) - getMs(b);
+        });
+      }
+
+      let remaining = amount;
+      const linkedBills = [];
+      const batch = dbRef.batch();
+
+      for (const bill of orderedTargets) {
+        if (remaining <= 0.01) break;
+        const bTotal = round2(Number(bill.total) || 0);
+        const bPaid = round2(Number(bill.paid) || 0);
+        const bDue = round2(bTotal - bPaid);
+        if (bDue <= 0.01) continue;
+
+        const apply = round2(Math.min(bDue, remaining));
+        const newPaid = round2(bPaid + apply);
+        const newBal = round2(bTotal - newPaid);
+        const newStatus = newPaid >= bTotal - 0.01 ? 'PAID' : (newPaid <= 0.01 ? 'UNPAID' : 'PARTIAL');
+
+        let expireAt = null;
+        if (newStatus === 'PAID' && Math.abs(newBal) <= 0.01) {
+          const exp = new Date();
+          exp.setMonth(exp.getMonth() + 18);
+          expireAt = firebase.firestore.Timestamp.fromDate(exp);
+        }
+
+        batch.update(txnsRef.doc(bill.id), {
+          paid: newPaid,
+          balance: newBal,
+          status: newStatus,
+          paymentMode: mode,
+          expireAt,
+          updatedBy: 'Owner (Tracker)',
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        linkedBills.push({
+          txnId: bill.id,
+          tokenNo: String(bill.tokenNo || '').toUpperCase(),
+          applied: apply
+        });
+        remaining = round2(remaining - apply);
+      }
+
+      const linkedAmount = round2(amount - remaining);
+      const unlinkedAmount = round2(remaining);
+      const payRef = txnsRef.doc();
+
+      batch.set(payRef, {
+        type: 'PAYMENT',
+        partyId: partyId || '',
+        partyName: String(partyName || 'CUSTOMER').toUpperCase(),
+        amount,
+        linkedAmount,
+        unlinkedAmount,
+        linkedBills,
+        date: todayYmd(),
+        paymentMode: mode,
+        note: (noteText ? String(noteText).toUpperCase() + ' • ' : '') + 'TRACKER PAYMENT-IN',
+        status: 'PAID',
+        expireAt: null,
+        createdBy: 'Owner',
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      await batch.commit();
+      return { linkedBills, unlinkedAmount, paymentId: payRef.id };
+    }
+
+    function renderTracker() {
+      const uRole = (window.AppUser && window.AppUser.role) || '';
+      const isOwner = uRole === 'Owner';
+      const staffCanRide = uRole === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'));
+      const actsAsRider = uRole === 'Rider' || staffCanRide;
+      const rNameEl = document.getElementById('trk-rider-name');
+      if (rNameEl) rNameEl.textContent = getRiderName();
+
+      const activeStops = trkState.stops.filter(s => !s.done);
+      const pendingMilGaya = trkState.stops.filter(s => s.paid && Number(s.collectedAmount || 0) > 0 && s.paymentStatus === 'RIDER_COLLECTED');
+
+      const mgBox = document.getElementById('trk-milgaya-box');
+      const mgList = document.getElementById('trk-milgaya-list');
+      const mgTot = document.getElementById('trk-milgaya-total');
+      if (mgBox && mgList && mgTot) {
+        if (isOwner && pendingMilGaya.length) {
+          const sum = round2(pendingMilGaya.reduce((a, b) => a + Number(b.collectedAmount || 0), 0));
+          mgTot.textContent = `₹${sum}`;
+          mgBox.classList.remove('hidden');
+          mgList.innerHTML = pendingMilGaya.map(s => `
+            <div class="trk-milgaya-row">
+              <div>
+                <div style="font-size:12.5px;font-weight:700;color:#0f172a;">${esc(s.customerName)}</div>
+                <div style="font-size:11px;color:#92400e;font-weight:600;">₹${round2(s.collectedAmount)} • ${esc(s.paymentMode || 'Cash')}</div>
+              </div>
+              <button type="button" class="trk-btn-sm trk-btn-green" onclick="window.AppTracker.openMilGaya('${esc(s.id)}')">✓ Mil Gaya</button>
+            </div>
+          `).join('');
+        } else {
+          mgBox.classList.add('hidden');
+          mgList.innerHTML = '';
+        }
+      }
+
+      const filtered = activeStops.filter(s => {
+        if (trkState.filter === 'PICK') return s.type === 'PICK' || s.type === 'BOTH';
+        if (trkState.filter === 'DROP') return s.type === 'DROP' || s.type === 'BOTH';
+        return true;
+      });
+
+      const listEl = document.getElementById('trk-stops-list');
+      if (!listEl) return;
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="empty-state"><p>No pending stops</p><small>Search a customer above to add Pick or Drop</small></div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((s, idx) => {
+        const typeCls = s.type === 'DROP' ? 'type-drop' : (s.type === 'BOTH' ? 'type-both' : '');
+        const badgeCls = s.type === 'DROP' ? 'drop' : (s.type === 'BOTH' ? 'both' : 'pick');
+        const dueAmt = round2(s.pendingBalance || 0);
+        const addrTxt = [s.address, s.area].filter(Boolean).join(' • ');
+        const mapQ = encodeURIComponent((s.area || s.address || s.customerName || '') + ', Pimpri-Chinchwad');
+        const mapHref = s.mapsUrl && /^https?:\/\//i.test(s.mapsUrl)
+          ? s.mapsUrl
+          : `https://www.google.com/maps/dir/?api=1&destination=${mapQ}&travelmode=driving`;
+
+        let payBtn = '';
+        if (s.paymentStatus === 'SETTLED') {
+          payBtn = `<span class="trk-btn-sm trk-btn-green">✓ Paid ₹${round2(s.collectedAmount)}</span>`;
+        } else if (s.paymentStatus === 'RIDER_COLLECTED') {
+          payBtn = isOwner
+            ? `<button type="button" class="trk-btn-sm" style="background:#fef3c7;color:#92400e;border-color:#f59e0b;" onclick="window.AppTracker.openMilGaya('${esc(s.id)}')">✓ Mil Gaya ₹${round2(s.collectedAmount)}</button>`
+            : `<span class="trk-btn-sm trk-btn-green">✓ Paid ₹${round2(s.collectedAmount)}</span>`;
+        } else {
+          payBtn = `<button type="button" class="trk-btn-sm trk-btn-red" onclick="window.AppTracker.openCollectPay('${esc(s.id)}')">₹ Unpaid</button>`;
+        }
+
+        return `
+          <div class="trk-stop-card ${typeCls}">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                <span style="font-size:11px;font-weight:700;color:#64748b;">#${idx + 1}</span>
+                <span style="font-size:13.5px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.customerName)}</span>
+                <span class="trk-badge ${badgeCls}">${esc(s.type || 'PICK')}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+                ${dueAmt > 0.01 && !s.paid ? `<span style="font-size:10.5px;font-weight:700;background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:6px;">Due ₹${dueAmt}</span>` : ''}
+                ${payBtn}
+              </div>
+            </div>
+            <div style="font-size:11.5px;color:#475569;margin-bottom:6px;">${esc(addrTxt || 'No address')}</div>
+            ${s.note ? `<div style="font-size:11.5px;font-weight:600;color:#b45309;background:#fffbeb;padding:4px 8px;border-radius:7px;margin-bottom:6px;">📝 ${esc(s.note)}</div>` : ''}
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <div style="display:flex;gap:5px;">
+                ${s.phone ? `<a class="trk-btn-sm" href="tel:${esc(s.phone)}">📞 Call</a>` : ''}
+                <a class="trk-btn-sm" href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer">📍 Map</a>
+              </div>
+              <div style="display:flex;gap:5px;">
+                ${isOwner ? `<button type="button" class="trk-btn-sm trk-btn-red" onclick="window.AppTracker.deleteStop('${esc(s.id)}')">✕</button>` : ''}
+                <button type="button" class="trk-btn-sm trk-btn-green" onclick="window.AppTracker.markDone('${esc(s.id)}')">✓ Done</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.AppTracker = {
+      onRoleChange(userObj) {
+        ensureStopsListener();
+        renderTracker();
+        if (userObj && (userObj.role === 'Rider' || (userObj.role === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'))))) syncRiderGps();
+        else stopRiderGps();
+      },
+      onLogout() {
+        stopRiderGps();
+      },
+      onTabOpen() {
+        ensureStopsListener();
+        renderTracker();
+      },
+      setFilter(f) {
+        trkState.filter = f;
+        ['ALL', 'PICK', 'DROP'].forEach(k => {
+          const b = document.getElementById('trk-f-' + k.toLowerCase());
+          if (b) b.className = (trkState.filter === k) ? 'trk-btn-sm trk-btn-teal' : 'trk-btn-sm';
+        });
+        renderTracker();
+      },
+      async groupByArea() {
+        const sorted = [...trkState.stops].sort((a, b) => String(a.area || '').localeCompare(String(b.area || '')));
+        for (let i = 0; i < sorted.length; i++) {
+          sorted[i].orderIndex = i + 1;
+          try { await stopsCol().doc(sorted[i].id).update({ orderIndex: i + 1 }); } catch {}
+        }
+        trkState.stops = sorted;
+        saveStopsLocal();
+        renderTracker();
+        showToast('Grouped stops by area');
+      },
+      renderSearch() {
+        const inp = document.getElementById('trk-cust-search');
+        const box = document.getElementById('trk-search-results');
+        if (!inp || !box) return;
+        const q = inp.value.trim().toLowerCase();
+        if (!q) { box.classList.add('hidden'); return; }
+        const matches = (window.AppParties || []).filter(p =>
+          String(p.name || '').toLowerCase().includes(q) ||
+          String(p.phone || '').toLowerCase().includes(q) ||
+          String(p.area || p.address || '').toLowerCase().includes(q)
+        ).slice(0, 8);
+
+        box.classList.remove('hidden');
+        if (!matches.length) {
+          box.innerHTML = `<div style="padding:10px;font-size:12px;color:#64748b;text-align:center;">No matching customer</div>`;
+          return;
+        }
+        box.innerHTML = matches.map(c => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;border-bottom:1px solid #e2e8f0;">
+            <div style="min-width:0;">
+              <div style="font-size:12.5px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</div>
+              <div style="font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.address || c.area || '')}</div>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              <button type="button" class="trk-btn-sm trk-btn-teal" onclick="window.AppTracker.addStop('${esc(c.id)}','PICK')">Pick</button>
+              <button type="button" class="trk-btn-sm trk-btn-red" onclick="window.AppTracker.addStop('${esc(c.id)}','DROP')">Drop</button>
+              <button type="button" class="trk-btn-sm" style="background:#0284c7;color:#fff;border-color:#0284c7;" onclick="window.AppTracker.addStop('${esc(c.id)}','BOTH')">Both</button>
+            </div>
+          </div>
+        `).join('');
+      },
+      async addStop(partyId, type) {
+        const c = (window.AppParties || []).find(x => x.id === partyId);
+        if (!c) return;
+        const noteEl = document.getElementById('trk-quick-note');
+        const note = noteEl ? noteEl.value.trim() : '';
+        const pendingBalance = getCustomerPendingDue(c.id);
+        const maxOrder = trkState.stops.reduce((m, s) => Math.max(m, s.orderIndex ?? 0), 0);
+        const payload = {
+          customerId: c.id,
+          customerName: c.name || '',
+          phone: c.phone || '',
+          area: c.area || '',
+          address: c.address || '',
+          mapsUrl: c.mapsUrl || '',
+          type,
+          note,
+          pendingBalance,
+          paid: false,
+          orderIndex: maxOrder + 1,
+          createdDate: todayYmd(),
+          createdAt: Date.now()
+        };
+        try {
+          await stopsCol().add(payload);
+        } catch {
+          trkState.stops.push({ id: 'loc_' + Date.now(), ...payload });
+          saveStopsLocal();
+          renderTracker();
+        }
+        if (noteEl) noteEl.value = '';
+        const sr = document.getElementById('trk-search-results');
+        const si = document.getElementById('trk-cust-search');
+        if (sr) sr.classList.add('hidden');
+        if (si) si.value = '';
+        showToast(`Added ${type} for ${c.name}${pendingBalance > 0 ? ' (Due ₹' + pendingBalance + ')' : ''}`);
+      },
+      openCollectPay(stopId) {
+        const s = trkState.stops.find(x => x.id === stopId);
+        if (!s) return;
+        document.getElementById('trk-pay-stop-id').value = stopId;
+        document.getElementById('trk-pay-mode-type').value = 'collect';
+        document.getElementById('trk-pay-title').textContent = 'Collect Payment';
+        document.getElementById('trk-pay-cust').textContent = `${s.customerName} • Pending ₹${round2(s.pendingBalance || 0)}`;
+        document.getElementById('trk-pay-amount').value = Number(s.pendingBalance || 0) > 0 ? String(round2(s.pendingBalance)) : '';
+        this.setPayMode(s.paymentMode || 'Cash');
+        document.getElementById('trk-pay-submit').textContent = '✓ Mark Paid';
+        document.getElementById('trk-pay-modal').classList.add('open');
+      },
+      openMilGaya(stopId) {
+        const s = trkState.stops.find(x => x.id === stopId);
+        if (!s) return;
+        document.getElementById('trk-pay-stop-id').value = stopId;
+        document.getElementById('trk-pay-mode-type').value = 'milgaya';
+        document.getElementById('trk-pay-title').textContent = 'Confirm Mil Gaya ✓';
+        document.getElementById('trk-pay-cust').textContent = `${s.customerName} • Rider collected ₹${round2(s.collectedAmount || 0)}`;
+        document.getElementById('trk-pay-amount').value = Number(s.collectedAmount || 0) > 0 ? String(round2(s.collectedAmount)) : '';
+        this.setPayMode(s.paymentMode || 'Cash');
+        document.getElementById('trk-pay-submit').textContent = '✓ Confirm Mil Gaya & Update Bill';
+        document.getElementById('trk-pay-modal').classList.add('open');
+      },
+      closePayModal() {
+        document.getElementById('trk-pay-modal').classList.remove('open');
+      },
+      setPayMode(m) {
+        trkState.payMode = m === 'UPI' ? 'UPI' : 'Cash';
+        const cBtn = document.getElementById('trk-pm-cash');
+        const uBtn = document.getElementById('trk-pm-upi');
+        if (cBtn) cBtn.className = trkState.payMode === 'Cash' ? 'trk-btn-sm trk-btn-teal' : 'trk-btn-sm';
+        if (uBtn) uBtn.className = trkState.payMode === 'UPI' ? 'trk-btn-sm trk-btn-teal' : 'trk-btn-sm';
+      },
+      async submitPayModal() {
+        const stopId = document.getElementById('trk-pay-stop-id').value;
+        const modeType = document.getElementById('trk-pay-mode-type').value;
+        const amt = round2(document.getElementById('trk-pay-amount').value);
+        if (!(amt > 0)) { showToast('Enter valid amount'); return; }
+        const s = trkState.stops.find(x => x.id === stopId);
+        if (!s) return;
+
+        const isOwner = window.AppUser && window.AppUser.role === 'Owner';
+        if (modeType === 'milgaya' || isOwner) {
+          const res = await applyPaymentToBilling(s.customerId, s.customerName, amt, trkState.payMode, s.note);
+          const patch = {
+            paid: true,
+            collectedAmount: amt,
+            paymentMode: trkState.payMode,
+            paymentStatus: 'SETTLED',
+            done: true
+          };
+          Object.assign(s, patch);
+          try { await stopsCol().doc(stopId).update(patch); } catch {}
+          saveStopsLocal();
+          renderTracker();
+          this.closePayModal();
+          const advMsg = res.unlinkedAmount > 0.01 ? ` (Advance ₹${res.unlinkedAmount})` : '';
+          showToast(`Mil Gaya! ₹${amt} (${trkState.payMode}) posted to Payment-In${advMsg}`);
+          return;
+        }
+
+        // Rider marks Paid -> awaits Owner "Mil Gaya"
+        const patch = {
+          paid: true,
+          collectedAmount: amt,
+          paymentMode: trkState.payMode,
+          paymentStatus: 'RIDER_COLLECTED',
+          collectedAt: Date.now(),
+          done: true
+        };
+        Object.assign(s, patch);
+        try { await stopsCol().doc(stopId).update(patch); } catch {}
+        saveStopsLocal();
+        renderTracker();
+        this.closePayModal();
+        showToast(`Paid ₹${amt} (${trkState.payMode}) — sent to Owner Mil Gaya`);
+      },
+      async markDone(stopId) {
+        const s = trkState.stops.find(x => x.id === stopId);
+        if (!s) return;
+        if (s.paid && Number(s.collectedAmount || 0) > 0 && s.paymentStatus === 'RIDER_COLLECTED') {
+          s.done = true;
+          try { await stopsCol().doc(stopId).update({ done: true }); } catch {}
+          saveStopsLocal();
+          renderTracker();
+          showToast('Marked Done (awaiting Owner Mil Gaya)');
+          return;
+        }
+        try { await stopsCol().doc(stopId).delete(); } catch {}
+        trkState.stops = trkState.stops.filter(x => x.id !== stopId);
+        saveStopsLocal();
+        renderTracker();
+        showToast('Stop cleared');
+      },
+      async deleteStop(stopId) {
+        try { await stopsCol().doc(stopId).delete(); } catch {}
+        trkState.stops = trkState.stops.filter(x => x.id !== stopId);
+        saveStopsLocal();
+        renderTracker();
+        showToast('Stop removed');
+      },
+      renameRider() {
+        const next = prompt('Enter Rider Name:', getRiderName());
+        if (!next || !next.trim()) return;
+        try { localStorage.setItem(LS_RIDER_NAME, next.trim().toUpperCase()); } catch {}
+        renderTracker();
+      },
+      async openGpsModal() {
+        document.getElementById('trk-gps-modal').classList.add('open');
+        const setSig = async (active) => {
+          try {
+            await gpsSignalDoc().set({
+              isSystemSignal: true,
+              gpsActive: active,
+              gpsRequestedAt: active ? Date.now() : 0,
+              gpsExpiresAt: active ? (Date.now() + 5 * 60 * 1000) : 0
+            }, { merge: true });
+          } catch {}
+        };
+        await setSig(true);
+        if (trkState.ownerHeartbeat) clearInterval(trkState.ownerHeartbeat);
+        trkState.ownerHeartbeat = setInterval(() => setSig(true), 3 * 60 * 1000);
+
+        if (trkState.unsubRiderMap) { try { trkState.unsubRiderMap(); } catch {} trkState.unsubRiderMap = null; }
+        trkState.unsubRiderMap = riderLocsCol().onSnapshot((snap) => {
+          const riders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          this.renderGpsRiders(riders);
+        }, () => {});
+      },
+      closeGpsModal() {
+        document.getElementById('trk-gps-modal').classList.remove('open');
+        if (trkState.ownerHeartbeat) { clearInterval(trkState.ownerHeartbeat); trkState.ownerHeartbeat = null; }
+        if (trkState.unsubRiderMap) { try { trkState.unsubRiderMap(); } catch {} trkState.unsubRiderMap = null; }
+        try {
+          gpsSignalDoc().set({ isSystemSignal: true, gpsActive: false, gpsExpiresAt: 0 }, { merge: true });
+        } catch {}
+      },
+      renderGpsRiders(riders) {
+        const listEl = document.getElementById('trk-gps-riders');
+        const mapEl = document.getElementById('trk-leaflet-map');
+        if (mapEl && window.L) {
+          if (!trkState.leafletMap) {
+            trkState.leafletMap = L.map(mapEl).setView([18.66, 73.90], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(trkState.leafletMap);
+          }
+          trkState.leafletMarkers.forEach(m => { try { trkState.leafletMap.removeLayer(m); } catch {} });
+          trkState.leafletMarkers = [];
+          const pts = [];
+          riders.forEach(r => {
+            if (typeof r.lat !== 'number' || typeof r.lng !== 'number') return;
+            const mk = L.marker([r.lat, r.lng]).addTo(trkState.leafletMap);
+            mk.bindTooltip(esc(r.name || 'Rider'), { permanent: true, direction: 'top' });
+            trkState.leafletMarkers.push(mk);
+            pts.push([r.lat, r.lng]);
+          });
+          setTimeout(() => {
+            if (!trkState.leafletMap) return;
+            trkState.leafletMap.invalidateSize();
+            if (pts.length === 1) trkState.leafletMap.setView(pts[0], 15);
+            else if (pts.length > 1) trkState.leafletMap.fitBounds(pts, { padding: [24, 24] });
+          }, 100);
+        }
+        if (!listEl) return;
+        if (!riders.length) {
+          listEl.innerHTML = `<p style="font-size:12px;color:#64748b;text-align:center;">Waiting for Rider GPS...</p>`;
+          return;
+        }
+        listEl.innerHTML = riders.map(r => {
+          const ago = r.updatedAtMs ? Math.max(0, Math.floor((Date.now() - r.updatedAtMs) / 1000)) + 's ago' : 'unknown';
+          const href = `https://www.google.com/maps?q=${encodeURIComponent(r.lat + ',' + r.lng)}`;
+          return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:6px;">
+            <div><div style="font-size:12.5px;font-weight:700;">${esc(r.name || 'Rider')}</div><div style="font-size:11px;color:#64748b;">Updated ${esc(ago)}</div></div>
+            <a class="trk-btn-sm trk-btn-teal" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Map</a>
+          </div>`;
+        }).join('');
+      },
+      openStaffAccessModal() {
+        document.getElementById('trk-staff-modal').classList.add('open');
+        this.renderStaffToggles();
+      },
+      closeStaffAccessModal() {
+        document.getElementById('trk-staff-modal').classList.remove('open');
+      },
+      renderStaffToggles() {
+        const sel = document.getElementById('trk-staff-select');
+        const box = document.getElementById('trk-staff-toggle-list');
+        if (!sel || !box || !window.AppRoles) return;
+        const uname = sel.value || 'STAFF';
+        const eff = window.AppRoles.getEffectivePermsForUser(uname);
+        const defs = [
+          ['riderModeEnabled', 'Act as Rider (Stops + Live GPS)'],
+          ['viewTrackerTab', 'View Tracker Tab'],
+          ['createTxn', 'Create Bills / Txns'],
+          ['receivePayment', 'Receive Payments'],
+          ['deleteTxn', 'Delete Txns'],
+          ['createParty', 'Add / Edit Customers'],
+          ['viewReports', 'View Reports'],
+          ['importExport', 'Import / Export Data']
+        ];
+        box.innerHTML = defs.map(([k, label]) => `
+          <label style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:6px;font-size:12.5px;font-weight:600;cursor:pointer;">
+            <span>${esc(label)}</span>
+            <input type="checkbox" ${eff[k] ? 'checked' : ''} onchange="window.AppTracker.toggleStaffPerm('${esc(uname)}','${esc(k)}',this.checked)" style="width:18px;height:18px;accent-color:#0d9488;" />
+          </label>
+        `).join('');
+      },
+      toggleStaffPerm(uname, permKey, checked) {
+        if (!window.AppRoles) return;
+        window.AppRoles.setStaffUserPerm(uname, permKey, checked);
+        showToast(`${uname}: ${permKey} ${checked ? 'ON' : 'OFF'}`);
+      },
+      openQr(type) {
+        trkState.qrType = type;
+        document.getElementById('trk-qr-title').textContent = type === 'rating' ? 'Rate 5★ QR' : 'Pay QR';
+        const img = document.getElementById('trk-qr-img');
+        const emp = document.getElementById('trk-qr-empty');
+        const src = trkState.qrData[type];
+        if (src) {
+          img.src = src;
+          img.style.display = 'block';
+          emp.style.display = 'none';
+        } else {
+          img.style.display = 'none';
+          emp.style.display = 'block';
+        }
+        document.getElementById('trk-qr-modal').classList.add('open');
+      },
+      closeQr() {
+        document.getElementById('trk-qr-modal').classList.remove('open');
+      },
+      uploadQr(ev) {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          trkState.qrData[trkState.qrType] = e.target.result;
+          try { localStorage.setItem(LS_QR_CACHE, JSON.stringify(trkState.qrData)); } catch {}
+          this.openQr(trkState.qrType);
+          showToast('QR saved');
+        };
+        reader.readAsDataURL(file);
+      }
+    };
+
+    if (window.AppUser) {
+      window.AppTracker.onRoleChange(window.AppUser);
+    }
+  })();
+  </script>
 </body>
 </html>
