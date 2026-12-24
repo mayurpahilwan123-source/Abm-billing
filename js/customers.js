@@ -159,6 +159,44 @@
       .p-modal-scroll { padding: 14px 16px; overflow-y: auto; flex: 1; }
       .p-modal-foot { padding: 11px 16px 14px; border-top: 1px solid var(--brand-border, #DCECEF); background: #fff; }
       .p-mod-input { width: 100%; height: 42px; padding: 0 12px; border-radius: 10px; border: 1.5px solid #cbd5e1; font-family: inherit; font-size: 14px; box-sizing: border-box; color: var(--brand-navy, #062C54); background: #fff; }
+      #party-form .field input[type="text"],
+      #party-form .field input[type="tel"],
+      #party-form .field input[type="number"] {
+        width: 100%; height: 42px; padding: 0 12px; border-radius: 10px;
+        border: 1.5px solid #cbd5e1; font-family: inherit; font-size: 14px;
+        box-sizing: border-box; color: var(--brand-navy, #0D2B4E); background: #fff;
+      }
+      #party-form .field input:focus {
+        border-color: var(--brand-navy, #0D2B4E) !important;
+        box-shadow: 0 0 0 3px rgba(13, 43, 78, 0.08) !important;
+        outline: none !important;
+      }
+      .p-club-btn {
+        margin-left: auto; border: 1.5px solid var(--brand-navy, #0D2B4E);
+        background: #FFFFFF; color: var(--brand-navy, #0D2B4E);
+        border-radius: 999px; padding: 5px 12px; font-family: inherit;
+        font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      }
+      .p-club-btn:active { background: #EFF6FF; transform: scale(0.96); }
+      .cm-pick-row {
+        display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+        border: 1px solid #E6EEF5; border-radius: 11px; margin-bottom: 7px;
+        background: #FFFFFF; cursor: pointer;
+      }
+      .cm-pick-row.selected { border-color: #0088A3; background: #F0FAFB; }
+      .cm-pick-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: #0D2B4E; flex-shrink: 0; pointer-events: none; }
+      .cm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+      .cm-chip {
+        border: 1px solid #CBD5E1; background: #F8FAFC; color: #0D2B4E;
+        border-radius: 999px; padding: 4px 10px; font-family: inherit;
+        font-size: 11px; font-weight: 600; cursor: pointer;
+      }
+      .cm-chip.active { background: #0D2B4E; border-color: #0D2B4E; color: #FFFFFF; }
+      .cm-chip.alt { background: #E6F4F7; border-color: #99E1EC; color: #006064; }
+      .cm-summary-box {
+        background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 11px;
+        padding: 9px 11px; font-size: 11.5px; color: #92400E; line-height: 1.45; margin-top: 8px;
+      }
       .p-amt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
       .p-amt-head label { margin: 0 !important; font-size: 12px; font-weight: 600; color: #475569; }
       .p-link-toggle {
@@ -614,16 +652,19 @@
         <div class="p-search-row">
           <input type="search" id="party-search" class="p-search" placeholder="Search name, phone or society/flat..." />
         </div>
-        <div class="p-filters" id="party-filters">
+        <div class="p-filters" id="party-filters" style="align-items:center;">
           <button type="button" class="f-chip active" data-pf="ALL">All</button>
           <button type="button" class="f-chip" data-pf="DUE">Due Only</button>
           <button type="button" class="f-chip" data-pf="CLEAR">Clear / Adv</button>
+          <button type="button" class="p-club-btn" id="p-club-btn">⇄ Club Parties</button>
         </div>
         <div id="party-list"></div>
       </div>
     `;
 
     document.getElementById('p-add-btn').onclick = () => openPartyForm(null);
+    const clubBtn = document.getElementById('p-club-btn');
+    if (clubBtn) clubBtn.onclick = () => openClubPartiesModal();
     document.getElementById('party-search').addEventListener('input', renderParties);
     document.getElementById('party-filters').addEventListener('click', (e) => {
       const chip = e.target.closest('.f-chip');
@@ -695,6 +736,330 @@
     }).join('');
   }
 
+  function openClubPartiesModal(preselectIds = []) {
+    const canMerge = window.AppRoles
+      ? (AppRoles.can('editParty') && AppRoles.can('deleteParty'))
+      : (window.AppUser && window.AppUser.role === 'Owner');
+    if (!canMerge) {
+      showToast('Permission denied');
+      return;
+    }
+    const allParties = (window.AppParties || []).slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (allParties.length < 2) {
+      showToast('Need at least 2 customers to club');
+      return;
+    }
+
+    const selectedIds = new Set(preselectIds.filter(Boolean));
+    let searchQ = '';
+
+    const bg = document.createElement('div');
+    bg.className = 'p-modal-bg';
+    bg.innerHTML = `<div class="p-modal" id="cm-modal-box"></div>`;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+    function renderStep1() {
+      const box = bg.querySelector('#cm-modal-box');
+      const q = searchQ.trim().toLowerCase();
+      const filtered = allParties.filter(p => !q ||
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.phone || '').toLowerCase().includes(q) ||
+        (p.address || '').toLowerCase().includes(q));
+
+      const ordered = q ? filtered : [
+        ...filtered.filter(p => selectedIds.has(p.id)),
+        ...filtered.filter(p => !selectedIds.has(p.id))
+      ];
+
+      box.innerHTML = `
+        <div class="p-modal-head">
+          <div>
+            <h4>Club / Merge Customers</h4>
+            <div class="p-modal-due clear" style="color:#475569;">Select 2 or more duplicate entries to merge into 1</div>
+          </div>
+          <button type="button" class="p-modal-x" id="cm-x">✕</button>
+        </div>
+        <div class="p-modal-scroll">
+          <input type="search" id="cm-search" class="p-mod-input" placeholder="Search duplicate names or phones..." value="${esc(searchQ)}" style="margin-bottom:10px;" />
+          <div id="cm-list">
+            ${ordered.length ? ordered.map(p => {
+              const sel = selectedIds.has(p.id);
+              const txCnt = getPartyTxns(p.id).length;
+              const bal = window.getPartyBalance ? window.getPartyBalance(p.id) : 0;
+              const sub = [p.phone, p.address ? caps(p.address) : '', `${txCnt} bill${txCnt === 1 ? '' : 's'}`].filter(Boolean).join(' • ');
+              return `
+                <div class="cm-pick-row ${sel ? 'selected' : ''}" data-cid="${esc(p.id)}">
+                  <input type="checkbox" ${sel ? 'checked' : ''} />
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:13px;font-weight:700;color:#0D2B4E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(caps(p.name))}</div>
+                    <div style="font-size:11px;color:#64748B;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(sub)}</div>
+                  </div>
+                  ${bal > 0.01 ? `<span style="font-size:11px;font-weight:700;color:#BE123C;white-space:nowrap;">Due ${fmtRs(bal)}</span>` : ''}
+                </div>`;
+            }).join('') : '<div style="text-align:center;color:#64748B;padding:16px 0;font-size:12.5px;">No matching customers</div>'}
+          </div>
+        </div>
+        <div class="p-modal-foot">
+          <div class="mod-actions" style="margin-top:0;">
+            <button type="button" class="btn-danger" id="cm-cancel" style="border-color:#cbd5e1;color:#475569;">Cancel</button>
+            <button type="button" class="btn-primary" id="cm-next" ${selectedIds.size < 2 ? 'disabled style="opacity:0.5;"' : ''}>Next (${selectedIds.size} selected) ›</button>
+          </div>
+        </div>
+      `;
+
+      box.querySelector('#cm-x').onclick = close;
+      box.querySelector('#cm-cancel').onclick = close;
+      const sInp = box.querySelector('#cm-search');
+      sInp.oninput = () => {
+        searchQ = sInp.value;
+        const pos = sInp.selectionStart;
+        renderStep1();
+        const nextInp = bg.querySelector('#cm-search');
+        if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(pos, pos); } catch {} }
+      };
+      box.querySelectorAll('.cm-pick-row').forEach(row => {
+        row.onclick = () => {
+          const cid = row.dataset.cid;
+          if (selectedIds.has(cid)) selectedIds.delete(cid);
+          else selectedIds.add(cid);
+          renderStep1();
+        };
+      });
+      box.querySelector('#cm-next').onclick = () => {
+        if (selectedIds.size < 2) return;
+        renderStep2();
+      };
+    }
+
+    function renderStep2() {
+      const box = bg.querySelector('#cm-modal-box');
+      const chosen = allParties.filter(p => selectedIds.has(p.id));
+      if (chosen.length < 2) { renderStep1(); return; }
+
+      const sortedByBills = chosen.slice().sort((a, b) => getPartyTxns(b.id).length - getPartyTxns(a.id).length);
+      const primary = sortedByBills[0];
+      const dups = sortedByBills.slice(1);
+
+      const uniqueNames = Array.from(new Set(chosen.map(p => caps(p.name || '').trim()).filter(Boolean)));
+      const uniquePhones = Array.from(new Set(chosen.map(p => String(p.phone || '').trim()).filter(Boolean)));
+      const uniqueAddrs = Array.from(new Set(chosen.map(p => caps(p.address || '').trim()).filter(Boolean)));
+      const uniqueNotes = Array.from(new Set(chosen.map(p => caps(p.notes || '').trim()).filter(Boolean)));
+      const sumOpening = round2(chosen.reduce((s, p) => s + Number(p.openingBalance || 0), 0));
+      const totalBills = chosen.reduce((s, p) => s + getPartyTxns(p.id).length, 0);
+
+      let finalName = uniqueNames[0] || '';
+      let finalPhone = uniquePhones[0] || '';
+      let keepAllPhones = false;
+      let finalAddr = uniqueAddrs[0] || '';
+      let finalNotes = uniqueNotes.join(' | ');
+
+      function drawStep2() {
+        const extraPhones = uniquePhones.filter(ph => ph !== finalPhone);
+        const computedNotes = keepAllPhones && extraPhones.length
+          ? [finalNotes, `ALT PH: ${extraPhones.join(', ')}`].filter(Boolean).join(' | ')
+          : finalNotes;
+
+        box.innerHTML = `
+          <div class="p-modal-head">
+            <div>
+              <h4>Choose Final Customer Info</h4>
+              <div class="p-modal-due clear" style="color:#475569;">Merging ${chosen.length} entries into 1</div>
+            </div>
+            <button type="button" class="p-modal-x" id="cm-x2">✕</button>
+          </div>
+          <div class="p-modal-scroll">
+            <div class="field">
+              <label>Final Customer Name *</label>
+              ${uniqueNames.length > 1 ? `<div class="cm-chips" id="cm-name-chips">${uniqueNames.map(n => `<button type="button" class="cm-chip ${n === finalName ? 'active' : ''}" data-val="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+              <input type="text" id="cm-final-name" class="p-mod-input" data-caps="1" autocapitalize="characters" value="${esc(finalName)}" required />
+            </div>
+
+            <div class="field">
+              <label>Final Phone Number</label>
+              ${uniquePhones.length ? `<div class="cm-chips" id="cm-phone-chips">
+                ${uniquePhones.map(ph => `<button type="button" class="cm-chip ${ph === finalPhone && !keepAllPhones ? 'active' : ''}" data-val="${esc(ph)}">${esc(ph)}</button>`).join('')}
+                ${uniquePhones.length > 1 ? `<button type="button" class="cm-chip alt ${keepAllPhones ? 'active' : ''}" id="cm-keep-both-ph">Keep Both (${uniquePhones.length})</button>` : ''}
+              </div>` : ''}
+              <input type="tel" id="cm-final-phone" class="p-mod-input" maxlength="13" placeholder="Primary phone number" value="${esc(finalPhone)}" />
+              ${keepAllPhones && extraPhones.length ? `<small class="p-note-sm" style="color:#006064;">Extra number (${esc(extraPhones.join(', '))}) will be saved in Notes automatically.</small>` : ''}
+            </div>
+
+            <div class="field">
+              <label>Final Address (Flat / Wing &amp; Society)</label>
+              ${uniqueAddrs.length ? `<div class="cm-chips" id="cm-addr-chips">
+                ${uniqueAddrs.map(a => `<button type="button" class="cm-chip ${a === finalAddr ? 'active' : ''}" data-val="${esc(a)}">${esc(a)}</button>`).join('')}
+                ${uniqueAddrs.length > 1 ? `<button type="button" class="cm-chip alt" id="cm-combine-addr">Combine All</button>` : ''}
+              </div>` : ''}
+              <input type="text" id="cm-final-addr" class="p-mod-input" data-caps="1" autocapitalize="characters" placeholder="Address" value="${esc(finalAddr)}" />
+            </div>
+
+            <div class="field">
+              <label>Combined Opening Balance (₹)</label>
+              <input type="number" id="cm-final-open" class="p-mod-input" step="any" value="${sumOpening}" />
+            </div>
+
+            <div class="field">
+              <label>Notes</label>
+              <input type="text" id="cm-final-notes" class="p-mod-input" data-caps="1" autocapitalize="characters" value="${esc(computedNotes)}" />
+            </div>
+
+            <div class="cm-summary-box">
+              <strong>Merge Summary:</strong> All <strong>${totalBills}</strong> bill(s) &amp; payment(s) across these ${chosen.length} entries will move under <strong>${esc(finalName || 'THIS CUSTOMER')}</strong>, and ${dups.length} duplicate profile${dups.length === 1 ? '' : 's'} will be removed.
+            </div>
+          </div>
+          <div class="p-modal-foot">
+            <div class="mod-actions" style="margin-top:0;">
+              <button type="button" class="btn-danger" id="cm-back" style="border-color:#cbd5e1;color:#475569;">← Back</button>
+              <button type="button" class="btn-primary" id="cm-confirm">Merge into 1 Party</button>
+            </div>
+          </div>
+        `;
+
+        window.bindAutoCaps(box);
+        box.querySelector('#cm-x2').onclick = close;
+        box.querySelector('#cm-back').onclick = () => renderStep1();
+
+        const nameInp = box.querySelector('#cm-final-name');
+        const phoneInp = box.querySelector('#cm-final-phone');
+        const addrInp = box.querySelector('#cm-final-addr');
+        const openInp = box.querySelector('#cm-final-open');
+        const notesInp = box.querySelector('#cm-final-notes');
+
+        nameInp.oninput = () => { finalName = caps(nameInp.value.trim()); };
+        phoneInp.oninput = () => { finalPhone = phoneInp.value.trim(); };
+        addrInp.oninput = () => { finalAddr = caps(addrInp.value.trim()); };
+        notesInp.oninput = () => { finalNotes = caps(notesInp.value.trim()); keepAllPhones = false; };
+
+        const nChips = box.querySelector('#cm-name-chips');
+        if (nChips) {
+          nChips.querySelectorAll('.cm-chip').forEach(c => {
+            c.onclick = () => { finalName = c.dataset.val; drawStep2(); };
+          });
+        }
+        const pChips = box.querySelector('#cm-phone-chips');
+        if (pChips) {
+          pChips.querySelectorAll('.cm-chip[data-val]').forEach(c => {
+            c.onclick = () => { finalPhone = c.dataset.val; keepAllPhones = false; drawStep2(); };
+          });
+          const kb = box.querySelector('#cm-keep-both-ph');
+          if (kb) {
+            kb.onclick = () => {
+              keepAllPhones = !keepAllPhones;
+              if (!finalPhone && uniquePhones[0]) finalPhone = uniquePhones[0];
+              drawStep2();
+            };
+          }
+        }
+        const aChips = box.querySelector('#cm-addr-chips');
+        if (aChips) {
+          aChips.querySelectorAll('.cm-chip[data-val]').forEach(c => {
+            c.onclick = () => { finalAddr = c.dataset.val; drawStep2(); };
+          });
+          const ca = box.querySelector('#cm-combine-addr');
+          if (ca) {
+            ca.onclick = () => { finalAddr = uniqueAddrs.join(' / '); drawStep2(); };
+          }
+        }
+
+        box.querySelector('#cm-confirm').onclick = async () => {
+          if (!AppDB.requireOnline()) return;
+          const mName = caps(nameInp.value.trim());
+          const mPhone = phoneInp.value.trim();
+          const mAddr = caps(addrInp.value.trim());
+          const mOpen = round2(openInp.value || 0);
+          const mNotes = caps(notesInp.value.trim());
+          if (!mName) { showToast('Enter customer name'); return; }
+
+          const btn = box.querySelector('#cm-confirm');
+          btn.disabled = true;
+          btn.textContent = 'Merging...';
+
+          try {
+            const dupIds = dups.map(d => d.id);
+            const allTargetIds = [primary.id, ...dupIds];
+
+            const snaps = await Promise.all(
+              allTargetIds.map(pid => AppDB.collections.txns.where('partyId', '==', pid).get())
+            );
+            const ops = [];
+            ops.push({
+              type: 'update',
+              ref: AppDB.collections.parties.doc(primary.id),
+              data: {
+                name: mName,
+                phone: mPhone,
+                address: mAddr,
+                openingBalance: mOpen,
+                notes: mNotes,
+                updatedAt: AppDB.serverTimestamp()
+              }
+            });
+
+            let movedCount = 0;
+            const touchedTxnIds = new Set();
+            snaps.forEach(sn => {
+              sn.docs.forEach(d => {
+                if (touchedTxnIds.has(d.id)) return;
+                touchedTxnIds.add(d.id);
+                ops.push({
+                  type: 'update',
+                  ref: d.ref,
+                  data: {
+                    partyId: primary.id,
+                    partyName: mName,
+                    partyPhone: mPhone,
+                    updatedAt: AppDB.serverTimestamp()
+                  }
+                });
+                movedCount++;
+              });
+            });
+
+            dupIds.forEach(did => {
+              ops.push({ type: 'delete', ref: AppDB.collections.parties.doc(did) });
+            });
+
+            for (let i = 0; i < ops.length; i += 350) {
+              const batch = AppDB.db.batch();
+              ops.slice(i, i + 350).forEach(op => {
+                if (op.type === 'update') batch.update(op.ref, op.data);
+                else batch.delete(op.ref);
+              });
+              await batch.commit();
+            }
+
+            const dupIdSet = new Set(dupIds);
+            window.AppParties = (window.AppParties || [])
+              .filter(p => !dupIdSet.has(p.id))
+              .map(p => p.id === primary.id ? { ...p, name: mName, phone: mPhone, address: mAddr, openingBalance: mOpen, notes: mNotes } : p);
+
+            (window.AppTxns || []).slice().forEach(t => {
+              if (t && (t.partyId === primary.id || dupIdSet.has(t.partyId))) {
+                if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ ...t, partyId: primary.id, partyName: mName, partyPhone: mPhone });
+                else { t.partyId = primary.id; t.partyName = mName; t.partyPhone = mPhone; }
+              }
+            });
+
+            close();
+            renderParties();
+            showToast(`Clubbed ${chosen.length} customers (${movedCount} bills linked)`);
+            openPartyDetail(primary.id);
+          } catch {
+            btn.disabled = false;
+            btn.textContent = 'Merge into 1 Party';
+            showToast('Merge failed — check connection');
+          }
+        };
+      }
+
+      drawStep2();
+    }
+
+    renderStep1();
+  }
+
   function openPartyForm(party = null) {
     const isEdit = Boolean(party);
     const allowDelete = window.AppRoles
@@ -709,7 +1074,7 @@
       <form class="mod-body" id="party-form">
         <div class="field">
           <label for="pt-name">Customer Name *</label>
-          <input type="text" id="pt-name" data-caps="1" autocapitalize="characters" placeholder="E.G. RAJESH PATIL" value="${esc(caps(party?.name || ''))}" required />
+          <input type="text" id="pt-name" class="p-mod-input" data-caps="1" autocapitalize="characters" placeholder="E.G. RAJESH PATIL" value="${esc(caps(party?.name || ''))}" required />
         </div>
         <div class="field">
           <label for="pt-phone">Phone Number</label>
@@ -717,7 +1082,7 @@
         </div>
         <div class="field">
           <label for="pt-addr">Flat / Wing &amp; Society</label>
-          <input type="text" id="pt-addr" data-caps="1" autocapitalize="characters" placeholder="E.G. A-402, PRIDE WORLD CITY" value="${esc(caps(party?.address || ''))}" />
+          <input type="text" id="pt-addr" class="p-mod-input" data-caps="1" autocapitalize="characters" placeholder="E.G. A-402, PRIDE WORLD CITY" value="${esc(caps(party?.address || ''))}" />
         </div>
         <div class="field">
           <label for="pt-open">Opening Balance (₹)</label>
@@ -726,7 +1091,7 @@
         </div>
         <div class="field">
           <label for="pt-notes">Notes (Optional)</label>
-          <input type="text" id="pt-notes" data-caps="1" autocapitalize="characters" placeholder="E.G. STARCH SHIRTS, PICKUP TUE/FRI" value="${esc(caps(party?.notes || ''))}" />
+          <input type="text" id="pt-notes" class="p-mod-input" data-caps="1" autocapitalize="characters" placeholder="E.G. STARCH SHIRTS, PICKUP TUE/FRI" value="${esc(caps(party?.notes || ''))}" />
         </div>
         <div class="mod-actions">
           ${isEdit && allowDelete ? '<button type="button" class="btn-danger" id="pt-del-btn">Delete</button>' : ''}
@@ -746,18 +1111,46 @@
     if (isEdit && allowDelete) {
       document.getElementById('pt-del-btn').onclick = async () => {
         if (!AppDB.requireOnline()) return;
+        const delBtn = document.getElementById('pt-del-btn');
         const bal = window.getPartyBalance(party.id);
         const nm = caps(party.name);
-        const msg = Math.abs(bal) > 0.01
-          ? `Delete "${nm}"? They still have a balance of ${fmtRs(bal)}.`
-          : `Delete "${nm}"?`;
-        if (!confirm(msg)) return;
+        const localLinked = getPartyTxns(party.id);
+        const balTxt = Math.abs(bal) > 0.01 ? `\nCurrent Balance: ${fmtRs(bal)}` : '';
+        const billTxt = localLinked.length > 0
+          ? `\n\nThis will also permanently delete all ${localLinked.length} linked bill(s) & payment(s) for this customer.`
+          : '';
+        if (!confirm(`Delete "${nm}"?${balTxt}${billTxt}`)) return;
+
+        delBtn.disabled = true;
+        delBtn.textContent = 'Deleting...';
         try {
-          await AppDB.collections.parties.doc(party.id).delete();
+          const snap = await AppDB.collections.txns.where('partyId', '==', party.id).get();
+          const txnDocs = snap.docs || [];
+          const removedIds = new Set(txnDocs.map(d => d.id));
+
+          const refs = txnDocs.map(d => d.ref);
+          refs.push(AppDB.collections.parties.doc(party.id));
+          for (let i = 0; i < refs.length; i += 350) {
+            const batch = AppDB.db.batch();
+            refs.slice(i, i + 350).forEach(r => batch.delete(r));
+            await batch.commit();
+          }
+
+          localLinked.forEach(t => removedIds.add(t.id));
+          if (AppDB.txnsSync) {
+            removedIds.forEach(id => AppDB.txnsSync.removeLocal(id));
+          } else {
+            window.AppTxns = (window.AppTxns || []).filter(t => !removedIds.has(t.id));
+          }
+          window.AppParties = (window.AppParties || []).filter(p => p.id !== party.id);
+
           activePartyId = null;
           AppActions.closeScreen();
-          showToast('Party deleted');
+          renderParties();
+          showToast(txnDocs.length ? `Deleted "${nm}" & ${txnDocs.length} linked bill(s)` : 'Party deleted');
         } catch {
+          delBtn.disabled = false;
+          delBtn.textContent = 'Delete';
           showToast('Failed to delete party');
         }
       };
@@ -781,7 +1174,10 @@
         const data = { name, phone, address, openingBalance, notes, updatedAt: AppDB.serverTimestamp() };
         if (isEdit) {
           await AppDB.collections.parties.doc(party.id).update(data);
-          // Propagate updated customer name/phone to all their bills so Home cards update immediately
+          const pIdx = (window.AppParties || []).findIndex(p => p.id === party.id);
+          if (pIdx >= 0) {
+            window.AppParties[pIdx] = { ...window.AppParties[pIdx], name, phone, address, openingBalance, notes };
+          }
           const oldName = caps(party.name || '').trim();
           const oldPhone = String(party.phone || '').trim();
           if (name !== oldName || phone !== oldPhone) {
@@ -798,15 +1194,15 @@
                 });
                 await batch.commit();
               }
-              if (AppDB.txnsSync) {
-                window.AppTxns.forEach(t => {
-                  if (t && t.partyId === party.id) {
-                    AppDB.txnsSync.upsertLocal({ ...t, partyName: name, partyPhone: phone });
-                  }
-                });
-              }
+              (window.AppTxns || []).slice().forEach(t => {
+                if (t && (t.partyId === party.id || (!t.partyId && caps(t.partyName || '').trim() === oldName))) {
+                  if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ ...t, partyId: party.id, partyName: name, partyPhone: phone });
+                  else { t.partyName = name; t.partyPhone = phone; }
+                }
+              });
             } catch {}
           }
+          renderParties();
           showToast('Party & bills updated');
           openPartyDetail(party.id);
         } else {

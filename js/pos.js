@@ -402,15 +402,15 @@
         border: 1.5px solid #E11D48 !important; background: #FFF1F2 !important;
       }
       .txn-card {
-        cursor: pointer; padding: 13px 14px; margin-bottom: 10px;
+        cursor: pointer; padding: 10px 13px; margin-bottom: 8px;
         background: #FFFFFF !important;
         border: 1px solid #E6EEF5 !important;
-        border-radius: 16px !important;
+        border-radius: 15px !important;
         box-shadow: 0 2px 8px rgba(13, 43, 78, 0.04) !important;
         transition: transform 0.12s ease, box-shadow 0.15s ease;
       }
       .txn-card:active { transform: scale(0.99); }
-      body.ui-compact-cards .txn-card.txn-ref { padding: 10px 12px; margin-bottom: 8px; }
+      body.ui-compact-cards .txn-card.txn-ref { padding: 8px 11px; margin-bottom: 7px; }
 
       /* Bill Card Style Mode 1: Minimal White (Default — Reference 49724.png) */
       body.ui-card-white .txn-card.st-paid,
@@ -474,21 +474,22 @@
       }
       .txn-ref-pill-row {
         display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-        margin-top: 6px; margin-bottom: 10px;
+        margin-top: 3px; margin-bottom: 6px;
       }
-      body.ui-compact-cards .txn-ref-pill-row { margin-top: 4px; margin-bottom: 7px; }
+      body.ui-compact-cards .txn-ref-pill-row { margin-top: 2px; margin-bottom: 4px; }
       .txn-ref-foot {
-        display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
+        display: grid; grid-template-columns: 1fr auto; align-items: flex-end; gap: 8px;
       }
       .txn-ref-amts {
-        display: flex; align-items: flex-end; gap: 22px; min-width: 0;
+        display: grid; grid-template-columns: minmax(82px, 1fr) minmax(88px, 1.15fr); align-items: flex-end; gap: 8px; min-width: 0;
       }
+      .txn-ref-bal-col { text-align: center; }
       .txn-ref-amt-col small {
-        display: block; font-size: 11px; font-weight: 500; color: #64748B; line-height: 1.2;
+        display: block; font-size: 10.5px; font-weight: 500; color: #64748B; line-height: 1.15;
       }
       .txn-ref-amt-col strong {
-        display: block; font-size: 15px; font-weight: 700; color: var(--brand-navy, #0D2B4E);
-        margin-top: 2px; white-space: nowrap;
+        display: block; font-size: 14.5px; font-weight: 700; color: var(--brand-navy, #0D2B4E);
+        margin-top: 1px; white-space: nowrap;
       }
       body.ui-hide-paid-bal .txn-card.st-paid .txn-ref-bal-col { display: none !important; }
 
@@ -4617,7 +4618,7 @@
         return `
           <article class="card txn-card" data-action="open-txn" data-id="${esc(t.id)}">
             <div class="txn-top">
-              <div class="txn-party">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
+              <div class="txn-party">${esc(caps(((t.partyId && window.AppParties.find(p => p.id === t.partyId)) || {}).name || t.partyName || 'CUSTOMER'))}</div>
               <div class="txn-amt pay">+ ${fmtRs(t.amount || 0)}</div>
             </div>
             <div class="txn-mid">
@@ -4688,7 +4689,7 @@
       return `
         <article class="card txn-card txn-ref ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
           <div class="txn-ref-head">
-            <div class="txn-ref-name">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
+            <div class="txn-ref-name">${esc(caps(((t.partyId && window.AppParties.find(p => p.id === t.partyId)) || {}).name || t.partyName || 'CUSTOMER'))}</div>
             <div class="txn-ref-meta">
               ${(tokDisplay || outBadge) ? `<div class="txn-ref-tok">${tokDisplay}${outBadge}</div>` : ''}
               <div class="txn-ref-date">${fmtDate(ymd)}</div>
