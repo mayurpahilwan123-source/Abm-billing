@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="style.css?v=6" />
   <style>
     #trk-leaflet-map .leaflet-marker-icon { transition: transform 0.65s linear; }
+    #trk-leaflet-map .leaflet-tile-pane { filter: grayscale(92%) brightness(1.06) contrast(0.92); }
     .trk-map-shell {
       position: relative; width: 100%; border-radius: 14px; overflow: hidden;
       border: 1px solid #E2E8F0; margin-bottom: 10px; background: #F1F5F9;
@@ -669,10 +670,10 @@
   <script src="js/app.js?v=3"></script>
   <script src="js/items.js?v=2"></script>
   <script src="js/ui-polish.js?v=6"></script>
-  <script src="js/customers.js?v=6"></script>
+  <script src="js/customers.js?v=7"></script>
   <script src="js/roles.js?v=2"></script>
   <script src="js/settings.js?v=6"></script>
-  <script src="js/pos.js?v=6"></script>
+  <script src="js/pos.js?v=7"></script>
   <script src="js/expenses.js?v=1"></script>
   <script src="js/dashboard.js?v=6"></script>
   <script src="js/reports.js?v=2"></script>
@@ -842,13 +843,86 @@
       return id;
     }
 
-    function setRiderGpsLabel(txt) {
+    function setRiderGpsLabel(txt, clickableOpenSettings = false) {
       const el = document.getElementById('trk-rider-gps-status');
-      if (el) el.textContent = txt;
+      if (!el) return;
+      el.textContent = txt;
+      if (clickableOpenSettings) {
+        el.style.color = '#BE123C';
+        el.style.textDecoration = 'underline';
+        el.style.cursor = 'pointer';
+        el.onclick = () => {
+          const bg = getBgGeo();
+          if (bg && typeof bg.openSettings === 'function') {
+            bg.openSettings().catch(() => {});
+          } else {
+            showToast('Enable Location in Phone Settings → Apps → ProLaundrywala');
+          }
+        };
+      } else {
+        el.style.color = '#0d9488';
+        el.style.textDecoration = 'none';
+        el.style.cursor = 'default';
+        el.onclick = null;
+      }
     }
 
     function getBgGeo() {
       return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation) || null;
+    }
+
+    let locPermPrompted = false;
+    async function requestRiderLocationPermissionOnce() {
+      if (!canActAsRider() || locPermPrompted) return;
+      locPermPrompted = true;
+
+      // 1) Native APK: trigger Android Location permission dialog on login via BackgroundGeolocation,
+      // then immediately remove the watcher so GPS returns to 0-battery Standby until Owner opens Map.
+      const bg = getBgGeo();
+      if (bg && typeof bg.addWatcher === 'function') {
+        let tempId = null;
+        let cleaned = false;
+        const cleanup = async () => {
+          if (cleaned) return;
+          cleaned = true;
+          if (tempId) {
+            const idToRm = tempId;
+            tempId = null;
+            try { await bg.removeWatcher({ id: idToRm }); } catch {}
+          }
+        };
+        try {
+          tempId = await bg.addWatcher({
+            backgroundMessage: 'Location permission check',
+            backgroundTitle: 'ProLaundrywala',
+            requestPermissions: true,
+            stale: true,
+            distanceFilter: 100
+          }, (loc, err) => {
+            if (err && err.code === 'NOT_AUTHORIZED') {
+              setRiderGpsLabel('📍 Allow Location (Tap)', true);
+            } else if (loc && !trkState.gpsActive) {
+              setRiderGpsLabel('📍 GPS: Standby', false);
+            }
+            cleanup();
+          });
+          setTimeout(cleanup, 3500);
+          return;
+        } catch {
+          cleanup();
+        }
+      }
+
+      // 2) WebView / Browser fallback: trigger browser location prompt once on login
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          () => { if (!trkState.gpsActive) setRiderGpsLabel('📍 GPS: Standby', false); },
+          (err) => {
+            if (err && err.code === 1) setRiderGpsLabel('📍 Allow Location (Tap)', true);
+          },
+          { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
+        );
+      }
     }
 
     async function writeRiderCoords(lat, lng, accuracy) {
@@ -915,7 +989,7 @@
         (pos) => writeRiderCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
         (err) => {
           if (err && err.code === 1) {
-            setRiderGpsLabel('📍 Allow Location Permission');
+            setRiderGpsLabel('📍 Allow Location (Tap)', true);
             return;
           }
           navigator.geolocation.getCurrentPosition(
@@ -945,7 +1019,7 @@
             distanceFilter: 0
           }, (loc, err) => {
             if (err) {
-              if (err.code === 'NOT_AUTHORIZED') setRiderGpsLabel('📍 Allow Location Permission');
+              if (err.code === 'NOT_AUTHORIZED') setRiderGpsLabel('📍 Allow Location (Tap)', true);
               return;
             }
             if (!loc || !trkState.gpsActive || Date.now() > trkState.gpsExpiresAt) return;
@@ -1163,7 +1237,7 @@
         const typeCls = s.type === 'DROP' ? 'type-drop' : (s.type === 'BOTH' ? 'type-both' : '');
         const badgeCls = s.type === 'DROP' ? 'drop' : (s.type === 'BOTH' ? 'both' : 'pick');
         const dueAmt = round2(s.pendingBalance || 0);
-        const addrTxt = [s.address, s.area].filter(Boolean).join(' • ');
+        const addrTxt = (s.address && s.area && s.address.toUpperCase().includes(s.area.toUpperCase())) ? s.address : [s.address, s.area].filter(Boolean).join(' • ');
         const mapQ = encodeURIComponent((s.area || s.address || s.customerName || '') + ', Pimpri-Chinchwad');
         const mapHref = s.mapsUrl && /^https?:\/\//i.test(s.mapsUrl)
           ? s.mapsUrl
@@ -1214,10 +1288,15 @@
       onRoleChange(userObj) {
         ensureStopsListener();
         renderTracker();
-        if (userObj && (userObj.role === 'Rider' || (userObj.role === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'))))) syncRiderGps();
-        else stopRiderGps();
+        if (canActAsRider()) {
+          requestRiderLocationPermissionOnce();
+          syncRiderGps();
+        } else {
+          stopRiderGps();
+        }
       },
       onLogout() {
+        locPermPrompted = false;
         stopRiderGps();
       },
       onTabOpen() {
@@ -1470,7 +1549,13 @@
             .sort((a, b) => (Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0)));
           trkState.lastRidersSnap = riders;
           this.renderGpsRiders(riders, false);
-        }, () => {});
+        }, (err) => {
+          const listEl = document.getElementById('trk-gps-riders');
+          const msg = (err && err.code === 'resource-exhausted')
+            ? 'Firebase daily free quota reached — resets at 1:30 PM IST.'
+            : ('GPS sync error: ' + ((err && err.code) || 'check internet'));
+          if (listEl) listEl.innerHTML = `<p style="font-size:12px;color:#BE123C;font-weight:600;text-align:center;padding:8px 0;">${esc(msg)}</p>`;
+        });
       },
       closeGpsModal() {
         const modal = document.getElementById('trk-gps-modal');
@@ -1653,10 +1738,9 @@
         if (mapEl && window.L) {
           if (!trkState.leafletMap) {
             trkState.leafletMap = L.map(mapEl, { zoomControl: false, attributionControl: false }).setView([18.66, 73.90], 14);
-            // Clean light-grey CartoDB Positron minimal map tiles (Zomato/Swiggy aesthetic)
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-              subdomains: 'abcd',
-              maxZoom: 20
+            // 100% Free OpenStreetMap tiles (zero API key ever) + CSS grayscale filter for clean light-grey look
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19
             }).addTo(trkState.leafletMap);
           }
 
