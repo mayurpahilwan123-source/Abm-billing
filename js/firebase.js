@@ -11,11 +11,18 @@ const firebaseConfig = {
 const fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
-// Enable IndexedDB offline persistence safely so repeated opens read far fewer docs
+// Enable IndexedDB offline persistence safely (with single-tab fallback for Android WebView)
+window.__fsCacheStatus = 'pending';
 if (typeof db.enablePersistence === 'function') {
-  db.enablePersistence({ synchronizeTabs: true }).catch(() => {
-    // Safely ignore in private browsing / unsupported WebView / multi-tab conflicts
-  });
+  db.enablePersistence({ synchronizeTabs: true })
+    .then(() => { window.__fsCacheStatus = 'ok-multi'; })
+    .catch(() => {
+      db.enablePersistence()
+        .then(() => { window.__fsCacheStatus = 'ok-single'; })
+        .catch((err) => {
+          window.__fsCacheStatus = 'failed:' + ((err && err.code) || 'unknown');
+        });
+    });
 }
 
 function _pad2(n) { return String(n).padStart(2, '0'); }

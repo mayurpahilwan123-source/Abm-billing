@@ -781,7 +781,33 @@
         const data = { name, phone, address, openingBalance, notes, updatedAt: AppDB.serverTimestamp() };
         if (isEdit) {
           await AppDB.collections.parties.doc(party.id).update(data);
-          showToast('Party updated');
+          // Propagate updated customer name/phone to all their bills so Home cards update immediately
+          const oldName = caps(party.name || '').trim();
+          const oldPhone = String(party.phone || '').trim();
+          if (name !== oldName || phone !== oldPhone) {
+            try {
+              const snap = await AppDB.collections.txns.where('partyId', '==', party.id).get();
+              const docsToUpd = snap.docs.filter(d => {
+                const td = d.data() || {};
+                return caps(td.partyName || '').trim() !== name || String(td.partyPhone || '').trim() !== phone;
+              });
+              for (let i = 0; i < docsToUpd.length; i += 350) {
+                const batch = AppDB.db.batch();
+                docsToUpd.slice(i, i + 350).forEach(d => {
+                  batch.update(d.ref, { partyName: name, partyPhone: phone, updatedAt: AppDB.serverTimestamp() });
+                });
+                await batch.commit();
+              }
+              if (AppDB.txnsSync) {
+                window.AppTxns.forEach(t => {
+                  if (t && t.partyId === party.id) {
+                    AppDB.txnsSync.upsertLocal({ ...t, partyName: name, partyPhone: phone });
+                  }
+                });
+              }
+            } catch {}
+          }
+          showToast('Party & bills updated');
           openPartyDetail(party.id);
         } else {
           data.createdAt = AppDB.serverTimestamp();

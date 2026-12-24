@@ -33,7 +33,7 @@
     syncing: false,
     probeDone: false,
     unsubDispatch: null,
-    activeTab: 'dispatch',
+    activeTab: 'contacts',
     modalOpen: false
   };
 
@@ -73,10 +73,10 @@
     return caps(name).replace(/\s+/g, ' ').trim();
   }
   function hasAvmPrefix(name) {
-    return /^AVM[\s._-]+\S/i.test(String(name || '').trim());
+    return /^AVM(?:[\s._-]+C)?[\s._-]+\S/i.test(String(name || '').trim());
   }
   function stripAvmPrefix(name) {
-    return caps(String(name || '').trim().replace(/^AVM[\s._-]+/i, '')).replace(/\s+/g, ' ').trim();
+    return caps(String(name || '').trim().replace(/^AVM(?:[\s._-]+C)?[\s._-]+/i, '')).replace(/\s+/g, ' ').trim();
   }
   function safeDocIdPart(id) {
     return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 90);
@@ -182,7 +182,7 @@
       .ie-entry-btn:active { transform: scale(0.95); }
 
       .ie-tabs {
-        display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 12px;
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 12px;
       }
       .ie-tab {
         height: 36px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
@@ -422,8 +422,19 @@
         from { transform: rotate(0deg); }
         to { transform: rotate(360deg); }
       }
+      #tab-home .role-strip {
+        position: relative !important;
+        justify-content: center !important;
+        text-align: center !important;
+        padding-left: 38px !important;
+        padding-right: 38px !important;
+      }
       .ie-home-sync-btn {
-        margin-left: auto;
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+        margin-left: 0;
         width: 28px;
         height: 28px;
         padding: 0;
@@ -439,7 +450,7 @@
         box-shadow: 0 1px 4px rgba(6,44,84,0.06);
         transition: transform 0.12s ease, background 0.14s ease;
       }
-      .ie-home-sync-btn:active { transform: scale(0.9); background: #E0F7FA; }
+      .ie-home-sync-btn:active { transform: translateY(-50%) scale(0.9); background: #E0F7FA; }
       .ie-home-sync-btn svg {
         width: 15px;
         height: 15px;
@@ -832,7 +843,38 @@
     }
   }
 
+  // On-demand Dispatch fetch (replaces live onSnapshot to save ~3,500+ Firestore reads on every app open)
+  async function fetchDispatchDocsOnce(path) {
+    const targetPath = path || state.dispatchPath;
+    state.dispatchError = '';
+    if (!isValidCollectionPath(targetPath)) {
+      state.dispatchError = 'Invalid collection path (must have odd segments)';
+      state.dispatchLoaded = true;
+      state.dispatchDocs = [];
+      return [];
+    }
+    if (!navigator.onLine) return state.dispatchDocs;
+    try {
+      const snap = await AppDB.db.collection(targetPath).get();
+      const list = [];
+      snap.docs.forEach(d => {
+        const parsed = extractDispatchCustomer(d.id, d.data());
+        if (parsed) list.push(parsed);
+      });
+      state.dispatchDocs = list;
+      state.dispatchLoaded = true;
+      state.dispatchError = '';
+      updateEntryBadges();
+      return list;
+    } catch (err) {
+      state.dispatchLoaded = true;
+      state.dispatchError = (err && err.message) ? err.message : 'Could not read Dispatch path';
+      return [];
+    }
+  }
+
   function attachDispatchListener(path) {
+    // No live listener attached on startup — Dispatch is fetched on-demand when user taps Sync.
     if (state.unsubDispatch) {
       try { state.unsubDispatch(); } catch {}
       state.unsubDispatch = null;
@@ -842,37 +884,6 @@
       state.dispatchError = 'Invalid collection path (must have odd segments)';
       state.dispatchLoaded = true;
       state.dispatchDocs = [];
-      if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
-      return;
-    }
-    try {
-      state.unsubDispatch = AppDB.db.collection(path).onSnapshot((snap) => {
-        const list = [];
-        snap.docs.forEach(d => {
-          const parsed = extractDispatchCustomer(d.id, d.data());
-          if (parsed) list.push(parsed);
-        });
-        state.dispatchDocs = list;
-        state.dispatchLoaded = true;
-        state.dispatchError = '';
-
-        if (!list.length && !state.probeDone) {
-          probeDispatchPath();
-        }
-        updateEntryBadges();
-        if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
-        if (state.autoSync && list.length) {
-          syncDispatchNow({ manual: false });
-        }
-      }, (err) => {
-        state.dispatchLoaded = true;
-        state.dispatchError = (err && err.message) ? err.message : 'Could not read Dispatch path';
-        if (!state.probeDone) probeDispatchPath();
-        if (state.modalOpen && state.activeTab === 'dispatch') renderActiveTab();
-      });
-    } catch (err) {
-      state.dispatchLoaded = true;
-      state.dispatchError = (err && err.message) ? err.message : 'Invalid path';
     }
   }
 
@@ -1532,12 +1543,12 @@
   let vyaparState = null;
   let itemsCsvState = null;
 
-  function openSyncScreen(startTab = 'dispatch') {
+  function openSyncScreen(startTab = 'contacts') {
     if (!canImportExport()) {
       toast('Owner access only');
       return;
     }
-    state.activeTab = startTab;
+    state.activeTab = (startTab === 'dispatch' ? 'contacts' : startTab);
     state.modalOpen = true;
 
     AppActions.openScreen(`
@@ -1547,7 +1558,6 @@
       </div>
       <div class="mod-body" style="padding-bottom:44px;">
         <div class="ie-tabs" id="ie-tabs">
-          <button type="button" class="ie-tab" data-iet="dispatch">Firebase</button>
           <button type="button" class="ie-tab" data-iet="contacts">Contacts</button>
           <button type="button" class="ie-tab" data-iet="vyapar">Vyapar</button>
           <button type="button" class="ie-tab" data-iet="items">Items</button>
@@ -1647,6 +1657,7 @@
     host.querySelector('#ie-sync-now').onclick = async () => {
       const btn = host.querySelector('#ie-sync-now');
       btn.disabled = true; btn.textContent = 'Syncing...';
+      await fetchDispatchDocsOnce(state.dispatchPath);
       await syncDispatchNow({ manual: true, forceReset: false });
       await pushBillingPartiesToDispatch({ manual: true });
       btn.disabled = false; btn.textContent = 'Sync Both Ways';
@@ -1657,6 +1668,7 @@
       if (!confirm('Re-check all Dispatch customers and pull back any missing ones (duplicates by phone/name will still be skipped)?')) return;
       const btn = host.querySelector('#ie-sync-force');
       btn.disabled = true; btn.textContent = 'Syncing...';
+      await fetchDispatchDocsOnce(state.dispatchPath);
       await syncDispatchNow({ manual: true, forceReset: true });
       btn.disabled = false; btn.textContent = 'Re-sync Missing';
       renderDispatchTab(host);
@@ -1705,6 +1717,17 @@
         <input type="file" id="ie-vcf-input" class="ie-file-input" accept=".vcf,text/vcard,text/x-vcard" />
         <input type="file" id="ie-pcsv-input" class="ie-file-input" accept=".csv,text/csv" />
         <div class="ie-progress" id="ie-ct-progress"></div>
+      </div>
+
+      <div class="ie-card">
+        <h4>Clean "AVM" / "AVM C" Prefix from Existing Data</h4>
+        <p class="ie-muted">Removes leading <strong>AVM</strong> or <strong>AVM C</strong> from all existing customers and bills (e.g. <code>AVM C SHUBHAM MO</code> → <code>SHUBHAM MO</code>).</p>
+        <div class="ie-kpis" style="grid-template-columns:1fr 1fr;">
+          <div class="ie-kpi"><small>Customers with AVM</small><strong>${(window.AppParties || []).filter(p => hasAvmPrefix(p.name)).length}</strong></div>
+          <div class="ie-kpi"><small>Loaded Bills with AVM</small><strong>${(window.AppTxns || []).filter(t => hasAvmPrefix(t.partyName)).length}</strong></div>
+        </div>
+        <button type="button" class="ie-btn navy full" id="ie-clean-avm-btn">Remove AVM / AVM C Prefix Now</button>
+        <div class="ie-progress" id="ie-avm-progress"></div>
       </div>
 
       ${pendingContacts.length ? `
@@ -1777,6 +1800,71 @@
       contactStripAvm = Boolean(e.target.checked);
       if (lastRawContacts.length) stageContacts(lastRawContacts, false);
     };
+
+    const cleanAvmBtn = host.querySelector('#ie-clean-avm-btn');
+    if (cleanAvmBtn) {
+      cleanAvmBtn.onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        const prog = host.querySelector('#ie-avm-progress');
+        cleanAvmBtn.disabled = true;
+        cleanAvmBtn.textContent = 'Scanning...';
+        try {
+          const [pSnap, tSnap] = await Promise.all([
+            AppDB.collections.parties.get(),
+            AppDB.collections.txns.get()
+          ]);
+          const ops = [];
+          let pCnt = 0;
+          let tCnt = 0;
+          pSnap.docs.forEach(d => {
+            const nm = (d.data() && d.data().name) || '';
+            if (hasAvmPrefix(nm)) {
+              const cleaned = stripAvmPrefix(nm);
+              if (cleaned && cleaned !== caps(nm).trim()) {
+                ops.push({ ref: d.ref, data: { name: cleaned, updatedAt: AppDB.serverTimestamp() } });
+                pCnt++;
+              }
+            }
+          });
+          tSnap.docs.forEach(d => {
+            const nm = (d.data() && d.data().partyName) || '';
+            if (hasAvmPrefix(nm)) {
+              const cleaned = stripAvmPrefix(nm);
+              if (cleaned && cleaned !== caps(nm).trim()) {
+                ops.push({ ref: d.ref, data: { partyName: cleaned, updatedAt: AppDB.serverTimestamp() } });
+                tCnt++;
+              }
+            }
+          });
+          if (!ops.length) {
+            toast('No AVM / AVM C prefixes found!');
+            cleanAvmBtn.disabled = false;
+            cleanAvmBtn.textContent = 'Remove AVM / AVM C Prefix Now';
+            return;
+          }
+          if (!confirm(`Remove "AVM" / "AVM C" prefix from ${pCnt} customer(s) and ${tCnt} bill(s)?`)) {
+            cleanAvmBtn.disabled = false;
+            cleanAvmBtn.textContent = 'Remove AVM / AVM C Prefix Now';
+            return;
+          }
+          let done = 0;
+          for (let i = 0; i < ops.length; i += 350) {
+            const chunk = ops.slice(i, i + 350);
+            const batch = AppDB.db.batch();
+            chunk.forEach(op => batch.update(op.ref, op.data));
+            await batch.commit();
+            done += chunk.length;
+            if (prog) prog.textContent = `Cleaned ${done} / ${ops.length}...`;
+          }
+          toast(`Cleaned ${pCnt} customers & ${tCnt} bills!`);
+          renderContactsTab(host);
+        } catch {
+          toast('Cleanup failed — check connection');
+          cleanAvmBtn.disabled = false;
+          cleanAvmBtn.textContent = 'Remove AVM / AVM C Prefix Now';
+        }
+      };
+    }
 
     const pickBtn = host.querySelector('#ie-pick-contacts');
     if (pickBtn && pickerSupported) {
@@ -3336,7 +3424,7 @@
       card.innerHTML = `
         <div>
           <strong style="font-size:14px;color:var(--brand-navy,#062C54);">Sync &amp; Bulk Import / Export</strong>
-          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Firebase Dispatch • Contacts • Vyapar CSV • Backups</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Phone Contacts • Vyapar CSV • Items • Backups</div>
         </div>
         <span style="font-size:18px;color:var(--brand-teal,#0097A7);font-weight:700;">›</span>
       `;
@@ -3371,47 +3459,10 @@
       }, 200);
     });
     obs.observe(appShell, { childList: true, subtree: true });
-    if (appShell.id === 'app-shell') {
-      const loginObs = new MutationObserver(() => {
-        if (state.autoSync && isOwner() && state.metaLoaded && state.partiesLoaded && state.dispatchLoaded && state.dispatchDocs.length) {
-          syncDispatchNow({ manual: false });
-        }
-        if (state.pushToDispatch && state.metaLoaded && state.partiesLoaded && state.dispatchLoaded) {
-          pushBillingPartiesToDispatch({ manual: false });
-        }
-      });
-      loginObs.observe(appShell, { attributes: true, attributeFilter: ['class', 'style'] });
-    }
+    // Single shared billing_parties collection: no background Dispatch sync needed.
   }
 
-  // Live Firestore listeners (using shared metaSync & partiesSync to avoid duplicate reads)
-  const onDispatchMetaDoc = (doc) => {
-    const d = doc.exists ? (doc.data() || {}) : {};
-    if (d.collectionPath && isValidCollectionPath(d.collectionPath)) {
-      const changed = d.collectionPath !== state.dispatchPath;
-      state.dispatchPath = d.collectionPath;
-      if (changed) attachDispatchListener(state.dispatchPath);
-    }
-    if (typeof d.autoSync === 'boolean') state.autoSync = d.autoSync;
-    if (typeof d.pushToDispatch === 'boolean') state.pushToDispatch = d.pushToDispatch;
-    if (Array.isArray(d.seenIds)) d.seenIds.forEach(id => state.seenIds.add(String(id)));
-    if (d.lastSyncedAt) state.lastSyncedAt = String(d.lastSyncedAt);
-    state.metaLoaded = true;
-    if (!state.unsubDispatch) attachDispatchListener(state.dispatchPath);
-    if (state.autoSync && state.dispatchLoaded && state.partiesLoaded && state.dispatchDocs.length) {
-      syncDispatchNow({ manual: false });
-    }
-    updateEntryBadges();
-  };
-  const onDispatchMetaErr = () => {
-    state.metaLoaded = true;
-    if (!state.unsubDispatch) attachDispatchListener(state.dispatchPath);
-  };
-  if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
-    AppDB.metaSync.onDoc('dispatch_sync', onDispatchMetaDoc, onDispatchMetaErr);
-  } else {
-    AppDB.collections.meta.doc('dispatch_sync').onSnapshot(onDispatchMetaDoc, onDispatchMetaErr);
-  }
+  // Shared billing_parties collection active — dispatch_sync meta listener removed to save reads.
 
   const onBackupInfoDoc = (doc) => {
     if (!doc.exists) return;
@@ -3487,19 +3538,10 @@
     if (btnEl && btnEl.classList.contains('is-spinning')) return;
     if (btnEl) btnEl.classList.add('is-spinning');
     try {
+      // Checks phonebook AVM contacts against local AppParties memory (0 Firestore reads).
+      // Only truly NEW contacts are written to billing_parties.
       const nativeRes = await syncNativeAvmContacts(true);
-      let dspAdded = 0;
-      let dspPushed = 0;
-      if (state.metaLoaded && state.partiesLoaded && state.dispatchLoaded) {
-        if (state.dispatchDocs.length) {
-          const r = await syncDispatchNow({ manual: false });
-          dspAdded = (r && r.added) || 0;
-        }
-        if (state.pushToDispatch) {
-          dspPushed = await pushBillingPartiesToDispatch({ manual: false });
-        }
-      }
-      if (!nativeRes.added && !dspAdded && !dspPushed) {
+      if (!nativeRes.added) {
         toast('Contacts up to date');
       }
     } finally {
@@ -3511,12 +3553,6 @@
     state.latestParties = Array.isArray(list) ? list.slice() : [];
     state.partiesLoaded = true;
     injectEntryButtons();
-    if (state.autoSync && state.metaLoaded && state.dispatchLoaded && state.dispatchDocs.length) {
-      syncDispatchNow({ manual: false });
-    }
-    if (state.pushToDispatch && state.metaLoaded && state.dispatchLoaded) {
-      pushBillingPartiesToDispatch({ manual: false });
-    }
     if (!nativeAutoSyncedOnce) {
       syncNativeAvmContacts(false);
     }
