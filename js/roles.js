@@ -3,13 +3,14 @@
   window.__rolesModuleLoaded = true;
 
   const AUTH_CACHE_KEY = 'avm_auth_config_v1';
+  const PER_USER_KEY = 'avm_per_user_perms_v1';
 
-  // Default Staff permissions (live overrides load from Firestore billing_meta/auth_config)
   const DEFAULT_STAFF_PERMS = {
-    // --- HIDDEN / BLOCKED FOR STAFF (Owner Only) ---
     viewDashboard: false,
     viewItemsTab: false,
     viewMenuTab: false,
+    viewTrackerTab: true,
+    riderModeEnabled: true,
     viewHeaderSettings: false,
     viewQuickLinks: false,
     viewTotalReceivable: false,
@@ -19,7 +20,6 @@
     importExport: false,
     manageItems: false,
 
-    // --- ALLOWED FOR STAFF (Biller & Customer Management) ---
     createTxn: true,
     editOwnTxn: true,
     editAnyTxn: true,
@@ -34,8 +34,8 @@
   };
 
   const STAFF_PERMS = { ...DEFAULT_STAFF_PERMS };
+  let PER_USER_OVERRIDES = {}; // { [USERNAME_UPPER]: { ...partialPerms } }
 
-  // Hydrate cached permission overrides immediately before Firestore replies
   try {
     const cached = JSON.parse(localStorage.getItem(AUTH_CACHE_KEY) || '{}') || {};
     if (cached && cached.staffPerms && typeof cached.staffPerms === 'object') {
@@ -43,10 +43,13 @@
         if (typeof cached.staffPerms[k] === 'boolean') STAFF_PERMS[k] = cached.staffPerms[k];
       });
     }
+    const uCached = JSON.parse(localStorage.getItem(PER_USER_KEY) || '{}') || {};
+    if (uCached && typeof uCached === 'object') {
+      PER_USER_OVERRIDES = uCached;
+    }
   } catch {}
 
   const ACTION_PERMS = {
-    // Reports
     'open-day-book': 'viewReports',
     'open-all-txns': 'viewReports',
     'open-pnl': 'viewReports',
@@ -56,14 +59,12 @@
     'open-sale-report': 'viewReports',
     'open-reports': 'viewReports',
 
-    // Settings
     'open-print-settings': 'viewHeaderSettings',
     'open-sms-settings': 'viewHeaderSettings',
     'txn-settings': 'viewHeaderSettings',
     'open-txn-settings': 'viewHeaderSettings',
     'open-settings': 'viewHeaderSettings',
 
-    // Import / Export
     'open-sync': 'importExport',
     'import-items': 'importExport',
     'export-items': 'importExport',
@@ -72,42 +73,67 @@
     'import-txns': 'importExport',
     'export-txns': 'importExport',
 
-    // Items / Rate List
     'item-details': 'manageItems',
     'add-new-item': 'manageItems',
     'edit-item': 'manageItems',
     'filter-items': 'viewItemsTab',
 
-    // Biller / Party actions (add-txn is now DC Lots — open to both Owner & Staff)
     'add-new-sale': 'createTxn',
     'add-sale': 'createTxn',
     'new-sale': 'createTxn',
     'add-new-party': 'createParty',
     'add-party': 'createParty',
 
-    // WhatsApp & Messaging
     'share-whatsapp': 'sendMessages',
     'send-bill': 'sendMessages',
     'send-reminder': 'sendMessages',
     'print-tags': 'printTags'
   };
 
+  function getUser() {
+    return window.AppUser || null;
+  }
+
   function getRole() {
-    return (window.AppUser && window.AppUser.role) || '';
+    return (getUser() && getUser().role) || '';
+  }
+
+  function getUsername() {
+    return String((getUser() && getUser().username) || '').trim().toUpperCase();
   }
 
   function isOwner() {
     return getRole() === 'Owner';
   }
 
-  function can(perm) {
+  function isRider() {
+    return getRole() === 'Rider';
+  }
+
+  function getEffectivePermsForUser(uname) {
+    const base = { ...STAFF_PERMS };
+    const key = String(uname || getUsername() || '').trim().toUpperCase();
+    if (key && PER_USER_OVERRIDES[key] && typeof PER_USER_OVERRIDES[key] === 'object') {
+      Object.keys(DEFAULT_STAFF_PERMS).forEach((k) => {
+        if (typeof PER_USER_OVERRIDES[key][k] === 'boolean') {
+          base[k] = PER_USER_OVERRIDES[key][k];
+        }
+      });
+    }
+    return base;
+  }
+
+  function can(perm, uname) {
     if (isOwner()) return true;
+    if (isRider()) return false;
     if (getRole() !== 'Staff') return false;
-    return Boolean(STAFF_PERMS[perm]);
+    const eff = getEffectivePermsForUser(uname);
+    return Boolean(eff[perm]);
   }
 
   function canEditTxn(txn) {
     if (isOwner()) return true;
+    if (isRider()) return false;
     if (getRole() !== 'Staff') return false;
     if (can('editAnyTxn')) return true;
     return Boolean(can('editOwnTxn') && txn && txn.createdBy === 'Staff');
@@ -117,7 +143,6 @@
     const s = document.createElement('style');
     s.id = 'roles-module-css';
     s.textContent = `
-      /* Fine-grained permission classes for Staff */
       body.role-staff-no-settings .role-perm-settings { display: none !important; }
       body.role-staff-no-ql .role-perm-ql,
       body.role-staff-no-ql [data-sheet="sheet-home-more"],
@@ -131,8 +156,15 @@
       body.role-staff-no-dashboard .nav-btn[data-tab="tab-dashboard"] { display: none !important; }
       body.role-staff-no-items .nav-btn[data-tab="tab-items"] { display: none !important; }
       body.role-staff-no-menu .nav-btn[data-tab="tab-menu"] { display: none !important; }
-      body.role-single-tab nav,
-      body.role-single-tab .bottom-nav { display: none !important; }
+      body.role-staff-no-tracker .nav-btn[data-tab="tab-tracker"] { display: none !important; }
+
+      /* Rider role: ONLY Tracker tab is accessible; Home/Dashboard/Items/Menu & header settings hidden */
+      body.role-rider .nav-btn[data-tab="tab-home"],
+      body.role-rider .nav-btn[data-tab="tab-dashboard"],
+      body.role-rider .nav-btn[data-tab="tab-items"],
+      body.role-rider .nav-btn[data-tab="tab-menu"],
+      body.role-rider .role-perm-settings,
+      body.role-rider .fab-btn { display: none !important; }
 
       body.role-staff-no-total #p-total-due,
       body.role-staff-no-total .p-sum-label,
@@ -163,12 +195,8 @@
       body.role-staff-no-stmt .stmt-box { display: none !important; }
       body.role-staff-no-print .pt-btn-tag-action { display: none !important; }
 
-      /* Strict Owner-only elements (like Settings card itself) */
-      body.role-staff .owner-only { display: none !important; }
-
-      body.role-single-tab #customers-root,
-      body.role-single-tab #pos-root,
-      body.role-single-tab #tab-home { padding-bottom: 96px !important; }
+      body.role-staff .owner-only,
+      body.role-rider .owner-only { display: none !important; }
     `;
     document.head.appendChild(s);
   }
@@ -199,14 +227,6 @@
         btn.classList.add('role-perm-settings');
       });
     }
-
-    document.querySelectorAll('#tab-home .ql-heading-enhanced, #tab-home h2, #tab-home h3, #tab-home h4, #tab-home .card-title').forEach((el) => {
-      if (!el.textContent || !el.textContent.toLowerCase().includes('quick links')) return;
-      const card = el.closest('.card');
-      if (card && card.id !== 'tab-home' && !card.querySelector('#party-list') && card.querySelectorAll('button').length <= 6) {
-        card.classList.add('role-perm-ql');
-      }
-    });
   }
 
   function applyRoleUI() {
@@ -216,9 +236,11 @@
     const clsList = [
       'role-owner',
       'role-staff',
+      'role-rider',
       'role-staff-no-dashboard',
       'role-staff-no-items',
       'role-staff-no-menu',
+      'role-staff-no-tracker',
       'role-staff-no-settings',
       'role-staff-no-ql',
       'role-staff-no-import',
@@ -241,12 +263,22 @@
       body.classList.add('role-owner');
       return;
     }
+    if (role === 'Rider') {
+      body.classList.add('role-rider');
+      const activeTab = document.querySelector('.tab-view.active');
+      if (!activeTab || activeTab.id !== 'tab-tracker') {
+        const trkBtn = document.querySelector('.nav-btn[data-tab="tab-tracker"]');
+        if (trkBtn) trkBtn.click();
+      }
+      return;
+    }
     if (role !== 'Staff') return;
 
     body.classList.add('role-staff');
     if (!can('viewDashboard')) body.classList.add('role-staff-no-dashboard');
     if (!can('viewItemsTab')) body.classList.add('role-staff-no-items');
     if (!can('viewMenuTab')) body.classList.add('role-staff-no-menu');
+    if (!can('viewTrackerTab')) body.classList.add('role-staff-no-tracker');
     if (!can('viewHeaderSettings')) body.classList.add('role-staff-no-settings');
     if (!can('viewQuickLinks')) body.classList.add('role-staff-no-ql');
     if (!can('importExport')) body.classList.add('role-staff-no-import');
@@ -260,29 +292,33 @@
     if (!can('viewPartyDues')) body.classList.add('role-staff-no-dues');
     if (!can('viewPartyStatement')) body.classList.add('role-staff-no-stmt');
     if (!can('printTags')) body.classList.add('role-staff-no-print');
-
-    const visibleTabs = 1 + (can('viewDashboard') ? 1 : 0) + (can('viewItemsTab') ? 1 : 0) + (can('viewMenuTab') ? 1 : 0);
-    if (visibleTabs <= 1) body.classList.add('role-single-tab');
-
-    const activeTab = document.querySelector('.tab-view.active');
-    if (activeTab && activeTab.id !== 'tab-home') {
-      const blocked =
-        (activeTab.id === 'tab-dashboard' && !can('viewDashboard')) ||
-        (activeTab.id === 'tab-items' && !can('viewItemsTab')) ||
-        (activeTab.id === 'tab-menu' && !can('viewMenuTab'));
-      if (blocked) {
-        const homeBtn = document.querySelector('.nav-btn[data-tab="tab-home"]');
-        if (homeBtn) homeBtn.click();
-      }
-    }
   }
 
-  function applyPermsOverride(permsObj) {
-    if (!permsObj || typeof permsObj !== 'object') return;
-    Object.keys(DEFAULT_STAFF_PERMS).forEach((k) => {
-      if (typeof permsObj[k] === 'boolean') STAFF_PERMS[k] = permsObj[k];
-      else STAFF_PERMS[k] = DEFAULT_STAFF_PERMS[k];
-    });
+  function applyPermsOverride(permsObj, perUserMap) {
+    if (permsObj && typeof permsObj === 'object') {
+      Object.keys(DEFAULT_STAFF_PERMS).forEach((k) => {
+        if (typeof permsObj[k] === 'boolean') STAFF_PERMS[k] = permsObj[k];
+        else STAFF_PERMS[k] = DEFAULT_STAFF_PERMS[k];
+      });
+    }
+    if (perUserMap && typeof perUserMap === 'object') {
+      PER_USER_OVERRIDES = perUserMap;
+    }
+    applyRoleUI();
+  }
+
+  function setStaffUserPerm(uname, permKey, val) {
+    const key = String(uname || '').trim().toUpperCase();
+    if (!key || !permKey) return;
+    if (!PER_USER_OVERRIDES[key]) PER_USER_OVERRIDES[key] = {};
+    PER_USER_OVERRIDES[key][permKey] = Boolean(val);
+    try { localStorage.setItem(PER_USER_KEY, JSON.stringify(PER_USER_OVERRIDES)); } catch {}
+    if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
+      AppDB.collections.meta.doc('auth_config').set({
+        perUserPerms: PER_USER_OVERRIDES,
+        updatedAt: AppDB.serverTimestamp()
+      }, { merge: true }).catch(() => {});
+    }
     applyRoleUI();
   }
 
@@ -302,20 +338,29 @@
   window.AppRoles = {
     DEFAULT_STAFF_PERMS,
     STAFF_PERMS,
+    getPerUserOverrides: () => ({ ...PER_USER_OVERRIDES }),
+    getEffectivePermsForUser,
+    setStaffUserPerm,
     role: getRole,
+    username: getUsername,
     isOwner,
+    isRider,
     can,
     canEditTxn,
     setPerms: applyPermsOverride,
     apply: applyRoleUI
   };
 
-  // Live Firestore sync for Staff permissions (shared metaSync listener)
   if (window.AppDB && AppDB.collections && AppDB.collections.meta) {
     const onAuthDoc = (doc) => {
       if (!doc.exists) return;
       const d = doc.data() || {};
-      if (d.staffPerms) applyPermsOverride(d.staffPerms);
+      if (d.staffPerms || d.perUserPerms) {
+        try {
+          if (d.perUserPerms) localStorage.setItem(PER_USER_KEY, JSON.stringify(d.perUserPerms));
+        } catch {}
+        applyPermsOverride(d.staffPerms, d.perUserPerms);
+      }
     };
     if (AppDB.metaSync && typeof AppDB.metaSync.onDoc === 'function') {
       AppDB.metaSync.onDoc('auth_config', onAuthDoc);
