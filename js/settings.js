@@ -132,7 +132,31 @@
     const s = document.createElement('style');
     s.id = 'settings-module-css';
     s.textContent = `
-      .st-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 12px; }
+      .st-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 12px; }
+      .st-ui-opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 10px; }
+      .st-ui-opt {
+        border: 1.5px solid var(--brand-border, #E6EEF5); background: #F8FAFC;
+        border-radius: 12px; padding: 10px 6px; text-align: center; cursor: pointer;
+        font-family: inherit; transition: all 0.14s ease;
+      }
+      .st-ui-opt.active {
+        border-color: var(--brand-navy, #0D2B4E); background: #EFF6FF;
+        box-shadow: 0 2px 8px rgba(13, 43, 78, 0.10);
+      }
+      .st-ui-swatch {
+        width: 100%; height: 24px; border-radius: 7px; margin-bottom: 6px; box-sizing: border-box;
+      }
+      .st-ui-opt strong { display: block; font-size: 11px; color: var(--brand-navy, #0D2B4E); }
+      .st-ui-opt small { display: block; font-size: 9.5px; color: #64748B; margin-top: 1px; }
+      .st-ui-period-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+      .st-ui-pchip {
+        border: 1px solid #CBD5E1; background: #FFFFFF; color: var(--brand-navy, #0D2B4E);
+        border-radius: 999px; padding: 6px 12px; font-family: inherit;
+        font-size: 11.5px; font-weight: 600; cursor: pointer;
+      }
+      .st-ui-pchip.active {
+        background: var(--brand-navy, #0D2B4E); border-color: var(--brand-navy, #0D2B4E); color: #FFFFFF;
+      }
       .st-tab {
         min-height: 38px; padding: 4px 3px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
         background: #fff; color: var(--brand-navy, #062C54); line-height: 1.15;
@@ -777,6 +801,7 @@
           <button type="button" class="st-tab" data-stt="staff">Staff &amp; PINs</button>
           <button type="button" class="st-tab" data-stt="perms">Permissions</button>
           <button type="button" class="st-tab" data-stt="shop">Shop &amp; Token</button>
+          <button type="button" class="st-tab" data-stt="ui">UI</button>
           <button type="button" class="st-tab" data-stt="printing">Printing</button>
         </div>
         <div id="st-body"></div>
@@ -805,6 +830,7 @@
 
     if (activeTab === 'staff') renderStaffTab(host);
     else if (activeTab === 'perms') renderPermsTab(host);
+    else if (activeTab === 'ui') renderUiTab(host);
     else if (activeTab === 'printing') renderPrintingTab(host);
     else renderShopTab(host);
   }
@@ -1051,6 +1077,184 @@
       reader.onerror = () => reject(new Error('Read failed'));
       reader.readAsDataURL(file);
     });
+  }
+
+  function renderUiTab(host) {
+    const prefs = (window.AppUiPrefs && typeof window.AppUiPrefs.get === 'function')
+      ? window.AppUiPrefs.get()
+      : { billCardStyle: 'white', colorCodedStatus: true, showReadyIcon: false, dashDefaultPeriod: 'WEEK', compactCards: false, showBalanceOnPaid: true };
+
+    const showToday = window.AppTodaySummary ? window.AppTodaySummary.isVisible() : (localStorage.getItem('avm_show_today_strip') === '1');
+    const showDc = window.AppDcBarToggle ? window.AppDcBarToggle.isVisible() : (localStorage.getItem('avm_show_dc_bar') === '1');
+
+    const periodOpts = [
+      { id: 'TODAY', label: 'Today' },
+      { id: 'WEEK', label: '7 Days (Default)' },
+      { id: 'THIS_MONTH', label: 'This Month' },
+      { id: 'LAST_MONTH', label: 'Last Month' },
+      { id: 'M3', label: '3 Months' },
+      { id: 'Y1', label: '1 Year' },
+      { id: 'ALL', label: 'All Time' }
+    ];
+
+    host.innerHTML = `
+      <div class="st-card">
+        <h4>Home Bill Card Style</h4>
+        <p class="st-muted">Choose how bill cards look on the Home screen. Changes apply instantly on this device (0 Firebase reads).</p>
+        <div class="st-ui-opt-grid" id="st-ui-card-opts">
+          <button type="button" class="st-ui-opt ${prefs.billCardStyle === 'white' ? 'active' : ''}" data-cstyle="white">
+            <div class="st-ui-swatch" style="background:#FFFFFF;border:1px solid #CBD5E1;"></div>
+            <strong>White</strong>
+            <small>Clean Minimal</small>
+          </button>
+          <button type="button" class="st-ui-opt ${prefs.billCardStyle === 'border' ? 'active' : ''}" data-cstyle="border">
+            <div class="st-ui-swatch" style="background:#FFFFFF;border:2px solid #F87171;"></div>
+            <strong>Red Border</strong>
+            <small>Status Outline</small>
+          </button>
+          <button type="button" class="st-ui-opt ${prefs.billCardStyle === 'tinted' ? 'active' : ''}" data-cstyle="tinted">
+            <div class="st-ui-swatch" style="background:linear-gradient(180deg,#FEE2E2 0%,#FFFFFF 100%);border:1px solid #FCA5A5;"></div>
+            <strong>Normal Red</strong>
+            <small>Soft Tinted</small>
+          </button>
+        </div>
+
+        <div class="st-perm-row" id="st-ui-color-status">
+          <div class="st-perm-txt">
+            <strong>Color-Coded Paid / Unpaid Pill</strong>
+            <small>ON = orange/green/blue status pills • OFF = clean grey pill</small>
+          </div>
+          <div class="st-switch ${prefs.colorCodedStatus ? 'on' : ''}"></div>
+        </div>
+      </div>
+
+      <div class="st-card">
+        <h4>Dashboard Default Period</h4>
+        <p class="st-muted">Select which time range opens automatically when you visit the Dashboard tab. Naturally set to <strong>7 Days</strong>.</p>
+        <div class="st-ui-period-grid" id="st-ui-dash-periods">
+          ${periodOpts.map(p => `
+            <button type="button" class="st-ui-pchip ${prefs.dashDefaultPeriod === p.id ? 'active' : ''}" data-dp="${p.id}">${esc(p.label)}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="st-card">
+        <h4>Home Screen Toggles</h4>
+        <p class="st-muted">Quickly show or hide extra buttons and sections on your Home screen.</p>
+
+        <div class="st-perm-row" id="st-ui-ready-btn">
+          <div class="st-perm-txt">
+            <strong>Show Ready / Processing Icon</strong>
+            <small>Display the Processing/Ready icon on Home bill cards (synced with Show All)</small>
+          </div>
+          <div class="st-switch ${prefs.showReadyIcon ? 'on' : ''}"></div>
+        </div>
+
+        <div class="st-perm-row" id="st-ui-today-strip">
+          <div class="st-perm-txt">
+            <strong>Today's Billed / Collected Strip</strong>
+            <small>Show daily summary banner above bills on Home</small>
+          </div>
+          <div class="st-switch ${showToday ? 'on' : ''}"></div>
+        </div>
+
+        <div class="st-perm-row" id="st-ui-dc-bar">
+          <div class="st-perm-txt">
+            <strong>Dryclean Lots Live Tracker</strong>
+            <small>Show DC partner tracking bar on Home screen</small>
+          </div>
+          <div class="st-switch ${showDc ? 'on' : ''}"></div>
+        </div>
+
+        <div class="st-perm-row" id="st-ui-compact">
+          <div class="st-perm-txt">
+            <strong>Compact Bill Cards</strong>
+            <small>Tighter spacing so more bills fit on screen</small>
+          </div>
+          <div class="st-switch ${prefs.compactCards ? 'on' : ''}"></div>
+        </div>
+
+        <div class="st-perm-row" id="st-ui-paid-bal">
+          <div class="st-perm-txt">
+            <strong>Show Balance on Paid Bills</strong>
+            <small>Show "Balance ₹ 0" next to Total on settled bills</small>
+          </div>
+          <div class="st-switch ${prefs.showBalanceOnPaid ? 'on' : ''}"></div>
+        </div>
+
+        <button type="button" class="st-btn full" id="st-ui-reset" style="margin-top:12px;">Reset UI to Defaults</button>
+      </div>
+    `;
+
+    host.querySelectorAll('#st-ui-card-opts .st-ui-opt').forEach(btn => {
+      btn.onclick = () => {
+        const val = btn.dataset.cstyle;
+        if (window.AppUiPrefs) window.AppUiPrefs.set({ billCardStyle: val });
+        toast('Bill card style updated');
+        renderUiTab(host);
+      };
+    });
+
+    host.querySelector('#st-ui-color-status').onclick = () => {
+      const next = !prefs.colorCodedStatus;
+      if (window.AppUiPrefs) window.AppUiPrefs.set({ colorCodedStatus: next });
+      toast(next ? 'Status pill colors ON' : 'Status pill colors OFF');
+      renderUiTab(host);
+    };
+
+    host.querySelectorAll('#st-ui-dash-periods .st-ui-pchip').forEach(btn => {
+      btn.onclick = () => {
+        const dp = btn.dataset.dp;
+        if (window.AppUiPrefs) window.AppUiPrefs.set({ dashDefaultPeriod: dp });
+        if (window.AppDashboard && typeof window.AppDashboard.setPeriod === 'function') {
+          window.AppDashboard.setPeriod(dp);
+        }
+        toast('Dashboard default updated');
+        renderUiTab(host);
+      };
+    });
+
+    host.querySelector('#st-ui-ready-btn').onclick = () => {
+      const next = !prefs.showReadyIcon;
+      if (window.AppUiPrefs) window.AppUiPrefs.set({ showReadyIcon: next });
+      toast(next ? 'Ready / Processing icon ON' : 'Ready / Processing icon hidden');
+      renderUiTab(host);
+    };
+
+    host.querySelector('#st-ui-today-strip').onclick = () => {
+      const nowVis = window.AppTodaySummary ? window.AppTodaySummary.toggle() : false;
+      toast(nowVis ? "Today's summary ON" : "Today's summary OFF");
+      renderUiTab(host);
+    };
+
+    host.querySelector('#st-ui-dc-bar').onclick = () => {
+      const nowVis = window.AppDcBarToggle ? window.AppDcBarToggle.toggle() : false;
+      toast(nowVis ? 'Dryclean tracker ON' : 'Dryclean tracker OFF');
+      renderUiTab(host);
+    };
+
+    host.querySelector('#st-ui-compact').onclick = () => {
+      const next = !prefs.compactCards;
+      if (window.AppUiPrefs) window.AppUiPrefs.set({ compactCards: next });
+      toast(next ? 'Compact cards ON' : 'Compact cards OFF');
+      renderUiTab(host);
+    };
+
+    host.querySelector('#st-ui-paid-bal').onclick = () => {
+      const next = !prefs.showBalanceOnPaid;
+      if (window.AppUiPrefs) window.AppUiPrefs.set({ showBalanceOnPaid: next });
+      toast(next ? 'Paid bill balance shown' : 'Paid bill balance hidden');
+      renderUiTab(host);
+    };
+
+    host.querySelector('#st-ui-reset').onclick = () => {
+      if (window.AppUiPrefs) window.AppUiPrefs.reset();
+      if (window.AppDashboard && typeof window.AppDashboard.setPeriod === 'function') {
+        window.AppDashboard.setPeriod('WEEK');
+      }
+      toast('UI settings reset to defaults');
+      renderUiTab(host);
+    };
   }
 
   function renderPrintingTab(host) {

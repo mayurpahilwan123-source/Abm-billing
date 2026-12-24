@@ -3252,6 +3252,15 @@
     if (sub) sub.textContent = isVis ? 'Visible on Home screen' : 'Hidden on Home screen';
   }
 
+  function syncReadyIconToggleUI(strip) {
+    if (!strip) return;
+    const isVis = window.AppUiPrefs ? Boolean(window.AppUiPrefs.get().showReadyIcon) : false;
+    const sw = strip.querySelector('.ie-switch');
+    if (sw) sw.classList.toggle('is-on', isVis);
+    const sub = strip.querySelector('.ie-today-sub');
+    if (sub) sub.textContent = isVis ? 'Visible on Home bill cards' : 'Hidden on Home bill cards';
+  }
+
   function injectIntoShowAllSheet() {
     const sheet = document.getElementById('sheet-home-more');
     if (!sheet || sheet.tagName === 'BUTTON' || sheet.closest('#tab-home')) return;
@@ -3388,6 +3397,49 @@
       }
     }
     syncDcBarToggleUI(dcStrip);
+
+    // 4) Add "Ready / Processing Button" ON/OFF toggle strip right below Dryclean Lots Live Tracker (hidden by default)
+    let readyStrip = document.getElementById('ie-sheet-ready-btn');
+    if (!readyStrip) {
+      readyStrip = document.createElement('div');
+      readyStrip.id = 'ie-sheet-ready-btn';
+      readyStrip.className = 'ie-today-strip';
+      readyStrip.style.marginTop = '8px';
+      readyStrip.setAttribute('role', 'switch');
+      readyStrip.setAttribute('tabindex', '0');
+      readyStrip.innerHTML = `
+        <div class="ie-today-text">
+          <strong>Ready / Processing Button</strong>
+          <small class="ie-today-sub">Hidden on Home bill cards</small>
+        </div>
+        <div class="ie-switch" aria-hidden="true"></div>
+      `;
+      readyStrip.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        let nowVis = false;
+        if (window.AppUiPrefs) {
+          nowVis = !Boolean(window.AppUiPrefs.get().showReadyIcon);
+          window.AppUiPrefs.set({ showReadyIcon: nowVis });
+        } else {
+          nowVis = document.body.classList.contains('ui-hide-ready');
+          document.body.classList.toggle('ui-hide-ready', !nowVis);
+        }
+        syncReadyIconToggleUI(readyStrip);
+        toast(nowVis ? 'Ready / Processing icon ON' : 'Ready / Processing icon hidden');
+      };
+      if (dcStrip && dcStrip.parentElement) {
+        dcStrip.after(readyStrip);
+      } else if (strip && strip.parentElement) {
+        strip.after(readyStrip);
+      } else {
+        sheetPanel.appendChild(readyStrip);
+      }
+      if (window.AppUiPrefs && typeof window.AppUiPrefs.onChange === 'function') {
+        window.AppUiPrefs.onChange(() => syncReadyIconToggleUI(document.getElementById('ie-sheet-ready-btn')));
+      }
+    }
+    syncReadyIconToggleUI(readyStrip);
   }
 
   function injectEntryButtons() {

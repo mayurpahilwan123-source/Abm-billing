@@ -8,7 +8,7 @@
   window.AppParties = window.AppParties || [];
   window.AppDcLots = window.AppDcLots || [];
 
-  let period = 'THIS_MONTH'; // TODAY | WEEK | THIS_MONTH | LAST_MONTH | M3 | Y1 | ALL
+  let period = (window.AppUiPrefs && window.AppUiPrefs.get().dashDefaultPeriod) || 'WEEK'; // TODAY | WEEK | THIS_MONTH | LAST_MONTH | M3 | Y1 | ALL
   let outletFilter = 'ALL';
   let selectedPointIdx = -1;
 
@@ -23,13 +23,13 @@
       }
       .dash-periods::-webkit-scrollbar { display: none; }
       .dash-pbtn {
-        border: 1px solid var(--brand-border, #DCECEF); background: #fff;
-        color: var(--brand-navy, #062C54); border-radius: 999px;
-        padding: 6px 13px; font-family: inherit; font-size: 12px; font-weight: 600;
+        border: 1px solid #E2E8F0; background: #FFFFFF;
+        color: #0D2B4E; border-radius: 999px;
+        padding: 6px 14px; font-family: inherit; font-size: 12px; font-weight: 600;
         white-space: nowrap; cursor: pointer;
       }
       .dash-pbtn.active {
-        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
+        background: #0D2B4E; border-color: #0D2B4E; color: #FFFFFF;
       }
 
       /* Outlet Filter Strip */
@@ -39,46 +39,41 @@
       }
       .dash-outlets::-webkit-scrollbar { display: none; }
       .dash-obtn {
-        border: 1.5px solid #CBD5E1; background: #fff;
-        color: var(--brand-navy, #062C54); border-radius: 999px;
-        padding: 5px 12px; font-family: inherit; font-size: 11.5px; font-weight: 700;
+        border: 1px solid #E2E8F0; background: #FFFFFF;
+        color: #0D2B4E; border-radius: 999px;
+        padding: 6px 14px; font-family: inherit; font-size: 12px; font-weight: 700;
         white-space: nowrap; cursor: pointer; flex-shrink: 0;
       }
       .dash-obtn.active {
-        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54);
-        color: #fff; box-shadow: inset 0 -2px 0 var(--brand-orange, #FF5714);
+        background: #0D2B4E; border-color: #0D2B4E; color: #FFFFFF;
       }
 
-      /* Live Shop-Load Cards */
+      /* Live Shop-Load Cards — Minimal White with Colored Numbers Only (Reference 49724) */
       .dash-load-grid {
         display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px;
       }
       .dash-load-card {
-        border-radius: 14px; padding: 10px 9px; text-align: left;
+        border-radius: 14px; padding: 11px 10px; text-align: left;
         font-family: inherit; cursor: pointer;
-        border: 1.5px solid var(--brand-border, #DCECEF); background: #fff;
-        transition: transform 0.12s ease, box-shadow 0.14s ease;
-        box-shadow: 0 3px 10px rgba(6,44,84,0.04);
+        border: 1px solid #E6EEF5; background: #FFFFFF;
+        transition: transform 0.12s ease;
+        box-shadow: 0 2px 8px rgba(13, 43, 78, 0.04);
       }
       .dash-load-card:active { transform: scale(0.96); }
-      .dash-load-card.proc { background: #FFFBEB; border-color: #FDE68A; }
-      .dash-load-card.ready { background: #F0FAFB; border-color: #99E1EC; }
-      .dash-load-card.dc-out { background: #FFF1F2; border-color: #FDA4AF; }
-      .dash-load-card.dc-clear { background: #F0FDF4; border-color: #86EFAC; }
       .dash-load-lbl {
         font-size: 10px; font-weight: 700; text-transform: uppercase;
-        letter-spacing: 0.03em; color: #475569; line-height: 1.2;
+        letter-spacing: 0.03em; color: #475569; line-height: 1.25;
       }
       .dash-load-val {
-        font-size: 20px; font-weight: 700; line-height: 1.15; margin-top: 4px;
-        color: var(--brand-navy, #062C54);
+        font-size: 22px; font-weight: 700; line-height: 1.15; margin-top: 5px;
+        color: #0D2B4E;
       }
-      .dash-load-card.proc .dash-load-val { color: #B45309; }
-      .dash-load-card.ready .dash-load-val { color: #007E8C; }
+      .dash-load-card.proc .dash-load-val { color: #EA4C0F; }
+      .dash-load-card.ready .dash-load-val { color: #0088A3; }
       .dash-load-card.dc-out .dash-load-val { color: #BE123C; }
       .dash-load-card.dc-clear .dash-load-val { color: #15803D; }
       .dash-load-sub {
-        font-size: 10px; font-weight: 600; color: #64748b; margin-top: 3px;
+        font-size: 10.5px; font-weight: 600; color: #64748B; margin-top: 3px;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .dash-hist-bar {
@@ -96,24 +91,24 @@
 
       /* Hero Line Graph Card */
       .dash-hero-card {
-        background: #fff; border: 1px solid var(--brand-border, #DCECEF);
+        background: #FFFFFF; border: 1px solid #E6EEF5;
         border-radius: 18px; padding: 15px 14px 12px; margin-bottom: 12px;
-        box-shadow: 0 6px 18px rgba(6,44,84,0.06);
+        box-shadow: 0 2px 10px rgba(13, 43, 78, 0.04);
       }
       .dash-hero-top {
         display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
         margin-bottom: 8px;
       }
       .dash-hero-lbl {
-        font-size: 11px; font-weight: 700; color: #64748b;
-        text-transform: uppercase; letter-spacing: 0.05em;
+        font-size: 11px; font-weight: 700; color: #475569;
+        text-transform: uppercase; letter-spacing: 0.04em;
       }
       .dash-hero-amt {
-        font-size: 27px; font-weight: 700; color: var(--brand-navy, #062C54);
+        font-size: 27px; font-weight: 700; color: #0D2B4E;
         line-height: 1.15; margin-top: 2px;
       }
       .dash-trend-row {
-        display: flex; align-items: center; gap: 6px; margin-top: 5px; flex-wrap: wrap;
+        display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap;
       }
       .dash-trend-pill {
         display: inline-flex; align-items: center; gap: 3px;
@@ -122,21 +117,21 @@
       .dash-trend-pill.up { background: #DCFCE7; color: #15803D; }
       .dash-trend-pill.down { background: #FFE4E6; color: #BE123C; }
       .dash-trend-pill.flat { background: #F1F5F9; color: #475569; }
-      .dash-trend-sub { font-size: 11px; color: #64748b; font-weight: 500; }
+      .dash-trend-sub { font-size: 11px; color: #64748B; font-weight: 500; }
 
       .dash-pt-readout {
         text-align: right; font-size: 11px; color: #475569;
-        background: #F3F9FA; border: 1px solid #DCECEF; border-radius: 10px;
-        padding: 5px 9px; flex-shrink: 0;
+        background: #F4F7FA; border: 1px solid #E6EEF5; border-radius: 10px;
+        padding: 6px 10px; flex-shrink: 0;
       }
-      .dash-pt-readout strong { display: block; font-size: 12.5px; color: var(--brand-navy, #062C54); }
+      .dash-pt-readout strong { display: block; font-size: 13px; color: #0D2B4E; }
 
       .dash-svg-wrap { width: 100%; overflow: hidden; margin-top: 4px; }
       .dash-svg { width: 100%; height: auto; display: block; touch-action: manipulation; }
 
       .dash-legend {
         display: flex; justify-content: space-between; align-items: center;
-        margin-top: 6px; font-size: 10.5px; font-weight: 600; color: #64748b;
+        margin-top: 6px; font-size: 10.5px; font-weight: 600; color: #64748B;
       }
       .dash-legend-items { display: flex; gap: 12px; }
       .dash-dot {
@@ -144,45 +139,52 @@
         margin-right: 4px; vertical-align: middle;
       }
 
-      /* KPIs */
+      /* 4 Minimal White KPI Cards with Left Icon (Reference 49724) */
       .dash-kpis {
-        display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 12px;
       }
       .dash-kpi {
-        background: #fff; border: 1px solid var(--brand-border, #DCECEF);
-        border-radius: 16px; padding: 13px 14px;
-        box-shadow: 0 4px 12px rgba(6,44,84,0.04);
+        background: #FFFFFF; border: 1px solid #E6EEF5;
+        border-radius: 15px; padding: 12px 11px;
+        box-shadow: 0 2px 8px rgba(13, 43, 78, 0.04);
+        display: flex; align-items: flex-start; gap: 9px;
       }
-      .dash-kpi.navy {
-        background: linear-gradient(135deg, #062C54 0%, #0A417A 100%);
-        border: none; color: #fff;
+      .dash-kpi-ico {
+        width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        margin-top: 2px;
       }
-      .dash-kpi.teal {
-        background: linear-gradient(135deg, #00838F 0%, #00ACC1 100%);
-        border: none; color: #fff;
-      }
+      .dash-kpi-ico svg { width: 20px; height: 20px; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+      .dash-kpi-ico.bills { color: #2563EB; }
+      .dash-kpi-ico.coll { color: #16A34A; }
+      .dash-kpi-ico.recv { color: #BE123C; }
+      .dash-kpi-ico.unp { color: #0D2B4E; }
+      .dash-kpi-body { min-width: 0; flex: 1; }
       .dash-kpi-lbl {
-        font-size: 10.5px; font-weight: 600; text-transform: uppercase;
-        letter-spacing: 0.04em; opacity: 0.78;
+        font-size: 10px; font-weight: 700; text-transform: uppercase;
+        letter-spacing: 0.03em; color: #475569; line-height: 1.2;
       }
       .dash-kpi-val {
-        font-size: 20px; font-weight: 700; margin-top: 4px; line-height: 1.15;
+        font-size: 18px; font-weight: 700; margin-top: 3px; line-height: 1.15;
+        color: #0D2B4E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
+      .dash-kpi-val.is-due { color: #BE123C; }
       .dash-kpi-sub {
-        font-size: 11px; margin-top: 4px; opacity: 0.85; font-weight: 500;
+        font-size: 10.5px; margin-top: 3px; color: #64748B; font-weight: 500;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
 
       .dash-card {
-        background: #fff; border: 1px solid var(--brand-border, #DCECEF);
+        background: #FFFFFF; border: 1px solid #E6EEF5;
         border-radius: 16px; padding: 14px; margin-bottom: 12px;
-        box-shadow: 0 4px 12px rgba(6,44,84,0.04);
+        box-shadow: 0 2px 8px rgba(13, 43, 78, 0.04);
       }
       .dash-card-head {
         display: flex; justify-content: space-between; align-items: center;
         margin-bottom: 12px; gap: 8px;
       }
       .dash-card-head h4 {
-        margin: 0; font-size: 14px; font-weight: 700; color: var(--brand-navy, #062C54);
+        margin: 0; font-size: 14px; font-weight: 700; color: #0D2B4E;
       }
 
       /* Payment Mode Bars */
@@ -190,26 +192,25 @@
       .dash-mode-row:last-child { margin-bottom: 0; }
       .dash-mode-top {
         display: flex; justify-content: space-between; font-size: 12.5px;
-        font-weight: 600; color: var(--brand-navy, #062C54); margin-bottom: 4px;
+        font-weight: 600; color: #0D2B4E; margin-bottom: 4px;
       }
-      .dash-track { height: 8px; border-radius: 999px; background: #EEF6F8; overflow: hidden; }
+      .dash-track { height: 7px; border-radius: 999px; background: #EEF2F6; overflow: hidden; }
       .dash-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
 
       /* Lists */
       .dash-list-row {
         display: flex; justify-content: space-between; align-items: center; gap: 10px;
-        padding: 9px 0; border-bottom: 1px solid #EEF4F6;
+        padding: 9px 0; border-bottom: 1px solid #F1F5F9;
       }
       .dash-list-row:last-child { border-bottom: none; padding-bottom: 2px; }
       .dash-list-row.click { cursor: pointer; }
-      .dash-list-row.click:active { background: #F3F9FA; border-radius: 8px; }
+      .dash-list-row.click:active { background: #F4F7FA; border-radius: 8px; }
       .dash-row-name {
-        font-size: 13px; font-weight: 700; color: var(--brand-navy, #062C54);
+        font-size: 13px; font-weight: 700; color: #0D2B4E;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
-      .dash-row-sub { font-size: 11px; color: #64748b; margin-top: 1px; }
-      .dash-row-val { font-size: 13.5px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
-    `;
+      .dash-row-sub { font-size: 11px; color: #64748B; margin-top: 1px; }
+      .dash-row-val { font-size: 13.5px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }    `;
     document.head.appendChild(s);
   }
 
@@ -890,25 +891,37 @@
       </div>
 
       <div class="dash-kpis">
-        <div class="dash-kpi navy">
-          <div class="dash-kpi-lbl">Bills Created</div>
-          <div class="dash-kpi-val">${cur.billCount}</div>
-          <div class="dash-kpi-sub">Avg ${cur.billCount > 0 ? fmtRs(cur.billed / cur.billCount) : '₹ 0'} / bill</div>
-        </div>
-        <div class="dash-kpi teal">
-          <div class="dash-kpi-lbl">Collected</div>
-          <div class="dash-kpi-val">${fmtRs(cur.collected)}</div>
-          <div class="dash-kpi-sub">${cur.billed > 0 ? Math.min(999, Math.round((cur.collected / cur.billed) * 100)) + '% of sales' : 'No bills yet'}</div>
+        <div class="dash-kpi">
+          <div class="dash-kpi-ico bills"><svg viewBox="0 0 24 24" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></div>
+          <div class="dash-kpi-body">
+            <div class="dash-kpi-lbl">Bills Created</div>
+            <div class="dash-kpi-val">${cur.billCount}</div>
+            <div class="dash-kpi-sub">Avg ${cur.billCount > 0 ? fmtRs(cur.billed / cur.billCount) : '₹ 0'} / bill</div>
+          </div>
         </div>
         <div class="dash-kpi">
-          <div class="dash-kpi-lbl" style="color:#64748b;">Total Receivable</div>
-          <div class="dash-kpi-val" style="color:#BE123C;">${fmtRs(totalReceivable)}</div>
-          <div class="dash-kpi-sub" style="color:#64748b;">${duePartyCount} ${duePartyCount === 1 ? 'customer' : 'customers'} pending</div>
+          <div class="dash-kpi-ico coll"><svg viewBox="0 0 24 24" fill="#16A34A" stroke="none"><circle cx="12" cy="12" r="10"/><polyline points="8.5 12.5 11 15 16 9.5" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="dash-kpi-body">
+            <div class="dash-kpi-lbl">Collected</div>
+            <div class="dash-kpi-val">${fmtRs(cur.collected)}</div>
+            <div class="dash-kpi-sub">${cur.billed > 0 ? Math.min(999, Math.round((cur.collected / cur.billed) * 100)) + '% of sales' : 'No bills yet'}</div>
+          </div>
         </div>
         <div class="dash-kpi">
-          <div class="dash-kpi-lbl" style="color:#64748b;">Period Unpaid</div>
-          <div class="dash-kpi-val" style="color:#062C54;">${fmtRs(cur.unpaidAmt)}</div>
-          <div class="dash-kpi-sub" style="color:#64748b;">${cur.unpaidCount} unpaid / partial</div>
+          <div class="dash-kpi-ico recv"><svg viewBox="0 0 24 24" stroke="currentColor"><circle cx="12" cy="12" r="9.5"/><path d="M9 8h6M9 11.5h6M10.5 11.5L14.5 16.5M12 8c1.5 0 2.5 1 2.5 1.75S13.5 11.5 12 11.5"/></svg></div>
+          <div class="dash-kpi-body">
+            <div class="dash-kpi-lbl">Total Receivable</div>
+            <div class="dash-kpi-val is-due">${fmtRs(totalReceivable)}</div>
+            <div class="dash-kpi-sub">${duePartyCount} ${duePartyCount === 1 ? 'customer' : 'customers'} pending</div>
+          </div>
+        </div>
+        <div class="dash-kpi">
+          <div class="dash-kpi-ico unp"><svg viewBox="0 0 24 24" stroke="currentColor"><rect x="3" y="4" width="18" height="17" rx="2.5"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="15.5" r="2.2"/></svg></div>
+          <div class="dash-kpi-body">
+            <div class="dash-kpi-lbl">Period Unpaid</div>
+            <div class="dash-kpi-val">${fmtRs(cur.unpaidAmt)}</div>
+            <div class="dash-kpi-sub">${cur.unpaidCount} unpaid / partial</div>
+          </div>
         </div>
       </div>
 
@@ -1062,6 +1075,26 @@
       window.AppDcLots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       renderIfVisible();
     }, () => {});
+  }
+
+  window.AppDashboard = {
+    setPeriod(p) {
+      if (!p) return;
+      period = p;
+      selectedPointIdx = -1;
+      renderIfVisible();
+    },
+    refresh: renderIfVisible
+  };
+
+  if (window.AppUiPrefs && typeof window.AppUiPrefs.onChange === 'function') {
+    window.AppUiPrefs.onChange((prefs) => {
+      if (prefs && prefs.dashDefaultPeriod && prefs.dashDefaultPeriod !== period) {
+        period = prefs.dashDefaultPeriod;
+        selectedPointIdx = -1;
+        renderIfVisible();
+      }
+    });
   }
 
   setTimeout(renderIfVisible, 300);
