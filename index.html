@@ -1511,8 +1511,24 @@
         } else if (isWorkerRole()) {
           stopRiderGps();
           requestRiderLocationPermissionOnce();
+          // Schedule native Android WorkManager auto check-in every 4 hours (works even if app is closed)
+          try {
+            const wc = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.WorkerCheckin;
+            if (wc && typeof wc.start === 'function') {
+              wc.start({
+                workerId: getRiderDeviceId(),
+                workerName: getRiderName(),
+                username: getRiderUserKey().toUpperCase(),
+                intervalHours: 4
+              }).catch(() => {});
+            }
+          } catch {}
         } else {
           stopRiderGps();
+          try {
+            const wc = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.WorkerCheckin;
+            if (wc && typeof wc.stop === 'function') wc.stop().catch(() => {});
+          } catch {}
         }
       },
       async locateWorker(workerDevId, workerName, existingLat, existingLng) {
@@ -1533,6 +1549,10 @@
       onLogout() {
         locPermPrompted = false;
         stopRiderGps();
+        try {
+          const wc = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.WorkerCheckin;
+          if (wc && typeof wc.stop === 'function') wc.stop().catch(() => {});
+        } catch {}
       },
       onTabOpen() {
         ensureStopsListener();
