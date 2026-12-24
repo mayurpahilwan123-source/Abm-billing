@@ -110,6 +110,10 @@
     return getRole() === 'Rider';
   }
 
+  function isWorker() {
+    return getRole() === 'Worker';
+  }
+
   function getEffectivePermsForUser(uname) {
     const base = { ...STAFF_PERMS };
     const key = String(uname || getUsername() || '').trim().toUpperCase();
@@ -125,7 +129,7 @@
 
   function can(perm, uname) {
     if (isOwner()) return true;
-    if (isRider()) return false;
+    if (isRider() || isWorker()) return false;
     if (getRole() !== 'Staff') return false;
     const eff = getEffectivePermsForUser(uname);
     return Boolean(eff[perm]);
@@ -133,7 +137,7 @@
 
   function canEditTxn(txn) {
     if (isOwner()) return true;
-    if (isRider()) return false;
+    if (isRider() || isWorker()) return false;
     if (getRole() !== 'Staff') return false;
     if (can('editAnyTxn')) return true;
     return Boolean(can('editOwnTxn') && txn && txn.createdBy === 'Staff');
@@ -166,6 +170,17 @@
       body.role-rider .role-perm-settings,
       body.role-rider .fab-btn { display: none !important; }
 
+      /* Worker role: ONLY Logout in header + Brand Logo screen; hide nav, stops, billing, settings, maps */
+      #trk-worker-card { display: none !important; }
+      body.role-worker #trk-worker-card { display: flex !important; }
+      body.role-worker .bottom-nav,
+      body.role-worker .role-perm-settings,
+      body.role-worker .fab-btn,
+      body.role-worker #trk-main-card,
+      body.role-worker #trk-rider-bar,
+      body.role-worker #trk-milgaya-box,
+      body.role-worker #trk-stops-list { display: none !important; }
+
       body.role-staff-no-total #p-total-due,
       body.role-staff-no-total .p-sum-label,
       body.role-staff-no-total #pos-today-summary,
@@ -196,7 +211,8 @@
       body.role-staff-no-print .pt-btn-tag-action { display: none !important; }
 
       body.role-staff .owner-only,
-      body.role-rider .owner-only { display: none !important; }
+      body.role-rider .owner-only,
+      body.role-worker .owner-only { display: none !important; }
     `;
     document.head.appendChild(s);
   }
@@ -237,6 +253,7 @@
       'role-owner',
       'role-staff',
       'role-rider',
+      'role-worker',
       'role-staff-no-dashboard',
       'role-staff-no-items',
       'role-staff-no-menu',
@@ -263,8 +280,8 @@
       body.classList.add('role-owner');
       return;
     }
-    if (role === 'Rider') {
-      body.classList.add('role-rider');
+    if (role === 'Rider' || role === 'Worker') {
+      body.classList.add(role === 'Worker' ? 'role-worker' : 'role-rider');
       const activeTab = document.querySelector('.tab-view.active');
       if (!activeTab || activeTab.id !== 'tab-tracker') {
         const trkBtn = document.querySelector('.nav-btn[data-tab="tab-tracker"]');
@@ -345,6 +362,7 @@
     username: getUsername,
     isOwner,
     isRider,
+    isWorker,
     can,
     canEditTxn,
     setPerms: applyPermsOverride,

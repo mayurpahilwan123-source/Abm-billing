@@ -111,7 +111,7 @@ function enterApp(userObj) {
   if (window.AppRoles && typeof window.AppRoles.apply === 'function') {
     window.AppRoles.apply();
   }
-  if (userObj.role === 'Rider') {
+  if (userObj.role === 'Rider' || userObj.role === 'Worker') {
     const trkBtn = document.querySelector('.nav-btn[data-tab="tab-tracker"]');
     if (trkBtn) trkBtn.click();
   }

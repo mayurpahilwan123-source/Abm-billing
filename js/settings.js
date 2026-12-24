@@ -360,7 +360,7 @@
       banner.innerHTML = `You're now logged in as <strong>${esc(userObj.role)}</strong>${nm}`;
     }
     if (window.AppRoles && typeof AppRoles.apply === 'function') AppRoles.apply();
-    if (userObj.role === 'Rider') {
+    if (userObj.role === 'Rider' || userObj.role === 'Worker') {
       const trkBtn = document.querySelector('.nav-btn[data-tab="tab-tracker"]');
       if (trkBtn) trkBtn.click();
     }
@@ -402,7 +402,7 @@
       }
       return;
     }
-    if (u.role !== 'Staff' && u.role !== 'Rider') return;
+    if (u.role !== 'Staff' && u.role !== 'Rider' && u.role !== 'Worker') return;
     const staff = (authConfig.staffAccounts || []).find(
       s => (u.staffId && s.id === u.staffId) || (uname && String(s.username || '').trim().toLowerCase() === uname)
     );
@@ -493,7 +493,7 @@
         return { ok: false, error: 'Access revoked — contact Owner' };
       }
       if (pStr === String(match.pin || '').trim()) {
-        const assignedRole = match.role === 'Rider' ? 'Rider' : 'Staff';
+        const assignedRole = match.role === 'Rider' ? 'Rider' : (match.role === 'Worker' ? 'Worker' : 'Staff');
         return {
           ok: true,
           user: {
@@ -582,7 +582,7 @@
   // Restore saved custom session if present
   try {
     const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    if (saved && (saved.role === 'Owner' || saved.role === 'Staff' || saved.role === 'Rider')) {
+    if (saved && (saved.role === 'Owner' || saved.role === 'Staff' || saved.role === 'Rider' || saved.role === 'Worker')) {
       applyLoggedInUser(saved);
     }
   } catch {}
@@ -690,7 +690,7 @@
   function openStaffModal(existing = null) {
     const isEdit = Boolean(existing);
     const curMode = existing
-      ? (existing.role === 'Rider' ? 'RIDER_ONLY' : (existing.canRide === false ? 'STAFF_ONLY' : 'STAFF_RIDER'))
+      ? (existing.role === 'Worker' ? 'WORKER_ONLY' : (existing.role === 'Rider' ? 'RIDER_ONLY' : (existing.canRide === false ? 'STAFF_ONLY' : 'STAFF_RIDER')))
       : 'STAFF_RIDER';
     const bg = document.createElement('div');
     bg.className = 'st-modal-bg';
@@ -715,6 +715,7 @@
             <option value="STAFF_RIDER" ${curMode === 'STAFF_RIDER' ? 'selected' : ''}>Staff + Rider (Shop &amp; Pickup/Drop)</option>
             <option value="STAFF_ONLY" ${curMode === 'STAFF_ONLY' ? 'selected' : ''}>Staff Only (Shop Counter)</option>
             <option value="RIDER_ONLY" ${curMode === 'RIDER_ONLY' ? 'selected' : ''}>Rider Only (Tracker &amp; GPS Only)</option>
+            <option value="WORKER_ONLY" ${curMode === 'WORKER_ONLY' ? 'selected' : ''}>Worker (Location Only)</option>
           </select>
         </div>
         <div class="mod-actions">
@@ -736,8 +737,8 @@
       const username = bg.querySelector('#stm-user').value.trim().toLowerCase().replace(/\s+/g, '');
       const pin = bg.querySelector('#stm-pin').value.trim();
       const modeVal = bg.querySelector('#stm-role-mode').value;
-      const role = modeVal === 'RIDER_ONLY' ? 'Rider' : 'Staff';
-      const canRide = modeVal !== 'STAFF_ONLY';
+      const role = modeVal === 'WORKER_ONLY' ? 'Worker' : (modeVal === 'RIDER_ONLY' ? 'Rider' : 'Staff');
+      const canRide = (modeVal === 'STAFF_RIDER' || modeVal === 'RIDER_ONLY');
 
       if (!name || !username || !pin) { toast('Fill all fields'); return; }
       if (!/^\d{4,12}$/.test(pin)) { toast('Use 4 to 12 digits for Keypad PIN'); return; }
@@ -877,7 +878,7 @@
         <p class="st-muted">Each account can be <strong>Staff + Rider</strong>, <strong>Staff Only</strong>, or <strong>Rider Only</strong>. Edit PINs or revoke access anytime.</p>
         <div id="st-staff-list">
           ${accounts.length ? accounts.map(s => {
-            const roleTag = s.role === 'Rider' ? 'RIDER ONLY' : (s.canRide === false ? 'STAFF ONLY' : 'STAFF + RIDER');
+            const roleTag = s.role === 'Worker' ? 'WORKER' : (s.role === 'Rider' ? 'RIDER ONLY' : (s.canRide === false ? 'STAFF ONLY' : 'STAFF + RIDER'));
             return `
             <div class="st-staff-item ${s.active === false ? 'revoked' : ''}" data-sid="${esc(s.id)}">
               <div class="st-staff-top">
@@ -955,7 +956,7 @@
   }
 
   function renderPermsTab(host) {
-    const staffOnly = (authConfig.staffAccounts || []).filter(s => s.role !== 'Rider');
+    const staffOnly = (authConfig.staffAccounts || []).filter(s => s.role !== 'Rider' && s.role !== 'Worker');
     if (selectedPermTarget !== '__DEFAULT__' && !staffOnly.some(s => caps(s.username) === selectedPermTarget)) {
       selectedPermTarget = '__DEFAULT__';
     }
@@ -2311,6 +2312,11 @@
   } else {
     AppDB.collections.meta.doc('auth_config').onSnapshot(onAuthConfigDoc, () => {});
   }
+
+  window.AppAuthConfig = {
+    getWorkers: () => (authConfig.staffAccounts || []).filter(s => s && s.role === 'Worker' && s.active !== false),
+    getStaffAccounts: () => (authConfig.staffAccounts || []).slice()
+  };
 
   setTimeout(wireStaticTriggers, 250);
   setTimeout(wireStaticTriggers, 1000);

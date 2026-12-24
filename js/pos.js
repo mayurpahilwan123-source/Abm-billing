@@ -481,9 +481,9 @@
         display: grid; grid-template-columns: 1fr auto; align-items: flex-end; gap: 8px;
       }
       .txn-ref-amts {
-        display: grid; grid-template-columns: minmax(82px, 1fr) minmax(88px, 1.15fr); align-items: flex-end; gap: 8px; min-width: 0;
+        display: grid; grid-template-columns: minmax(76px, 1fr) minmax(84px, 1fr); align-items: flex-end; gap: 6px; min-width: 0;
       }
-      .txn-ref-bal-col { text-align: center; }
+      .txn-ref-bal-col { text-align: center; padding-right: 12px; }
       .txn-ref-amt-col small {
         display: block; font-size: 10.5px; font-weight: 500; color: #64748B; line-height: 1.15;
       }
