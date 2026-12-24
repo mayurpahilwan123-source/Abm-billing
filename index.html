@@ -9,6 +9,29 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="stylesheet" href="style.css?v=4" />
+  <style>
+    .trk-scooty-pin { position: relative; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; }
+    .trk-scooty-pulse { position: absolute; inset: 2px; border-radius: 50%; opacity: 0.35; animation: trkPulse 1.6s ease-out infinite; }
+    .trk-scooty-badge {
+      position: relative; width: 34px; height: 34px; border-radius: 50%;
+      border: 2.5px solid #ffffff; box-shadow: 0 3px 10px rgba(13, 43, 78, 0.32);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .trk-scooty-tail {
+      position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%) rotate(45deg);
+      width: 10px; height: 10px; border-right: 2px solid #ffffff; border-bottom: 2px solid #ffffff;
+    }
+    @keyframes trkPulse {
+      0% { transform: scale(0.85); opacity: 0.55; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    .trk-rider-tooltip {
+      background: #0D2B4E !important; color: #ffffff !important; border: none !important;
+      border-radius: 6px !important; padding: 2px 7px !important; font-family: 'Poppins', sans-serif !important;
+      font-size: 10.5px !important; font-weight: 700 !important; box-shadow: 0 2px 6px rgba(13,43,78,0.28) !important;
+    }
+    .trk-rider-tooltip::before { border-top-color: #0D2B4E !important; }
+  </style>
 </head>
 <body>
 
@@ -322,7 +345,7 @@
               <div id="trk-status-line" style="font-size:11px;color:#64748b;">Standby • Single DB Sync</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="trk-btn-sm trk-btn-teal" onclick="window.AppTracker.openGpsModal()">📍 GPS</button>
+              <button type="button" class="trk-btn-sm trk-btn-teal owner-only" onclick="window.AppTracker.openGpsModal()">📍 GPS</button>
               <button type="button" class="trk-btn-sm owner-only" onclick="window.AppTracker.openStaffAccessModal()">👥 Staff Tasks</button>
               <button type="button" class="trk-btn-sm" onclick="window.AppTracker.openQr('payment')">Pay QR</button>
               <button type="button" class="trk-btn-sm" onclick="window.AppTracker.openQr('rating')">5★ QR</button>
@@ -348,7 +371,7 @@
         </div>
 
         <!-- Rider GPS Status Strip -->
-        <div id="trk-rider-bar" class="card" style="padding:9px 12px;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;">
+        <div id="trk-rider-bar" class="card hidden" style="padding:9px 12px;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;">
           <button type="button" onclick="window.AppTracker.renameRider()" style="background:none;border:none;font-weight:700;color:#0f172a;font-family:inherit;cursor:pointer;">
             🛵 <span id="trk-rider-name">RIDER 1</span> <span style="font-weight:400;color:#64748b;">(tap name)</span>
           </button>
@@ -676,8 +699,7 @@
 
           trkState.gpsActive = Boolean(sig && sig.gpsActive && Number(sig.gpsExpiresAt || 0) > Date.now());
           trkState.gpsExpiresAt = Number((sig && sig.gpsExpiresAt) || 0);
-          const canRideNow = window.AppUser && (window.AppUser.role === 'Rider' || (window.AppUser.role === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'))));
-          if (canRideNow) {
+          if (canActAsRider()) {
             syncRiderGps();
           }
         }, () => {});
@@ -689,10 +711,42 @@
       }
     }
 
+    function canActAsRider() {
+      const u = window.AppUser;
+      if (!u) return false;
+      if (u.role === 'Rider') return true;
+      if (u.role === 'Staff') {
+        if (window.AppRoles && typeof window.AppRoles.can === 'function') {
+          return window.AppRoles.can('riderModeEnabled');
+        }
+        return u.canRide !== false;
+      }
+      return false;
+    }
+
+    function getRiderUserKey() {
+      const u = window.AppUser || {};
+      const raw = String(u.username || u.name || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      return raw || '';
+    }
+
+    function getRiderNameKey() {
+      const uk = getRiderUserKey();
+      return uk ? (LS_RIDER_NAME + '_' + uk) : LS_RIDER_NAME;
+    }
+
     function getRiderName() {
+      const custom = (localStorage.getItem(getRiderNameKey()) || '').trim();
+      if (custom) return custom.toUpperCase();
+      const u = window.AppUser || {};
+      const fromUser = String(u.name || u.username || '').trim();
+      if (fromUser) return fromUser.toUpperCase();
       return (localStorage.getItem(LS_RIDER_NAME) || 'RIDER 1').trim().toUpperCase() || 'RIDER 1';
     }
+
     function getRiderDeviceId() {
+      const uk = getRiderUserKey();
+      if (uk) return 'rider_' + uk;
       let id = localStorage.getItem(LS_RIDER_DEV);
       if (!id) {
         id = 'rider_' + Math.random().toString(36).slice(2, 10);
@@ -711,10 +765,12 @@
     }
 
     async function writeRiderCoords(lat, lng, accuracy) {
-      if (!window.AppUser || (window.AppUser.role !== 'Rider' && !(window.AppUser.role === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'))))) return;
+      if (!canActAsRider()) return;
       try {
         await riderLocsCol().doc(getRiderDeviceId()).set({
           name: getRiderName(),
+          username: getRiderUserKey().toUpperCase(),
+          role: (window.AppUser && window.AppUser.role) || 'Rider',
           lat,
           lng,
           accuracy: Math.round(accuracy || 0),
@@ -739,7 +795,7 @@
 
     async function startRiderGps() {
       await stopRiderGps();
-      if (!window.AppUser || window.AppUser.role !== 'Rider') return;
+      if (!canActAsRider()) return;
 
       const bg = getBgGeo();
       if (bg && typeof bg.addWatcher === 'function') {
@@ -749,22 +805,22 @@
             backgroundTitle: 'ProLaundrywala — GPS Active',
             requestPermissions: true,
             stale: false,
-            distanceFilter: 15
+            distanceFilter: 10
           }, (loc, err) => {
             if (err) {
-              if (err.code === 'NOT_AUTHORIZED') setRiderGpsLabel('📍 Allow All-Time GPS');
+              if (err.code === 'NOT_AUTHORIZED') setRiderGpsLabel('📍 Allow Location Permission');
               return;
             }
             if (!loc || !trkState.gpsActive || Date.now() > trkState.gpsExpiresAt) return;
             writeRiderCoords(loc.latitude, loc.longitude, loc.accuracy);
           });
-          setRiderGpsLabel('📍 Background GPS Active');
+          setRiderGpsLabel('📍 GPS Active (Owner viewing)');
           trkState.gpsTimer = setInterval(() => {
             if (!trkState.gpsActive || Date.now() > trkState.gpsExpiresAt) {
               stopRiderGps();
               setRiderGpsLabel('📍 GPS: Standby');
             }
-          }, 15000);
+          }, 10000);
           return;
         } catch {
           trkState.bgWatcherId = null;
@@ -772,10 +828,13 @@
       }
 
       const pingWeb = () => {
-        if (!navigator.geolocation) return;
+        if (!navigator.geolocation) {
+          setRiderGpsLabel('📍 GPS not supported');
+          return;
+        }
         navigator.geolocation.getCurrentPosition(
           (pos) => writeRiderCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
-          () => setRiderGpsLabel('📍 GPS permission needed'),
+          (err) => setRiderGpsLabel(err && err.code === 1 ? '📍 Allow Location Permission' : '📍 Waiting for GPS signal...'),
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
         );
       };
@@ -787,11 +846,11 @@
           return;
         }
         pingWeb();
-      }, 15000);
+      }, 12000);
     }
 
     function syncRiderGps() {
-      if (!window.AppUser || window.AppUser.role !== 'Rider') {
+      if (!canActAsRider()) {
         stopRiderGps();
         return;
       }
@@ -938,6 +997,8 @@
       const isOwner = uRole === 'Owner';
       const staffCanRide = uRole === 'Staff' && (!window.AppRoles || window.AppRoles.can('riderModeEnabled'));
       const actsAsRider = uRole === 'Rider' || staffCanRide;
+      const rBarEl = document.getElementById('trk-rider-bar');
+      if (rBarEl) rBarEl.classList.toggle('hidden', !actsAsRider);
       const rNameEl = document.getElementById('trk-rider-name');
       if (rNameEl) rNameEl.textContent = getRiderName();
 
@@ -1233,13 +1294,20 @@
         renderTracker();
         showToast('Stop removed');
       },
-      renameRider() {
+      async renameRider() {
+        if (!canActAsRider()) return;
         const next = prompt('Enter Rider Name:', getRiderName());
         if (!next || !next.trim()) return;
-        try { localStorage.setItem(LS_RIDER_NAME, next.trim().toUpperCase()); } catch {}
+        const clean = next.trim().toUpperCase();
+        try { localStorage.setItem(getRiderNameKey(), clean); } catch {}
         renderTracker();
+        try {
+          await riderLocsCol().doc(getRiderDeviceId()).update({ name: clean });
+        } catch {}
+        showToast('Rider name updated to ' + clean);
       },
       async openGpsModal() {
+        if (!window.AppUser || window.AppUser.role !== 'Owner') return;
         document.getElementById('trk-gps-modal').classList.add('open');
         const setSig = async (active) => {
           try {
@@ -1257,7 +1325,10 @@
 
         if (trkState.unsubRiderMap) { try { trkState.unsubRiderMap(); } catch {} trkState.unsubRiderMap = null; }
         trkState.unsubRiderMap = riderLocsCol().onSnapshot((snap) => {
-          const riders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          const riders = snap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter(r => typeof r.lat === 'number' && typeof r.lng === 'number')
+            .sort((a, b) => (Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0)));
           this.renderGpsRiders(riders);
         }, () => {});
       },
@@ -1269,9 +1340,51 @@
           gpsSignalDoc().set({ isSystemSignal: true, gpsActive: false, gpsExpiresAt: 0 }, { merge: true });
         } catch {}
       },
+      focusRiderOnMap(lat, lng) {
+        if (trkState.leafletMap && typeof lat === 'number' && typeof lng === 'number') {
+          trkState.leafletMap.setView([lat, lng], 16, { animate: true });
+        }
+      },
+      async removeStaleRider(riderId) {
+        if (!window.AppUser || window.AppUser.role !== 'Owner' || !riderId) return;
+        try {
+          await riderLocsCol().doc(riderId).delete();
+          showToast('Old rider entry removed');
+        } catch {}
+      },
       renderGpsRiders(riders) {
         const listEl = document.getElementById('trk-gps-riders');
         const mapEl = document.getElementById('trk-leaflet-map');
+        const LOGO_PALETTE = ['#0088A3', '#EA4C0F', '#0D2B4E', '#0097A7'];
+
+        const fmtAgo = (ms) => {
+          if (!ms) return 'No recent signal';
+          const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+          if (sec < 10) return 'Just now';
+          if (sec < 60) return `${sec}s ago`;
+          const min = Math.floor(sec / 60);
+          if (min < 60) return `${min}m ago`;
+          const hr = Math.floor(min / 60);
+          if (hr < 24) return `${hr}h ${min % 60}m ago`;
+          return `${Math.floor(hr / 24)}d ago`;
+        };
+
+        const makeScootyIcon = (color, isLive) => {
+          const fillCol = isLive ? color : '#64748B';
+          const scootySvg = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M8.5 17H14l2-6h2.5"/><path d="M14.5 7h2.5l1 4"/><path d="M6 14.5V12a2 2 0 0 1 2-2h3.5l1.5 3.5"/></svg>`;
+          return L.divIcon({
+            className: '',
+            iconSize: [42, 42],
+            iconAnchor: [21, 36],
+            tooltipAnchor: [0, -34],
+            html: `<div class="trk-scooty-pin">
+              ${isLive ? `<div class="trk-scooty-pulse" style="background:${fillCol};"></div>` : ''}
+              <div class="trk-scooty-tail" style="background:${fillCol};"></div>
+              <div class="trk-scooty-badge" style="background:${fillCol};">${scootySvg}</div>
+            </div>`
+          });
+        };
+
         if (mapEl && window.L) {
           if (!trkState.leafletMap) {
             trkState.leafletMap = L.map(mapEl).setView([18.66, 73.90], 13);
@@ -1280,10 +1393,16 @@
           trkState.leafletMarkers.forEach(m => { try { trkState.leafletMap.removeLayer(m); } catch {} });
           trkState.leafletMarkers = [];
           const pts = [];
-          riders.forEach(r => {
-            if (typeof r.lat !== 'number' || typeof r.lng !== 'number') return;
-            const mk = L.marker([r.lat, r.lng]).addTo(trkState.leafletMap);
-            mk.bindTooltip(esc(r.name || 'Rider'), { permanent: true, direction: 'top' });
+          riders.forEach((r, idx) => {
+            const ageSec = r.updatedAtMs ? Math.max(0, Math.floor((Date.now() - r.updatedAtMs) / 1000)) : 99999;
+            const isLive = ageSec <= 120;
+            const col = LOGO_PALETTE[idx % LOGO_PALETTE.length];
+            const mk = L.marker([r.lat, r.lng], { icon: makeScootyIcon(col, isLive) }).addTo(trkState.leafletMap);
+            mk.bindTooltip(esc(r.name || 'RIDER') + (isLive ? '' : ' (Old)'), {
+              permanent: true,
+              direction: 'top',
+              className: 'trk-rider-tooltip'
+            });
             trkState.leafletMarkers.push(mk);
             pts.push([r.lat, r.lng]);
           });
@@ -1291,20 +1410,34 @@
             if (!trkState.leafletMap) return;
             trkState.leafletMap.invalidateSize();
             if (pts.length === 1) trkState.leafletMap.setView(pts[0], 15);
-            else if (pts.length > 1) trkState.leafletMap.fitBounds(pts, { padding: [24, 24] });
-          }, 100);
+            else if (pts.length > 1) trkState.leafletMap.fitBounds(pts, { padding: [36, 36] });
+          }, 120);
         }
+
         if (!listEl) return;
         if (!riders.length) {
-          listEl.innerHTML = `<p style="font-size:12px;color:#64748b;text-align:center;">Waiting for Rider GPS...</p>`;
+          listEl.innerHTML = `<p style="font-size:12px;color:#64748b;text-align:center;padding:8px 0;">Waiting for Rider GPS signal... (Rider app must be logged in with Location allowed)</p>`;
           return;
         }
-        listEl.innerHTML = riders.map(r => {
-          const ago = r.updatedAtMs ? Math.max(0, Math.floor((Date.now() - r.updatedAtMs) / 1000)) + 's ago' : 'unknown';
+        listEl.innerHTML = riders.map((r, idx) => {
+          const ageSec = r.updatedAtMs ? Math.max(0, Math.floor((Date.now() - r.updatedAtMs) / 1000)) : 99999;
+          const isLive = ageSec <= 120;
+          const isStale = ageSec > 600;
+          const col = isLive ? LOGO_PALETTE[idx % LOGO_PALETTE.length] : '#64748B';
+          const ago = fmtAgo(r.updatedAtMs);
           const href = `https://www.google.com/maps?q=${encodeURIComponent(r.lat + ',' + r.lng)}`;
-          return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:6px;">
-            <div><div style="font-size:12.5px;font-weight:700;">${esc(r.name || 'Rider')}</div><div style="font-size:11px;color:#64748b;">Updated ${esc(ago)}</div></div>
-            <a class="trk-btn-sm trk-btn-teal" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Map</a>
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 9px;border:1px solid #E6EEF5;border-radius:11px;margin-bottom:6px;background:#FFFFFF;">
+            <div onclick="window.AppTracker.focusRiderOnMap(${Number(r.lat)},${Number(r.lng)})" style="display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer;flex:1;">
+              <span style="width:10px;height:10px;border-radius:50%;background:${col};flex-shrink:0;"></span>
+              <div style="min-width:0;">
+                <div style="font-size:12.5px;font-weight:700;color:#0D2B4E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.name || 'RIDER')}</div>
+                <div style="font-size:11px;color:${isLive ? '#15803D' : '#64748B'};font-weight:${isLive ? '600' : '500'};">${isLive ? '● Live • ' : ''}${esc(ago)}</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+              <a class="trk-btn-sm trk-btn-teal" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Map</a>
+              ${isStale ? `<button type="button" class="trk-btn-sm trk-btn-red" title="Remove old entry" onclick="window.AppTracker.removeStaleRider('${esc(r.id)}')">✕</button>` : ''}
+            </div>
           </div>`;
         }).join('');
       },
