@@ -1205,7 +1205,8 @@
           status: 'PAID',
           expireAt: null,
           createdBy: role,
-          createdAt: AppDB.serverTimestamp()
+          createdAt: AppDB.serverTimestamp(),
+          updatedAt: AppDB.serverTimestamp()
         };
         batch.set(payRef, payData);
         await batch.commit();

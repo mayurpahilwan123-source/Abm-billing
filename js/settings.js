@@ -1370,7 +1370,47 @@
         <div id="st-tok-outlet-box" style="display:none;"></div>
         <button type="button" class="st-btn primary full" id="st-save-tok">Save Token Counter</button>
       </div>
+
+      <div class="st-card">
+        <h4>Firebase Cache &amp; Read Saver</h4>
+        <p class="st-muted">Verifies local IndexedDB cache so app opens stay near <strong>0–10 reads</strong> on the 50k/day Spark free tier.</p>
+        <div id="st-cache-diag" style="font-size:12px;line-height:1.6;color:#334155;background:#F8FCFD;border:1px solid #DCECEF;border-radius:10px;padding:10px 12px;margin-bottom:10px;"></div>
+        <button type="button" class="st-btn full" id="st-force-resync" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;">Full Cloud Refresh (Only If Needed)</button>
+      </div>
     `;
+
+    const diagEl = host.querySelector('#st-cache-diag');
+    const renderCacheDiag = () => {
+      if (!diagEl) return;
+      const rs = window.__fsReadStats || {};
+      const fmtT = (ms) => ms ? new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Not yet';
+      diagEl.innerHTML = [
+        `<div><strong>Firestore Cache:</strong> ${esc(window.__fsCacheStatus || 'unknown')} &nbsp;|&nbsp; <strong>IndexedDB:</strong> ${esc(window.__idbCacheStatus || 'unknown')}</div>`,
+        `<div><strong>Cached Locally:</strong> ${(window.AppParties || []).length} Customers • ${(window.AppTxns || []).length} Bills • ${(window.AppItems || []).length} Items</div>`,
+        `<div><strong>Boot Sources:</strong> Parties (${esc(rs.partiesSource || '-')}), Bills (${esc(rs.txnsSource || '-')}), Items (${esc(rs.itemsSource || '-')})</div>`,
+        `<div><strong>Session Docs Read:</strong> ${Number(rs.sessionReads || 0)} &nbsp;|&nbsp; <strong>Last Sync:</strong> ${fmtT(Math.max(rs.lastPartiesSyncMs || 0, rs.lastTxnsSyncMs || 0))}</div>`
+      ].join('');
+    };
+    renderCacheDiag();
+    const resyncBtn = host.querySelector('#st-force-resync');
+    if (resyncBtn) {
+      resyncBtn.onclick = async () => {
+        if (!window.AppDB || typeof AppDB.forceFullResync !== 'function') return;
+        if (!confirm('Force reload all customers, recent bills & items from Firebase? (Uses ~4k-5k reads)')) return;
+        resyncBtn.disabled = true;
+        resyncBtn.textContent = 'Syncing from Cloud...';
+        try {
+          await AppDB.forceFullResync();
+          toast('Full cloud refresh complete');
+          renderCacheDiag();
+        } catch {
+          toast('Cloud refresh failed');
+        } finally {
+          resyncBtn.disabled = false;
+          resyncBtn.textContent = 'Full Cloud Refresh (Only If Needed)';
+        }
+      };
+    }
 
     const wireUpload = (upSel, fileSel, rmSel, thumbSel, label, maxW, maxH, asPng, setter) => {
       host.querySelector(upSel).onclick = () => host.querySelector(fileSel).click();

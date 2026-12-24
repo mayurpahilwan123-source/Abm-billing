@@ -697,15 +697,23 @@
     AppDB.collections.meta.doc('item_categories').onSnapshot(onItemCatsDoc, () => {});
   }
 
-  AppDB.collections.items.onSnapshot((snap) => {
-    window.AppItems = snap.docs
-      .map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => {
-        const pa = a.pinned ? 1 : 0;
-        const pb = b.pinned ? 1 : 0;
-        if (pa !== pb) return pb - pa;
-        return (a.name || '').localeCompare(b.name || '');
-      });
-    renderItems();
-  }, () => showToast('Could not load items'));
+  if (AppDB.itemsSync && typeof AppDB.itemsSync.onChange === 'function') {
+    AppDB.itemsSync.onChange(() => renderItems(), () => showToast('Could not load items'));
+  } else {
+    const startItemsSnap = () => {
+      AppDB.collections.items.onSnapshot((snap) => {
+        window.AppItems = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => {
+            const pa = a.pinned ? 1 : 0;
+            const pb = b.pinned ? 1 : 0;
+            if (pa !== pb) return pb - pa;
+            return (a.name || '').localeCompare(b.name || '');
+          });
+        renderItems();
+      }, () => showToast('Could not load items'));
+    };
+    if (AppDB.persistenceReady) AppDB.persistenceReady.then(startItemsSnap);
+    else startItemsSnap();
+  }
 })();

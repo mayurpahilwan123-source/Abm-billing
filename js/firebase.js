@@ -11,9 +11,19 @@ const firebaseConfig = {
 const fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
-// CRITICAL FIX: Wait for IndexedDB persistence to finish initializing BEFORE any Firestore query/listener.
-// Previously, listeners fired before enablePersistence() resolved, causing failed-precondition and 0% cache hit.
+// CRITICAL: Wait for IndexedDB persistence to finish initializing BEFORE any Firestore query/listener.
 window.__fsCacheStatus = 'pending';
+window.__idbCacheStatus = 'pending';
+window.__fsReadStats = {
+  sessionReads: 0,
+  partiesSource: 'pending',
+  txnsSource: 'pending',
+  itemsSource: 'pending',
+  lastPartiesSyncMs: 0,
+  lastTxnsSyncMs: 0,
+  lastItemsSyncMs: 0
+};
+
 const persistenceReady = (function initPersistence() {
   if (typeof db.enablePersistence !== 'function') {
     window.__fsCacheStatus = 'unsupported';
@@ -27,6 +37,106 @@ const persistenceReady = (function initPersistence() {
         window.__fsCacheStatus = 'failed:' + ((err && err.code) || 'unknown');
       })
     );
+})();
+
+// =========================================================
+// ZERO-DEPENDENCY INDEXEDDB BOOT CACHE (No 5MB localStorage limit!)
+// Stores parties (~3,500+ docs), live bills, and rate-list items locally
+// so app opens / Recents reloads cost 0-10 Firestore reads instead of ~5,000.
+// =========================================================
+const IDB_NAME = 'plw_local_cache_v1';
+const IDB_STORE = 'kv';
+const IDB_KEY_PARTIES = 'parties_v3';
+const IDB_KEY_TXNS = 'txns_v3';
+const IDB_KEY_ITEMS = 'items_v3';
+
+// Reclaim localStorage space from legacy v2 caches so logos/settings never hit 5MB QuotaExceededError
+try {
+  localStorage.removeItem('plw_parties_cache_v2');
+  localStorage.removeItem('plw_parties_sync_ms_v2');
+  localStorage.removeItem('plw_txns_cache_v2');
+} catch {}
+
+const _idb = (function () {
+  let dbPromise = null;
+
+  function open() {
+    if (dbPromise) return dbPromise;
+    if (typeof indexedDB === 'undefined') {
+      window.__idbCacheStatus = 'unsupported';
+      return Promise.resolve(null);
+    }
+    dbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const idb = req.result;
+          if (!idb.objectStoreNames.contains(IDB_STORE)) {
+            idb.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => {
+          window.__idbCacheStatus = 'ok';
+          resolve(req.result);
+        };
+        req.onerror = () => {
+          window.__idbCacheStatus = 'failed:' + ((req.error && req.error.name) || 'open');
+          resolve(null);
+        };
+      } catch (e) {
+        window.__idbCacheStatus = 'failed:' + ((e && e.name) || 'exception');
+        resolve(null);
+      }
+    });
+    return dbPromise;
+  }
+
+  async function get(key) {
+    const idb = await open();
+    if (!idb) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async function set(key, value) {
+    const idb = await open();
+    if (!idb) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(value, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  async function del(key) {
+    const idb = await open();
+    if (!idb) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  return { get, set, del };
 })();
 
 function _pad2(n) { return String(n).padStart(2, '0'); }
@@ -46,8 +156,9 @@ function _docYmd(val) {
   return '';
 }
 
-// Serialize/deserialize Firestore docs safely for instant localStorage boot cache
+// Serialize/deserialize Firestore Timestamps safely for IndexedDB
 function _serializeDoc(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
   const out = {};
   for (const k in obj) {
     const v = obj[k];
@@ -75,33 +186,88 @@ function _deserializeDoc(obj) {
   return out;
 }
 
-const SYNC_WINDOW_DAYS = 30; // Reduced from 60 -> 30 days live; older bills load on-demand
-const LS_PARTIES_CACHE = 'plw_parties_cache_v2';
-const LS_PARTIES_SYNC_MS = 'plw_parties_sync_ms_v2';
-const LS_TXNS_CACHE = 'plw_txns_cache_v2';
-
+const SYNC_WINDOW_DAYS = 30;
 const txnsCol = db.collection('billing_txns');
 const dcLotsCol = db.collection('billing_dc_lots');
 const partiesCol = db.collection('billing_parties');
+const itemsCol = db.collection('billing_items');
+const metaCol = db.collection('billing_meta');
 
-// Hydrate window.AppParties & window.AppTxns immediately from localStorage
-// Eliminates the 1-2s blank screen when returning from Recents!
-try {
-  const cachedParties = JSON.parse(localStorage.getItem(LS_PARTIES_CACHE) || 'null');
-  if (Array.isArray(cachedParties) && cachedParties.length) {
-    window.AppParties = cachedParties.map(_deserializeDoc);
-  }
-} catch {}
-try {
-  const cachedTxns = JSON.parse(localStorage.getItem(LS_TXNS_CACHE) || 'null');
-  if (Array.isArray(cachedTxns) && cachedTxns.length) {
-    window.AppTxns = cachedTxns.map(_deserializeDoc);
-  }
-} catch {}
+// =========================================================
+// Centralized Shared Listener for billing_meta docs
+// (branding, outlets, counters, dc_partners, auth_config, item_categories, sync_deletes)
+// =========================================================
+const metaSync = (function () {
+  const docs = new Map();
 
-// Centralized Smart Live Sync for billing_txns:
-// Loads ONLY last 30 days + ALL UNPAID/PARTIAL bills + ALL unlinked/advance payments live.
-// Waits for persistenceReady so unchanged docs are served from IndexedDB cache.
+  function ensure(docId) {
+    if (!docs.has(docId)) {
+      docs.set(docId, {
+        started: false,
+        exists: false,
+        data: null,
+        listeners: new Set(),
+        errListeners: new Set()
+      });
+    }
+    return docs.get(docId);
+  }
+
+  return {
+    onDoc(docId, cb, onErr) {
+      if (!docId || typeof cb !== 'function') return () => {};
+      const entry = ensure(docId);
+      entry.listeners.add(cb);
+      if (typeof onErr === 'function') entry.errListeners.add(onErr);
+
+      if (entry.started && entry.exists && entry.data) {
+        try { cb({ exists: true, data: () => entry.data }); } catch {}
+      }
+      if (!entry.started) {
+        entry.started = true;
+        persistenceReady.then(() => {
+          metaCol.doc(docId).onSnapshot((doc) => {
+            entry.exists = doc.exists;
+            entry.data = doc.exists ? (doc.data() || {}) : null;
+            entry.listeners.forEach(fn => {
+              try { fn(doc); } catch {}
+            });
+          }, (err) => {
+            entry.errListeners.forEach(fn => {
+              try { fn(err); } catch {}
+            });
+          });
+        });
+      }
+      return () => {
+        entry.listeners.delete(cb);
+        if (onErr) entry.errListeners.delete(onErr);
+      };
+    }
+  };
+})();
+
+// Lightweight cross-device delete log (1 doc total via metaSync) so deletes on Device B
+// propagate to Device A's IndexedDB cache without full-collection listeners!
+let _lastDeleteLog = [];
+function _recordRemoteDelete(colKey, docId) {
+  if (!docId || !navigator.onLine) return;
+  const next = _lastDeleteLog.filter(x => x && !(x.c === colKey && x.id === docId));
+  next.push({ c: colKey, id: docId, at: Date.now() });
+  const trimmed = next.slice(-80);
+  _lastDeleteLog = trimmed;
+  metaCol.doc('sync_deletes').set(
+    { log: trimmed, updatedAt: firebase.firestore.FieldValue.serverTimestamp() },
+    { merge: true }
+  ).catch(() => {});
+}
+
+// =========================================================
+// ULTRA-LOW-READ INCREMENTAL DELTA SYNC for billing_txns
+// 1. First boot: fetches last 30 days + UNPAID/PARTIAL + unlinked advances ONCE and saves to IndexedDB.
+// 2. Subsequent boots (even >30 min later or next day): loads instantly from IndexedDB (0 reads!)
+//    and attaches ONLY updatedAt > sinceTs & createdAt > sinceTs delta listeners (0-10 reads!).
+// =========================================================
 const txnsSync = (function () {
   const cutoffYmd = _daysAgoYmd(SYNC_WINDOW_DAYS);
   let started = false;
@@ -116,43 +282,53 @@ const txnsSync = (function () {
   let unpaidMap = new Map();
   let advanceMap = new Map();
   const archiveMap = new Map();
-  let errCount = 0;
+  let unsubUpd = null;
+  let unsubCre = null;
   let saveTimer = null;
+  let lastSyncMs = 0;
 
-  // Seed initial maps from localStorage boot cache if present
-  if (Array.isArray(window.AppTxns) && window.AppTxns.length) {
-    window.AppTxns.forEach(docObj => {
-      if (!docObj || !docObj.id) return;
-      const dStr = _docYmd(docObj.date || docObj.createdAt);
-      if (dStr && dStr >= cutoffYmd) recentMap.set(docObj.id, docObj);
-      if (docObj.status === 'UNPAID' || docObj.status === 'PARTIAL') unpaidMap.set(docObj.id, docObj);
-      if (docObj.type === 'PAYMENT' && Number(docObj.unlinkedAmount || 0) > 0.01) advanceMap.set(docObj.id, docObj);
-    });
+  function placeDocInMaps(docObj) {
+    if (!docObj || !docObj.id) return;
+    const dStr = _docYmd(docObj.date || docObj.createdAt);
+    const isLiveRecent = dStr && dStr >= cutoffYmd;
+    const isLiveUnpaid = docObj.status === 'UNPAID' || docObj.status === 'PARTIAL';
+    const isLiveAdv = docObj.type === 'PAYMENT' && Number(docObj.unlinkedAmount || 0) > 0.01;
+    if (isLiveRecent) recentMap.set(docObj.id, docObj);
+    else recentMap.delete(docObj.id);
+    if (isLiveUnpaid) unpaidMap.set(docObj.id, docObj);
+    else unpaidMap.delete(docObj.id);
+    if (isLiveAdv) advanceMap.set(docObj.id, docObj);
+    else advanceMap.delete(docObj.id);
+    if (allHistoryLoaded || (dStr && dStr < cutoffYmd && !isLiveUnpaid && !isLiveAdv)) {
+      archiveMap.set(docObj.id, docObj);
+    }
   }
 
-  function persistTxnsCache() {
+  function persistTxnsCache(syncMsOverride) {
+    if (syncMsOverride) lastSyncMs = syncMsOverride;
+    window.__fsReadStats.lastTxnsSyncMs = lastSyncMs;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      try {
-        // Save live window (recent + unpaid + advance) for instant 0ms boot on Recents switch
-        const liveMap = new Map();
-        advanceMap.forEach((v, k) => liveMap.set(k, v));
-        recentMap.forEach((v, k) => liveMap.set(k, v));
-        unpaidMap.forEach((v, k) => liveMap.set(k, v));
-        const arr = Array.from(liveMap.values()).slice(0, 1200).map(_serializeDoc);
-        localStorage.setItem(LS_TXNS_CACHE, JSON.stringify(arr));
-      } catch {}
-    }, 800);
+      const liveMap = new Map();
+      advanceMap.forEach((v, k) => liveMap.set(k, v));
+      recentMap.forEach((v, k) => liveMap.set(k, v));
+      unpaidMap.forEach((v, k) => liveMap.set(k, v));
+      const items = Array.from(liveMap.values()).map(_serializeDoc);
+      _idb.set(IDB_KEY_TXNS, {
+        items,
+        lastSyncMs: lastSyncMs || Date.now()
+      });
+    }, 600);
   }
 
-  function notify() {
+  function notify(shouldPersist = true, syncMsOverride = 0) {
     const merged = new Map();
     archiveMap.forEach((v, k) => merged.set(k, v));
     advanceMap.forEach((v, k) => merged.set(k, v));
     recentMap.forEach((v, k) => merged.set(k, v));
     unpaidMap.forEach((v, k) => merged.set(k, v));
     window.AppTxns = Array.from(merged.values());
-    persistTxnsCache();
+    if (shouldPersist) persistTxnsCache(syncMsOverride);
     listeners.forEach(cb => {
       try { cb(window.AppTxns); } catch {}
     });
@@ -164,34 +340,84 @@ const txnsSync = (function () {
     });
   }
 
+  function attachDeltaListeners(sinceMs) {
+    if (unsubUpd) { try { unsubUpd(); } catch {} unsubUpd = null; }
+    if (unsubCre) { try { unsubCre(); } catch {} unsubCre = null; }
+    const sinceTs = firebase.firestore.Timestamp.fromMillis(Math.max(0, sinceMs - 60000));
+
+    const handleSnap = (snap) => {
+      let changed = false;
+      const changes = snap.docChanges();
+      if (changes.length) window.__fsReadStats.sessionReads += changes.length;
+      changes.forEach((chg) => {
+        if (chg.type === 'removed') return;
+        const docObj = { id: chg.doc.id, ...chg.doc.data() };
+        placeDocInMaps(docObj);
+        changed = true;
+      });
+      const nowMs = Date.now();
+      if (changed) {
+        notify(true, nowMs);
+      } else {
+        lastSyncMs = nowMs;
+        window.__fsReadStats.lastTxnsSyncMs = nowMs;
+      }
+    };
+
+    unsubUpd = txnsCol.where('updatedAt', '>', sinceTs).onSnapshot(handleSnap, (err) => emitError(err));
+    unsubCre = txnsCol.where('createdAt', '>', sinceTs).onSnapshot(handleSnap, () => {});
+  }
+
+  async function initialLoad(forceFull = false) {
+    if (!forceFull) {
+      const cached = await _idb.get(IDB_KEY_TXNS);
+      if (cached && Array.isArray(cached.items) && cached.items.length > 0 && Number(cached.lastSyncMs) > 0) {
+        recentMap.clear();
+        unpaidMap.clear();
+        advanceMap.clear();
+        cached.items.forEach(raw => {
+          const docObj = _deserializeDoc(raw);
+          if (!docObj || !docObj.id) return;
+          const dStr = _docYmd(docObj.date || docObj.createdAt);
+          if (dStr && dStr >= cutoffYmd) recentMap.set(docObj.id, docObj);
+          if (docObj.status === 'UNPAID' || docObj.status === 'PARTIAL') unpaidMap.set(docObj.id, docObj);
+          if (docObj.type === 'PAYMENT' && Number(docObj.unlinkedAmount || 0) > 0.01) advanceMap.set(docObj.id, docObj);
+        });
+        lastSyncMs = Number(cached.lastSyncMs);
+        window.__fsReadStats.txnsSource = 'idb-cache';
+        window.__fsReadStats.lastTxnsSyncMs = lastSyncMs;
+        notify(false);
+        await persistenceReady;
+        attachDeltaListeners(lastSyncMs);
+        return window.AppTxns || [];
+      }
+    }
+
+    await persistenceReady;
+    try {
+      const [rSnap, uSnap, aSnap] = await Promise.all([
+        txnsCol.where('date', '>=', cutoffYmd).get(),
+        txnsCol.where('status', 'in', ['UNPAID', 'PARTIAL']).get(),
+        txnsCol.where('unlinkedAmount', '>', 0.01).get().catch(() => ({ docs: [] }))
+      ]);
+      window.__fsReadStats.sessionReads += rSnap.docs.length + uSnap.docs.length + aSnap.docs.length;
+      window.__fsReadStats.txnsSource = 'cloud-full';
+      recentMap = new Map(rSnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      unpaidMap = new Map(uSnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      advanceMap = new Map(aSnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      const nowMs = Date.now();
+      notify(true, nowMs);
+      attachDeltaListeners(nowMs);
+    } catch (err) {
+      emitError(err);
+    }
+    return window.AppTxns || [];
+  }
+
   function start() {
     if (started) return;
     started = true;
-
-    persistenceReady.then(() => {
-      txnsCol.where('date', '>=', cutoffYmd).onSnapshot((snap) => {
-        recentMap = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
-        notify();
-      }, (err) => {
-        errCount++;
-        if (errCount === 1) emitError(err);
-      });
-
-      txnsCol.where('status', 'in', ['UNPAID', 'PARTIAL']).onSnapshot((snap) => {
-        unpaidMap = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
-        notify();
-      }, (err) => {
-        errCount++;
-        if (errCount === 1) emitError(err);
-      });
-
-      txnsCol.where('unlinkedAmount', '>', 0.01).onSnapshot((snap) => {
-        advanceMap = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
-        notify();
-      }, () => {
-        // Non-fatal if no advance docs exist yet
-      });
-    });
+    initialLoad(false);
   }
 
   return {
@@ -220,27 +446,13 @@ const txnsSync = (function () {
     },
     upsertLocal(docObj) {
       if (!docObj || !docObj.id) return;
-      const dStr = _docYmd(docObj.date || docObj.createdAt);
-      const isLiveRecent = dStr && dStr >= cutoffYmd;
-      const isLiveUnpaid = docObj.status === 'UNPAID' || docObj.status === 'PARTIAL';
-      const isLiveAdv = docObj.type === 'PAYMENT' && Number(docObj.unlinkedAmount || 0) > 0.01;
-      if (isLiveRecent) recentMap.set(docObj.id, docObj);
-      if (isLiveUnpaid) unpaidMap.set(docObj.id, docObj);
-      else unpaidMap.delete(docObj.id);
-      if (isLiveAdv) advanceMap.set(docObj.id, docObj);
-      else advanceMap.delete(docObj.id);
-      if (allHistoryLoaded || (dStr && dStr < cutoffYmd)) {
-        archiveMap.set(docObj.id, docObj);
-      }
-      notify();
+      placeDocInMaps(docObj);
+      notify(true);
     },
     removeLocal(docId) {
       if (!docId) return;
-      recentMap.delete(docId);
-      unpaidMap.delete(docId);
-      advanceMap.delete(docId);
-      archiveMap.delete(docId);
-      notify();
+      const had = recentMap.delete(docId) | unpaidMap.delete(docId) | advanceMap.delete(docId) | archiveMap.delete(docId);
+      if (had) notify(true);
     },
     applyCleanupLocal(trimmedDocs = [], deletedIds = []) {
       deletedIds.forEach(id => {
@@ -255,7 +467,10 @@ const txnsSync = (function () {
         if (archiveMap.has(docObj.id)) archiveMap.set(docObj.id, docObj);
         unpaidMap.delete(docObj.id);
       });
-      notify();
+      notify(true);
+    },
+    async refresh(forceFull = false) {
+      return initialLoad(forceFull);
     },
     async loadPartyHistory(partyId) {
       if (!partyId || allHistoryLoaded || loadedParties.has(partyId)) return window.AppTxns || [];
@@ -264,11 +479,12 @@ const txnsSync = (function () {
       try {
         await persistenceReady;
         const snap = await txnsCol.where('partyId', '==', partyId).get();
+        window.__fsReadStats.sessionReads += snap.docs.length;
         snap.docs.forEach(d => {
           archiveMap.set(d.id, { id: d.id, ...d.data() });
         });
         loadedParties.add(partyId);
-        notify();
+        notify(false);
       } catch {}
       finally { loadingHistory = false; }
       return window.AppTxns || [];
@@ -289,13 +505,14 @@ const txnsSync = (function () {
           .where('date', '>=', fromYmd)
           .where('date', '<=', endYmd)
           .get();
+        window.__fsReadStats.sessionReads += snap.docs.length;
         snap.docs.forEach(d => {
           archiveMap.set(d.id, { id: d.id, ...d.data() });
         });
         if (endYmd >= loadedFromYmd && fromYmd < loadedFromYmd) {
           loadedFromYmd = fromYmd;
         }
-        notify();
+        notify(false);
       } catch {
         if (typeof showToast === 'function') showToast('Could not load older bills');
       } finally {
@@ -313,12 +530,13 @@ const txnsSync = (function () {
       try {
         await persistenceReady;
         const snap = await txnsCol.get();
+        window.__fsReadStats.sessionReads += snap.docs.length;
         snap.docs.forEach(d => {
           archiveMap.set(d.id, { id: d.id, ...d.data() });
         });
         allHistoryLoaded = true;
         loadedFromYmd = '0000-01-01';
-        notify();
+        notify(false);
       } catch {
         if (typeof showToast === 'function') showToast('Could not load full history');
       } finally {
@@ -329,8 +547,9 @@ const txnsSync = (function () {
   };
 })();
 
-// Centralized Smart Live Sync for billing_dc_lots:
-// Loads ONLY last 30 days + ALL pending/partial/unreceived lots live.
+// =========================================================
+// Centralized Smart Live Sync for billing_dc_lots (small collection)
+// =========================================================
 const dcLotsSync = (function () {
   const cutoffYmd = _daysAgoYmd(SYNC_WINDOW_DAYS);
   let started = false;
@@ -457,86 +676,36 @@ const dcLotsSync = (function () {
   };
 })();
 
-// Centralized Shared Listener for billing_meta docs (branding, outlets, counters, dc_partners, auth_config)
-const metaCol = db.collection('billing_meta');
-const metaSync = (function () {
-  const docs = new Map();
-
-  function ensure(docId) {
-    if (!docs.has(docId)) {
-      docs.set(docId, {
-        started: false,
-        exists: false,
-        data: null,
-        listeners: new Set(),
-        errListeners: new Set()
-      });
-    }
-    return docs.get(docId);
-  }
-
-  return {
-    onDoc(docId, cb, onErr) {
-      if (!docId || typeof cb !== 'function') return () => {};
-      const entry = ensure(docId);
-      entry.listeners.add(cb);
-      if (typeof onErr === 'function') entry.errListeners.add(onErr);
-
-      if (entry.started && entry.exists && entry.data) {
-        try { cb({ exists: true, data: () => entry.data }); } catch {}
-      }
-      if (!entry.started) {
-        entry.started = true;
-        persistenceReady.then(() => {
-          metaCol.doc(docId).onSnapshot((doc) => {
-            entry.exists = doc.exists;
-            entry.data = doc.exists ? (doc.data() || {}) : null;
-            entry.listeners.forEach(fn => {
-              try { fn(doc); } catch {}
-            });
-          }, (err) => {
-            entry.errListeners.forEach(fn => {
-              try { fn(err); } catch {}
-            });
-          });
-        });
-      }
-      return () => {
-        entry.listeners.delete(cb);
-        if (onErr) entry.errListeners.delete(onErr);
-      };
-    }
-  };
-})();
-
-// ULTRA-LOW-READ INCREMENTAL DELTA SYNC for billing_parties:
-// 1. Loads all customers ONCE and saves to localStorage (0ms instant UI on reopen/Recents).
-// 2. Subsequent opens ONLY attach a delta listener for docs with updatedAt > lastSyncMs (0-5 reads!).
-// 3. New/edited customers from this phone, another phone, or Pro Tracker still sync LIVE in real time!
+// =========================================================
+// ULTRA-LOW-READ INCREMENTAL DELTA SYNC for billing_parties (IndexedDB!)
+// 1. Loads all ~3,500+ customers ONCE and saves to IndexedDB (no 5MB localStorage overflow!).
+// 2. Subsequent opens load instantly from IndexedDB (0 reads!) and attach ONLY
+//    a delta listener for updatedAt > lastSyncMs (0-5 reads!).
+// =========================================================
 const partiesSync = (function () {
   let started = false;
-  let loaded = Array.isArray(window.AppParties) && window.AppParties.length > 0;
+  let loaded = false;
   let unsubDelta = null;
   const partyMap = new Map();
   const listeners = new Set();
   const errorListeners = new Set();
   let saveTimer = null;
+  let lastSyncMs = 0;
 
-  if (loaded) {
-    window.AppParties.forEach(p => { if (p && p.id) partyMap.set(p.id, p); });
-  }
-
-  function rebuildAndNotify(shouldPersist = true) {
+  function rebuildAndNotify(shouldPersist = true, syncMsOverride = 0) {
     window.AppParties = Array.from(partyMap.values())
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     loaded = true;
+    if (syncMsOverride) lastSyncMs = syncMsOverride;
+    window.__fsReadStats.lastPartiesSyncMs = lastSyncMs;
     if (shouldPersist) {
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
-        try {
-          localStorage.setItem(LS_PARTIES_CACHE, JSON.stringify(window.AppParties.map(_serializeDoc)));
-          localStorage.setItem(LS_PARTIES_SYNC_MS, String(Date.now()));
-        } catch {}
+        const items = window.AppParties.map(_serializeDoc);
+        _idb.set(IDB_KEY_PARTIES, {
+          items,
+          lastSyncMs: lastSyncMs || Date.now()
+        });
       }, 400);
     }
     listeners.forEach(cb => {
@@ -549,7 +718,9 @@ const partiesSync = (function () {
     const sinceTs = firebase.firestore.Timestamp.fromMillis(Math.max(0, sinceMs - 60000));
     unsubDelta = partiesCol.where('updatedAt', '>', sinceTs).onSnapshot((snap) => {
       let changed = false;
-      snap.docChanges().forEach((chg) => {
+      const changes = snap.docChanges();
+      if (changes.length) window.__fsReadStats.sessionReads += changes.length;
+      changes.forEach((chg) => {
         if (chg.type === 'removed') {
           if (partyMap.delete(chg.doc.id)) changed = true;
         } else {
@@ -557,10 +728,12 @@ const partiesSync = (function () {
           changed = true;
         }
       });
+      const nowMs = Date.now();
       if (changed) {
-        rebuildAndNotify(true);
+        rebuildAndNotify(true, nowMs);
       } else {
-        try { localStorage.setItem(LS_PARTIES_SYNC_MS, String(Date.now())); } catch {}
+        lastSyncMs = nowMs;
+        window.__fsReadStats.lastPartiesSyncMs = nowMs;
       }
     }, (err) => {
       errorListeners.forEach(cb => {
@@ -570,24 +743,33 @@ const partiesSync = (function () {
   }
 
   async function initialLoad(forceFull = false) {
-    await persistenceReady;
-    const lastMs = forceFull ? 0 : Number(localStorage.getItem(LS_PARTIES_SYNC_MS) || '0');
-    const hasCache = !forceFull && partyMap.size > 0 && lastMs > 0;
-
-    if (hasCache) {
-      // Cache hit! Only listen for changes since last sync (0-5 reads!)
-      attachDeltaListener(lastMs);
-      return window.AppParties || [];
+    if (!forceFull) {
+      const cached = await _idb.get(IDB_KEY_PARTIES);
+      if (cached && Array.isArray(cached.items) && cached.items.length > 0 && Number(cached.lastSyncMs) > 0) {
+        partyMap.clear();
+        cached.items.forEach(raw => {
+          const p = _deserializeDoc(raw);
+          if (p && p.id) partyMap.set(p.id, p);
+        });
+        lastSyncMs = Number(cached.lastSyncMs);
+        window.__fsReadStats.partiesSource = 'idb-cache';
+        window.__fsReadStats.lastPartiesSyncMs = lastSyncMs;
+        rebuildAndNotify(false);
+        await persistenceReady;
+        attachDeltaListener(lastSyncMs);
+        return window.AppParties || [];
+      }
     }
 
-    // First-time cold load (or manual full refresh): fetch all once, cache, then switch to delta listener
+    await persistenceReady;
     try {
       const snap = await partiesCol.get();
+      window.__fsReadStats.sessionReads += snap.docs.length;
+      window.__fsReadStats.partiesSource = 'cloud-full';
       partyMap.clear();
       snap.docs.forEach(d => partyMap.set(d.id, { id: d.id, ...d.data() }));
       const nowMs = Date.now();
-      rebuildAndNotify(true);
-      try { localStorage.setItem(LS_PARTIES_SYNC_MS, String(nowMs)); } catch {}
+      rebuildAndNotify(true, nowMs);
       attachDeltaListener(nowMs);
     } catch (err) {
       errorListeners.forEach(cb => {
@@ -635,35 +817,222 @@ const partiesSync = (function () {
   };
 })();
 
-// Wrap partiesCol.doc(id).delete() so deleting a party immediately removes it from local cache too
-const _origPartiesDoc = partiesCol.doc.bind(partiesCol);
-partiesCol.doc = function (id) {
-  const ref = _origPartiesDoc(id);
-  const origDelete = ref.delete.bind(ref);
-  ref.delete = async function () {
-    const res = await origDelete();
-    partiesSync.removeLocal(ref.id);
-    return res;
+// =========================================================
+// ULTRA-LOW-READ INCREMENTAL DELTA SYNC for billing_items (IndexedDB!)
+// Also prevents js/items.js from calling onSnapshot before persistenceReady resolves!
+// =========================================================
+const itemsSync = (function () {
+  let started = false;
+  let loaded = false;
+  let unsubDelta = null;
+  const itemMap = new Map();
+  const listeners = new Set();
+  const errorListeners = new Set();
+  let saveTimer = null;
+  let lastSyncMs = 0;
+
+  function sortItems(arr) {
+    return arr.sort((a, b) => {
+      const pa = a.pinned ? 1 : 0;
+      const pb = b.pinned ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }
+
+  function rebuildAndNotify(shouldPersist = true, syncMsOverride = 0) {
+    window.AppItems = sortItems(Array.from(itemMap.values()));
+    loaded = true;
+    if (syncMsOverride) lastSyncMs = syncMsOverride;
+    window.__fsReadStats.lastItemsSyncMs = lastSyncMs;
+    if (shouldPersist) {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        const items = window.AppItems.map(_serializeDoc);
+        _idb.set(IDB_KEY_ITEMS, {
+          items,
+          lastSyncMs: lastSyncMs || Date.now()
+        });
+      }, 400);
+    }
+    listeners.forEach(cb => {
+      try { cb(window.AppItems); } catch {}
+    });
+  }
+
+  function attachDeltaListener(sinceMs) {
+    if (unsubDelta) { try { unsubDelta(); } catch {} unsubDelta = null; }
+    const sinceTs = firebase.firestore.Timestamp.fromMillis(Math.max(0, sinceMs - 60000));
+    unsubDelta = itemsCol.where('updatedAt', '>', sinceTs).onSnapshot((snap) => {
+      let changed = false;
+      const changes = snap.docChanges();
+      if (changes.length) window.__fsReadStats.sessionReads += changes.length;
+      changes.forEach((chg) => {
+        if (chg.type === 'removed') {
+          if (itemMap.delete(chg.doc.id)) changed = true;
+        } else {
+          itemMap.set(chg.doc.id, { id: chg.doc.id, ...chg.doc.data() });
+          changed = true;
+        }
+      });
+      const nowMs = Date.now();
+      if (changed) {
+        rebuildAndNotify(true, nowMs);
+      } else {
+        lastSyncMs = nowMs;
+        window.__fsReadStats.lastItemsSyncMs = nowMs;
+      }
+    }, (err) => {
+      errorListeners.forEach(cb => {
+        try { cb(err); } catch {}
+      });
+    });
+  }
+
+  async function initialLoad(forceFull = false) {
+    if (!forceFull) {
+      const cached = await _idb.get(IDB_KEY_ITEMS);
+      if (cached && Array.isArray(cached.items) && cached.items.length > 0 && Number(cached.lastSyncMs) > 0) {
+        itemMap.clear();
+        cached.items.forEach(raw => {
+          const it = _deserializeDoc(raw);
+          if (it && it.id) itemMap.set(it.id, it);
+        });
+        lastSyncMs = Number(cached.lastSyncMs);
+        window.__fsReadStats.itemsSource = 'idb-cache';
+        window.__fsReadStats.lastItemsSyncMs = lastSyncMs;
+        rebuildAndNotify(false);
+        await persistenceReady;
+        attachDeltaListener(lastSyncMs);
+        return window.AppItems || [];
+      }
+    }
+
+    await persistenceReady;
+    try {
+      const snap = await itemsCol.get();
+      window.__fsReadStats.sessionReads += snap.docs.length;
+      window.__fsReadStats.itemsSource = 'cloud-full';
+      itemMap.clear();
+      snap.docs.forEach(d => itemMap.set(d.id, { id: d.id, ...d.data() }));
+      const nowMs = Date.now();
+      rebuildAndNotify(true, nowMs);
+      attachDeltaListener(nowMs);
+    } catch (err) {
+      errorListeners.forEach(cb => {
+        try { cb(err); } catch {}
+      });
+    }
+    return window.AppItems || [];
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    initialLoad(false);
+  }
+
+  return {
+    start,
+    isLoaded: () => loaded,
+    onChange(cb, onErr) {
+      if (typeof cb === 'function') listeners.add(cb);
+      if (typeof onErr === 'function') errorListeners.add(onErr);
+      start();
+      if (loaded && Array.isArray(window.AppItems)) {
+        try { cb(window.AppItems); } catch {}
+      }
+      return () => {
+        listeners.delete(cb);
+        if (onErr) errorListeners.delete(onErr);
+      };
+    },
+    upsertLocal(itemObj) {
+      if (!itemObj || !itemObj.id) return;
+      itemMap.set(itemObj.id, itemObj);
+      rebuildAndNotify(true);
+    },
+    removeLocal(itemId) {
+      if (!itemId) return;
+      if (itemMap.delete(itemId)) {
+        rebuildAndNotify(true);
+      }
+    },
+    async refresh(forceFull = false) {
+      return initialLoad(forceFull);
+    }
   };
-  return ref;
-};
+})();
+
+// Subscribe to cross-device delete log once persistenceReady resolves (1 doc = 1 read!)
+metaSync.onDoc('sync_deletes', (doc) => {
+  if (!doc || !doc.exists) return;
+  const d = doc.data() || {};
+  const log = Array.isArray(d.log) ? d.log : [];
+  _lastDeleteLog = log;
+  log.forEach(entry => {
+    if (!entry || !entry.id) return;
+    if (entry.c === 'parties') partiesSync.removeLocal(entry.id);
+    else if (entry.c === 'txns') txnsSync.removeLocal(entry.id);
+    else if (entry.c === 'items') itemsSync.removeLocal(entry.id);
+  });
+});
+
+// Wrap .doc(id).delete() on parties, txns, and items so local & cross-device caches stay in sync
+function _wrapColDelete(col, colKey, syncObj) {
+  const origDoc = col.doc.bind(col);
+  col.doc = function (id) {
+    const ref = origDoc(id);
+    const origDelete = ref.delete.bind(ref);
+    ref.delete = async function () {
+      const res = await origDelete();
+      if (syncObj && typeof syncObj.removeLocal === 'function') syncObj.removeLocal(ref.id);
+      _recordRemoteDelete(colKey, ref.id);
+      return res;
+    };
+    return ref;
+  };
+}
+_wrapColDelete(partiesCol, 'parties', partiesSync);
+_wrapColDelete(txnsCol, 'txns', txnsSync);
+_wrapColDelete(itemsCol, 'items', itemsSync);
+
+async function forceFullResync() {
+  if (!navigator.onLine) {
+    if (typeof showToast === 'function') showToast('Internet connection required');
+    return false;
+  }
+  await Promise.all([
+    _idb.del(IDB_KEY_PARTIES),
+    _idb.del(IDB_KEY_TXNS),
+    _idb.del(IDB_KEY_ITEMS)
+  ]);
+  await Promise.all([
+    partiesSync.refresh(true),
+    txnsSync.refresh(true),
+    itemsSync.refresh(true)
+  ]);
+  return true;
+}
 
 window.AppDB = {
   db,
   persistenceReady,
   collections: {
-    items: db.collection('billing_items'),
+    items: itemsCol,
     parties: partiesCol,
     txns: txnsCol,
     dcLots: dcLotsCol,
     expenses: db.collection('billing_expenses'),
-    meta: db.collection('billing_meta')
+    meta: metaCol
   },
   syncWindowDays: SYNC_WINDOW_DAYS,
   txnsSync,
   dcLotsSync,
   metaSync,
   partiesSync,
+  itemsSync,
+  forceFullResync,
 
   serverTimestamp() {
     return firebase.firestore.FieldValue.serverTimestamp();
