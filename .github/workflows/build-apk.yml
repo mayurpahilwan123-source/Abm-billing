@@ -40,11 +40,14 @@ jobs:
       - name: Add Android Platform
         run: npx cap add android
 
-      - name: Add Contacts Permissions to AndroidManifest
+      - name: Add Contacts & Background Location Permissions to AndroidManifest
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "READ_CONTACTS" "$MANIFEST"; then
             sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.READ_CONTACTS" />\n    <uses-permission android:name="android.permission.WRITE_CONTACTS" />|' "$MANIFEST"
+          fi
+          if ! grep -q "ACCESS_BACKGROUND_LOCATION" "$MANIFEST"; then
+            sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />|' "$MANIFEST"
           fi
 
       - name: Ensure FileProvider Cache Path
@@ -113,7 +116,6 @@ jobs:
                       File cacheDir = ctx.getCacheDir();
                       long now = System.currentTimeMillis();
 
-                      // Clean up old temporary clipboard images (> 5 minutes old)
                       File[] existing = cacheDir.listFiles();
                       if (existing != null) {
                           for (File f : existing) {
@@ -137,7 +139,6 @@ jobs:
                       final String authority = ctx.getPackageName() + ".fileprovider";
                       final Uri contentUri = FileProvider.getUriForFile(ctx, authority, outFile);
 
-                      // Grant read permission to WhatsApp / WhatsApp Business / active keyboard (IME)
                       grantSafe(ctx, "com.whatsapp", contentUri);
                       grantSafe(ctx, "com.whatsapp.w4b", contentUri);
                       try {
