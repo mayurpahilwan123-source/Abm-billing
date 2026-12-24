@@ -1,6 +1,66 @@
 (function () {
   const LOGO_CACHE_KEY = 'avm_brand_logo';
   const SHOP_CACHE_KEY = 'avm_shop_info';
+  const UI_PREFS_KEY = 'avm_ui_prefs_v1';
+
+  const DEFAULT_UI_PREFS = {
+    billCardStyle: 'white',     // 'white' | 'border' | 'tinted'
+    colorCodedStatus: true,     // true = color-coded Paid/Unpaid pill | false = neutral monochrome pill
+    showReadyIcon: false,       // false = hidden by default (also toggleable under Show All)
+    dashDefaultPeriod: 'WEEK',  // 'WEEK' (7 Days) default!
+    compactCards: false,        // slightly tighter bill cards
+    showBalanceOnPaid: true     // show Balance ₹ 0 on paid bills
+  };
+
+  let uiPrefs = { ...DEFAULT_UI_PREFS };
+  try {
+    const saved = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      uiPrefs = {
+        billCardStyle: ['white', 'border', 'tinted'].includes(saved.billCardStyle) ? saved.billCardStyle : 'white',
+        colorCodedStatus: typeof saved.colorCodedStatus === 'boolean' ? saved.colorCodedStatus : true,
+        showReadyIcon: typeof saved.showReadyIcon === 'boolean' ? saved.showReadyIcon : false,
+        dashDefaultPeriod: ['TODAY', 'WEEK', 'THIS_MONTH', 'LAST_MONTH', 'M3', 'Y1', 'ALL'].includes(saved.dashDefaultPeriod)
+          ? saved.dashDefaultPeriod : 'WEEK',
+        compactCards: typeof saved.compactCards === 'boolean' ? saved.compactCards : false,
+        showBalanceOnPaid: typeof saved.showBalanceOnPaid === 'boolean' ? saved.showBalanceOnPaid : true
+      };
+    }
+  } catch {}
+
+  const uiPrefListeners = new Set();
+
+  function applyUiPrefsToBody() {
+    const b = document.body;
+    if (!b) return;
+    b.classList.remove('ui-card-white', 'ui-card-border', 'ui-card-tinted', 'ui-status-plain', 'ui-hide-ready', 'ui-compact-cards', 'ui-hide-paid-bal');
+    b.classList.add('ui-card-' + (uiPrefs.billCardStyle || 'white'));
+    if (!uiPrefs.colorCodedStatus) b.classList.add('ui-status-plain');
+    if (!uiPrefs.showReadyIcon) b.classList.add('ui-hide-ready');
+    if (uiPrefs.compactCards) b.classList.add('ui-compact-cards');
+    if (!uiPrefs.showBalanceOnPaid) b.classList.add('ui-hide-paid-bal');
+  }
+
+  window.AppUiPrefs = {
+    DEFAULTS: { ...DEFAULT_UI_PREFS },
+    get() { return { ...uiPrefs }; },
+    set(patch) {
+      if (!patch || typeof patch !== 'object') return this.get();
+      uiPrefs = { ...uiPrefs, ...patch };
+      try { localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs)); } catch {}
+      applyUiPrefsToBody();
+      uiPrefListeners.forEach(fn => { try { fn({ ...uiPrefs }); } catch {} });
+      return this.get();
+    },
+    reset() {
+      return this.set({ ...DEFAULT_UI_PREFS });
+    },
+    apply: applyUiPrefsToBody,
+    onChange(fn) {
+      if (typeof fn === 'function') uiPrefListeners.add(fn);
+      return () => uiPrefListeners.delete(fn);
+    }
+  };
 
   let currentLogoUrl = localStorage.getItem(LOGO_CACHE_KEY) || '';
   let currentShopName = 'Professional Laundrywala';
@@ -18,25 +78,25 @@
   // Fallback branded hanger emblem when no logo is uploaded yet
   const FALLBACK_HANGER_SVG = `
     <svg viewBox="0 0 64 64" width="46" height="46" fill="none">
-      <path d="M32 6L58 32L32 58L6 32L32 6Z" fill="#0097A7" fill-opacity="0.14" stroke="#0097A7" stroke-width="2.5"/>
-      <path d="M32 19a4 4 0 1 1 3.6 5.7c-.8.8-1.6 1.2-1.6 2.3v1.5" stroke="#062C54" stroke-width="2.6" stroke-linecap="round"/>
-      <path d="M16 40.5c0-1.5 1-2.8 2.4-3.4L32 30l13.6 7.1c1.4.6 2.4 1.9 2.4 3.4 0 1.4-1.1 2.5-2.5 2.5h-27c-1.4 0-2.5-1.1-2.5-2.5Z" fill="#FF5714" stroke="#062C54" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M32 6L58 32L32 58L6 32L32 6Z" fill="#0088A3" fill-opacity="0.14" stroke="#0088A3" stroke-width="2.5"/>
+      <path d="M32 19a4 4 0 1 1 3.6 5.7c-.8.8-1.6 1.2-1.6 2.3v1.5" stroke="#0D2B4E" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M16 40.5c0-1.5 1-2.8 2.4-3.4L32 30l13.6 7.1c1.4.6 2.4 1.9 2.4 3.4 0 1.4-1.1 2.5-2.5 2.5h-27c-1.4 0-2.5-1.1-2.5-2.5Z" fill="#EA4C0F" stroke="#0D2B4E" stroke-width="2.2" stroke-linejoin="round"/>
     </svg>`;
 
-  // 1. Complete Brand Theme (Deep Navy + Brand Teal + Hanger Orange) + Upgraded Login Screen
+  // 1. Minimal Professional Brand Theme (Reference 49724 Palette)
   if (!document.getElementById('ui-polish-css')) {
     const style = document.createElement('style');
     style.id = 'ui-polish-css';
     style.textContent = `
       :root {
-        --brand-navy: #062C54;
-        --brand-navy-light: #0B3E73;
-        --brand-teal: #0097A7;
-        --brand-teal-light: #E0F7FA;
-        --brand-orange: #FF5714;
-        --brand-orange-dark: #E04306;
-        --brand-bg: #F3F9FA;
-        --brand-border: #DCECEF;
+        --brand-navy: #0D2B4E;
+        --brand-navy-light: #163B66;
+        --brand-teal: #0088A3;
+        --brand-teal-light: #E6F4F7;
+        --brand-orange: #EA4C0F;
+        --brand-orange-dark: #D13F08;
+        --brand-bg: #F4F7FA;
+        --brand-border: #E6EEF5;
       }
 
       body, #app-shell, .app-shell, main {
@@ -48,9 +108,9 @@
       #login-screen {
         min-height: 100dvh;
         background:
-          radial-gradient(circle at 12% 10%, rgba(0, 151, 167, 0.22) 0%, transparent 45%),
-          radial-gradient(circle at 88% 85%, rgba(255, 87, 20, 0.14) 0%, transparent 46%),
-          linear-gradient(160deg, #F3F9FA 0%, #E1F4F7 55%, #EFF8FA 100%) !important;
+          radial-gradient(circle at 12% 10%, rgba(0, 136, 163, 0.14) 0%, transparent 45%),
+          radial-gradient(circle at 88% 85%, rgba(234, 76, 15, 0.10) 0%, transparent 46%),
+          linear-gradient(160deg, #F4F7FA 0%, #EBF2F7 55%, #F4F7FA 100%) !important;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -58,413 +118,275 @@
         padding: 24px 18px !important;
         box-sizing: border-box;
       }
-      #login-screen.hidden {
-        display: none !important;
-      }
+      #login-screen.hidden { display: none !important; }
       .login-upgraded-card {
         position: relative;
         width: 100%;
         max-width: 370px;
-        background: rgba(255, 255, 255, 0.96) !important;
-        border: 1px solid rgba(220, 236, 239, 0.95) !important;
-        border-radius: 24px !important;
+        background: #ffffff !important;
+        border: 1px solid var(--brand-border) !important;
+        border-radius: 22px !important;
         padding: 28px 22px 24px !important;
-        box-shadow: 0 22px 48px rgba(6, 44, 84, 0.12), 0 4px 12px rgba(6, 44, 84, 0.05) !important;
+        box-shadow: 0 18px 40px rgba(13, 43, 78, 0.10) !important;
         overflow: hidden;
         box-sizing: border-box;
       }
       .login-upgraded-card::before {
         content: '';
         position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 5px;
+        top: 0; left: 0; right: 0; height: 4px;
         background: linear-gradient(90deg, var(--brand-navy) 0%, var(--brand-teal) 55%, var(--brand-orange) 100%);
       }
       .login-hero {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        text-align: center;
+        display: flex; flex-direction: column; align-items: center; text-align: center;
         margin-bottom: 22px;
       }
       .login-logo-frame {
-        width: 88px;
-        height: 88px;
-        border-radius: 22px;
-        background: #ffffff;
+        width: 84px; height: 84px; border-radius: 20px; background: #ffffff;
         border: 1.5px solid var(--brand-border);
-        box-shadow: 0 10px 24px rgba(6, 44, 84, 0.11);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 8px;
-        box-sizing: border-box;
-        margin-bottom: 14px;
-        overflow: hidden;
+        box-shadow: 0 8px 20px rgba(13, 43, 78, 0.08);
+        display: flex; align-items: center; justify-content: center;
+        padding: 8px; box-sizing: border-box; margin-bottom: 14px; overflow: hidden;
       }
-      .login-logo-frame img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        display: block;
-        border-radius: 14px;
-      }
-      .login-shop-title {
-        margin: 0;
-        font-size: 20px;
-        font-weight: 700;
-        color: var(--brand-navy);
-        letter-spacing: -0.01em;
-        line-height: 1.25;
-      }
+      .login-logo-frame img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 12px; }
+      .login-shop-title { margin: 0; font-size: 20px; font-weight: 700; color: var(--brand-navy); letter-spacing: -0.01em; line-height: 1.25; }
       .login-portal-pill {
-        display: inline-block;
-        margin-top: 7px;
-        padding: 3px 11px;
-        border-radius: 999px;
-        background: var(--brand-teal-light);
-        color: #006978;
-        font-size: 10.5px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
+        display: inline-block; margin-top: 7px; padding: 3px 11px; border-radius: 999px;
+        background: var(--brand-teal-light); color: #006978;
+        font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
       }
-      .login-old-brand {
-        display: none !important;
-      }
+      .login-old-brand { display: none !important; }
       #login-screen label {
-        display: block;
-        font-size: 12px !important;
-        font-weight: 600 !important;
-        color: #475569 !important;
-        margin-bottom: 6px !important;
+        display: block; font-size: 12px !important; font-weight: 600 !important;
+        color: #475569 !important; margin-bottom: 6px !important;
       }
-      #login-screen input,
-      #login-screen select {
-        width: 100%;
-        height: 46px !important;
-        border-radius: 12px !important;
-        border: 1.5px solid #D3E6EA !important;
-        background: #F9FCFD !important;
-        color: var(--brand-navy) !important;
-        font-family: inherit !important;
-        font-size: 14.5px !important;
-        font-weight: 500 !important;
-        padding: 0 14px !important;
-        box-sizing: border-box !important;
-        transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease !important;
+      #login-screen input, #login-screen select {
+        width: 100%; height: 46px !important; border-radius: 12px !important;
+        border: 1.5px solid #DCE5EE !important; background: #F8FAFC !important;
+        color: var(--brand-navy) !important; font-family: inherit !important;
+        font-size: 14.5px !important; font-weight: 500 !important;
+        padding: 0 14px !important; box-sizing: border-box !important;
       }
-      #login-screen input:focus,
-      #login-screen select:focus {
-        background: #ffffff !important;
-        border-color: var(--brand-teal) !important;
-        box-shadow: 0 0 0 3.5px rgba(0, 151, 167, 0.15) !important;
-        outline: none !important;
+      #login-screen input:focus, #login-screen select:focus {
+        background: #ffffff !important; border-color: var(--brand-navy) !important;
+        box-shadow: 0 0 0 3px rgba(13, 43, 78, 0.10) !important; outline: none !important;
       }
-      #login-screen .login-btn,
-      #login-screen button[type="submit"] {
-        width: 100%;
-        height: 48px !important;
-        margin-top: 8px;
-        border-radius: 13px !important;
-        background: linear-gradient(135deg, var(--brand-navy-light) 0%, var(--brand-navy) 100%) !important;
-        color: #ffffff !important;
-        border: none !important;
-        font-family: inherit !important;
-        font-size: 15px !important;
-        font-weight: 700 !important;
-        letter-spacing: 0.02em;
-        cursor: pointer;
-        box-shadow: 0 8px 20px rgba(6, 44, 84, 0.24), inset 0 -2.5px 0 var(--brand-orange) !important;
-        transition: transform 0.13s ease, box-shadow 0.13s ease !important;
-      }
-      #login-screen .login-btn:active,
-      #login-screen button[type="submit"]:active {
-        transform: scale(0.98);
+      #login-screen .login-btn, #login-screen button[type="submit"] {
+        width: 100%; height: 48px !important; margin-top: 8px; border-radius: 13px !important;
+        background: var(--brand-navy) !important; color: #ffffff !important; border: none !important;
+        font-family: inherit !important; font-size: 15px !important; font-weight: 700 !important;
+        letter-spacing: 0.02em; cursor: pointer;
+        box-shadow: 0 6px 16px rgba(13, 43, 78, 0.22) !important;
       }
       .login-footer-note {
-        margin-top: 16px;
-        text-align: center;
-        font-size: 11px;
-        color: #64748b;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
+        margin-top: 16px; text-align: center; font-size: 11px; color: #64748b;
+        display: flex; align-items: center; justify-content: center; gap: 6px;
       }
-      .login-footer-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #16a34a;
-        display: inline-block;
-      }
+      .login-footer-dot { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; display: inline-block; }
 
       /* ========== APP HEADER & LOGO ========== */
       #app-shell header, header {
-        background: rgba(255, 255, 255, 0.96) !important;
-        border-bottom: 1px solid var(--brand-border) !important;
+        background: #ffffff !important;
+        border-bottom: 1px solid #EAEFF5 !important;
         color: var(--brand-navy) !important;
       }
       #app-shell header h1, #app-shell header h2, #app-shell header .brand-name {
         color: var(--brand-navy) !important;
         font-weight: 700 !important;
+        font-size: 16px !important;
       }
-      #app-shell header button, #app-shell header svg {
-        color: var(--brand-navy);
-      }
+      #app-shell header button, #app-shell header svg { color: var(--brand-navy); }
 
       .logo-upload-box {
-        width: 40px;
-        height: 40px;
-        min-width: 40px;
-        border-radius: 11px;
-        border: 1.5px dashed #7FA8B4;
-        background: #ffffff;
-        color: var(--brand-navy);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0;
-        cursor: pointer;
-        overflow: hidden;
-        transition: all 0.15s ease;
-        flex-shrink: 0;
+        width: 38px; height: 38px; min-width: 38px; border-radius: 10px;
+        border: 1.5px dashed #94A3B8; background: #ffffff; color: var(--brand-navy);
+        display: inline-flex; align-items: center; justify-content: center;
+        padding: 0; cursor: pointer; overflow: hidden; flex-shrink: 0;
       }
       .logo-upload-box:active { transform: scale(0.95); }
-      .logo-upload-box span {
-        font-size: 9px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        line-height: 1;
-        user-select: none;
-      }
-      .logo-upload-box.has-logo {
-        border: 1px solid var(--brand-border);
-        background: #ffffff;
-        padding: 2px;
-      }
-      .logo-upload-box img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        border-radius: 8px;
-        display: block;
-      }
+      .logo-upload-box span { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; line-height: 1; user-select: none; }
+      .logo-upload-box.has-logo { border: none; background: transparent; padding: 0; }
+      .logo-upload-box img { width: 100%; height: 100%; object-fit: contain; border-radius: 8px; display: block; }
 
       .logo-modal-bg {
-        position: fixed;
-        inset: 0;
-        background: rgba(6, 44, 84, 0.45);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 9999;
-        padding: 20px;
+        position: fixed; inset: 0; background: rgba(13, 43, 78, 0.45);
+        display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 20px;
       }
       .logo-modal-card {
-        width: 100%;
-        max-width: 280px;
-        background: #ffffff;
-        border-radius: 18px;
-        padding: 18px;
-        box-shadow: 0 20px 40px rgba(6, 44, 84, 0.2);
-        text-align: center;
+        width: 100%; max-width: 280px; background: #ffffff; border-radius: 18px;
+        padding: 18px; box-shadow: 0 20px 40px rgba(13, 43, 78, 0.2); text-align: center;
       }
-      .logo-modal-card h4 {
-        margin: 0 0 14px;
-        font-size: 15px;
-        font-weight: 600;
-        color: var(--brand-navy);
-      }
+      .logo-modal-card h4 { margin: 0 0 14px; font-size: 15px; font-weight: 600; color: var(--brand-navy); }
       .logo-modal-btns { display: flex; flex-direction: column; gap: 8px; }
       .logo-modal-btn {
-        height: 42px;
-        border-radius: 10px;
-        border: 1px solid var(--brand-border);
-        background: var(--brand-bg);
-        color: var(--brand-navy);
-        font-family: inherit;
-        font-size: 13.5px;
-        font-weight: 600;
-        cursor: pointer;
+        height: 42px; border-radius: 10px; border: 1px solid var(--brand-border);
+        background: var(--brand-bg); color: var(--brand-navy);
+        font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
       }
-      .logo-modal-btn.primary {
-        background: var(--brand-navy);
-        border-color: var(--brand-navy);
-        color: #ffffff;
-      }
-      .logo-modal-btn.danger {
-        color: #dc2626;
-        background: #fef2f2;
-        border-color: #fecaca;
-      }
+      .logo-modal-btn.primary { background: var(--brand-navy); border-color: var(--brand-navy); color: #ffffff; }
+      .logo-modal-btn.danger { color: #dc2626; background: #fef2f2; border-color: #fecaca; }
 
-      #role-banner-text { color: var(--brand-navy) !important; font-weight: 500; }
+      .role-strip {
+        background: transparent !important;
+        border-bottom: none !important;
+        padding: 8px 14px 4px !important;
+      }
+      #role-banner-text { color: #334155 !important; font-weight: 500; font-size: 12.5px; }
+      #role-banner-text strong { color: var(--brand-navy) !important; font-weight: 700; }
 
-      /* Segmented Pill Tabs */
+      /* Segmented Pill Tabs — Clean Reference Style */
+      .pill-switch-wrap {
+        background: transparent !important;
+        box-shadow: none !important;
+        padding: 6px 14px 10px !important;
+        margin: 0 -12px 4px !important;
+      }
       .pill-btn {
         background: #ffffff !important;
         color: var(--brand-navy) !important;
-        border: 1px solid var(--brand-border) !important;
+        border: 1px solid #E2E8F0 !important;
         font-weight: 600 !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
         gap: 7px !important;
-        transition: all 0.18s ease !important;
-        box-shadow: 0 2px 6px rgba(6, 44, 84, 0.04) !important;
+        transition: all 0.16s ease !important;
+        box-shadow: 0 1px 4px rgba(13, 43, 78, 0.04) !important;
       }
       .pill-btn.active {
         background: var(--brand-navy) !important;
         color: #ffffff !important;
         border-color: var(--brand-navy) !important;
-        box-shadow: 0 4px 12px rgba(6, 44, 84, 0.22), inset 0 -2.5px 0 var(--brand-orange) !important;
+        box-shadow: 0 3px 10px rgba(13, 43, 78, 0.18) !important;
       }
-      .pill-tab-ico { width: 16px; height: 16px; flex-shrink: 0; }
+      .pill-tab-ico { width: 15px; height: 15px; flex-shrink: 0; }
 
-      /* Cards */
+      /* Cards — Crisp Minimal White */
       .card {
         background: #ffffff !important;
         border: 1px solid var(--brand-border) !important;
         border-radius: 16px !important;
-        box-shadow: 0 4px 14px rgba(6, 44, 84, 0.05) !important;
+        box-shadow: 0 2px 10px rgba(13, 43, 78, 0.04) !important;
       }
 
-      /* Quick Links Heading */
+      /* Quick Links Heading — Clean Reference Style (no orange bolt) */
       .ql-heading-enhanced {
         display: flex !important;
         align-items: center !important;
-        gap: 7px !important;
+        justify-content: space-between !important;
         color: var(--brand-navy) !important;
         font-weight: 700 !important;
+        font-size: 15px !important;
+        margin-bottom: 12px !important;
       }
-      .ql-bolt { width: 14px; height: 14px; color: var(--brand-orange); flex-shrink: 0; }
-      .ql-heading-line {
-        flex: 1;
-        height: 1.5px;
-        margin-left: 8px;
-        background: linear-gradient(90deg, rgba(0, 151, 167, 0.35), rgba(255, 87, 20, 0.3), transparent);
-        border-radius: 99px;
+      .ql-showall-link {
+        font-size: 12px; font-weight: 600; color: var(--brand-navy);
+        opacity: 0.78; background: none; border: none; padding: 0; cursor: pointer;
+        font-family: inherit;
       }
 
-      /* Quick Link Button: Box-in-Box Monotone Style */
+      /* Quick Link Button: Light Rounded Tile with Navy Outline Icon (95% match to 49724.png) */
+      .quick-links-card { padding: 14px 12px 12px !important; }
       .ql-clean-btn {
         display: flex !important;
         flex-direction: column !important;
         align-items: center !important;
-        justify-content: flex-start !important;
+        justify-content: center !important;
         gap: 7px !important;
-        background: transparent !important;
-        border: none !important;
-        padding: 4px 2px !important;
+        background: #F4F7FA !important;
+        border: 1px solid #E6EEF5 !important;
+        border-radius: 14px !important;
+        padding: 12px 4px 10px !important;
         cursor: pointer !important;
+        transition: transform 0.13s ease, background 0.14s ease !important;
       }
-      .ql-outer-frame {
-        padding: 4px;
-        border-radius: 17px;
-        background: #EEF6F8;
-        border: 1px solid #DCECEF;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: transform 0.14s ease;
+      .ql-clean-btn:active {
+        transform: scale(0.95);
+        background: #EAF1F8 !important;
       }
-      .ql-clean-btn:active .ql-outer-frame {
-        transform: scale(0.93);
+      .ql-mono-icon {
+        width: 26px; height: 26px;
+        display: inline-flex; align-items: center; justify-content: center;
+        color: var(--brand-navy);
       }
-      .ql-mono-tile {
-        width: 44px;
-        height: 44px;
-        border-radius: 13px;
-        background: linear-gradient(145deg, var(--brand-navy-light) 0%, var(--brand-navy) 100%);
-        color: #ffffff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 5px 12px rgba(6, 44, 84, 0.22);
-      }
-      .ql-mono-tile.is-orange {
-        background: linear-gradient(145deg, #FF6D33 0%, var(--brand-orange-dark) 100%);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 5px 12px rgba(255, 87, 20, 0.30);
-      }
-      .ql-mono-tile.is-teal {
-        background: linear-gradient(145deg, #00ACC1 0%, #007E8C 100%);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 5px 12px rgba(0, 151, 167, 0.26);
-      }
-      .ql-mono-tile svg {
-        width: 21px;
-        height: 21px;
-        stroke: #ffffff;
+      .ql-mono-icon svg {
+        width: 23px; height: 23px;
+        stroke: var(--brand-navy);
         fill: none;
         stroke-width: 1.9;
         stroke-linecap: round;
         stroke-linejoin: round;
       }
       .ql-clean-label {
-        font-size: 11.5px !important;
+        font-size: 11px !important;
         font-weight: 600 !important;
         color: var(--brand-navy) !important;
         line-height: 1.2 !important;
         text-align: center !important;
       }
 
-      /* Inputs & Filter */
+      /* Search & Filter — Clean White Minimal */
+      .search-box {
+        background: #ffffff !important;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 12px !important;
+        box-shadow: 0 1px 4px rgba(13, 43, 78, 0.03) !important;
+      }
+      .search-box svg { stroke: var(--brand-navy) !important; }
+      .filter-btn {
+        background: #ffffff !important;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 12px !important;
+        box-shadow: 0 1px 4px rgba(13, 43, 78, 0.03) !important;
+      }
+      .filter-btn svg { stroke: var(--brand-navy) !important; }
       input[type="search"], input[type="text"], #item-search {
-        border-color: var(--brand-border) !important;
+        border-color: #E2E8F0 !important;
         color: var(--brand-navy) !important;
       }
       input:focus, select:focus {
         outline: none !important;
-        border-color: var(--brand-teal) !important;
-        box-shadow: 0 0 0 3px rgba(0, 151, 167, 0.14) !important;
-      }
-      [data-action*="filter"] {
-        color: var(--brand-navy) !important;
-        border-color: var(--brand-border) !important;
-        background: #ffffff !important;
+        border-color: var(--brand-navy) !important;
+        box-shadow: 0 0 0 3px rgba(13, 43, 78, 0.08) !important;
       }
 
-      /* Primary FAB Buttons */
+      /* Primary FAB Buttons — Crisp Burnt Orange matching 49724.png */
       [data-action="add-new-sale"],
       [data-action="add-new-item"],
       .fab, .fab-btn {
-        background: linear-gradient(135deg, var(--brand-orange) 0%, var(--brand-orange-dark) 100%) !important;
+        background: #EA4C0F !important;
         color: #ffffff !important;
         border: none !important;
-        box-shadow: 0 8px 20px rgba(255, 87, 20, 0.34) !important;
+        box-shadow: 0 8px 20px rgba(234, 76, 15, 0.32) !important;
       }
 
       /* Items Module & Filters */
       .cat-pill { background: var(--brand-teal-light) !important; color: var(--brand-navy) !important; }
-      .f-chip.active { background: var(--brand-teal) !important; border-color: var(--brand-teal) !important; color: #ffffff !important; }
-      .btn-primary { background: var(--brand-teal) !important; color: #ffffff !important; }
+      .f-chip.active { background: var(--brand-navy) !important; border-color: var(--brand-navy) !important; color: #ffffff !important; }
+      .btn-primary { background: var(--brand-navy) !important; color: #ffffff !important; }
       .item-name, .mod-title { color: var(--brand-navy) !important; }
 
-      /* Bottom Nav */
-      nav, .bottom-nav { background: #ffffff !important; border-top: 1px solid var(--brand-border) !important; }
-      .nav-btn { color: #64748b !important; }
-      .nav-btn.active { color: var(--brand-teal) !important; font-weight: 600 !important; }
-      .nav-btn.active svg { stroke: var(--brand-teal) !important; }
+      /* Bottom Nav — Crisp White with Navy Active State matching 49724.png */
+      nav, .bottom-nav {
+        background: #ffffff !important;
+        border-top: 1px solid #E6EEF5 !important;
+        box-shadow: 0 -2px 10px rgba(13, 43, 78, 0.04) !important;
+      }
+      .nav-btn { color: #64748B !important; font-weight: 600 !important; }
+      .nav-btn.active { color: var(--brand-navy) !important; font-weight: 700 !important; }
+      .nav-btn.active svg { stroke: var(--brand-navy) !important; stroke-width: 2.2 !important; }
 
       .toast { background: var(--brand-navy) !important; color: #ffffff !important; }
     `;
     document.head.appendChild(style);
   }
 
-  // Helper to update logo & shop name everywhere (header + login screen)
   function renderLoginBrand() {
     const logoBox = document.getElementById('login-brand-logo');
     const titleEl = document.getElementById('login-brand-title');
     if (logoBox) {
       const safeUrl = safeImgSrc(currentLogoUrl);
-      if (safeUrl) {
-        logoBox.innerHTML = `<img src="${safeUrl}" alt="Logo" />`;
-      } else {
-        logoBox.innerHTML = FALLBACK_HANGER_SVG;
-      }
+      logoBox.innerHTML = safeUrl ? `<img src="${safeUrl}" alt="Logo" />` : FALLBACK_HANGER_SVG;
     }
     if (titleEl) {
       titleEl.textContent = currentShopName || 'Professional Laundrywala';
@@ -484,7 +406,7 @@
     }
   }
 
-  // 2. Upgrade Login Screen (keeps all existing form inputs & listeners intact)
+  // 2. Upgrade Login Screen
   function polishLoginScreen() {
     const loginScreen = document.getElementById('login-screen');
     if (!loginScreen || document.getElementById('login-brand-hero')) return;
@@ -495,8 +417,6 @@
     if (!card) return;
 
     card.classList.add('login-upgraded-card');
-
-    // Hide old plain brand elements inside card (without touching form, inputs, or buttons)
     Array.from(card.children).forEach((child) => {
       if (child.tagName === 'FORM' || child.querySelector('form, input, select')) return;
       child.classList.add('login-old-brand');
@@ -645,26 +565,26 @@
     });
   }
 
-  // 5. Crisp White Icons for Monotone Boxes
-  const WHITE_ICONS = {
+  // 5. Crisp Navy Outline Icons for Minimal Light Quick Link Tiles (Reference 49724.png)
+  const OUTLINE_ICONS = {
     addTxn: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>',
     saleReport: '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>',
     settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
-    showAll: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/></svg>',
+    showAll: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l4 4-4 4"/></svg>',
     store: '<svg viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9v1a3 3 0 0 0 6 0V9m0 1a3 3 0 0 0 6 0V9m0 1a3 3 0 0 0 6 0V9"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg>',
     stock: '<svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
     itemSettings: '<svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>'
   };
 
-  function getIconConfig(label) {
+  function getIconSvg(label) {
     const t = label.toLowerCase();
-    if (t.includes('add')) return { svg: WHITE_ICONS.addTxn, tone: 'is-orange' };
-    if (t.includes('store') || t.includes('online')) return { svg: WHITE_ICONS.store, tone: 'is-teal' };
-    if (t.includes('report') || t.includes('sale')) return { svg: WHITE_ICONS.saleReport, tone: '' };
-    if (t.includes('stock') || t.includes('summary')) return { svg: WHITE_ICONS.stock, tone: '' };
-    if (t.includes('item') && t.includes('setting')) return { svg: WHITE_ICONS.itemSettings, tone: '' };
-    if (t.includes('setting')) return { svg: WHITE_ICONS.settings, tone: '' };
-    return { svg: WHITE_ICONS.showAll, tone: '' };
+    if (t.includes('add') || t.includes('dc lot')) return OUTLINE_ICONS.addTxn;
+    if (t.includes('store') || t.includes('online')) return OUTLINE_ICONS.store;
+    if (t.includes('report') || t.includes('sale')) return OUTLINE_ICONS.saleReport;
+    if (t.includes('stock') || t.includes('summary')) return OUTLINE_ICONS.stock;
+    if (t.includes('item') && t.includes('setting')) return OUTLINE_ICONS.itemSettings;
+    if (t.includes('setting')) return OUTLINE_ICONS.settings;
+    return OUTLINE_ICONS.showAll;
   }
 
   function polishQuickLinks() {
@@ -673,25 +593,25 @@
       if (el.children.length > 0) return;
       if (el.textContent.trim().toLowerCase() !== 'quick links') return;
 
-      if (!el.classList.contains('ql-heading-enhanced')) {
-        el.classList.add('ql-heading-enhanced');
-        el.innerHTML = `<svg class="ql-bolt" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg><span>Quick Links</span><span class="ql-heading-line"></span>`;
-      }
-
       const card = el.closest('.card') || el.parentElement;
       if (!card) return;
 
-      card.querySelectorAll('button').forEach((btn) => {
+      if (!el.classList.contains('ql-heading-enhanced')) {
+        el.classList.add('ql-heading-enhanced');
+        const sheetBtn = card.querySelector('[data-sheet]');
+        const sheetAttr = sheetBtn ? sheetBtn.getAttribute('data-sheet') : '';
+        el.innerHTML = `<span>Quick Links</span>${sheetAttr ? `<button type="button" class="ql-showall-link" data-sheet="${sheetAttr}">Show All →</button>` : ''}`;
+      }
+
+      card.querySelectorAll('.quick-grid button').forEach((btn) => {
         if (btn.classList.contains('ql-clean-btn')) return;
         const labelText = btn.textContent.trim();
         if (!labelText) return;
 
-        const { svg, tone } = getIconConfig(labelText);
+        const svg = getIconSvg(labelText);
         btn.classList.add('ql-clean-btn');
         btn.innerHTML = `
-          <div class="ql-outer-frame">
-            <div class="ql-mono-tile ${tone}">${svg}</div>
-          </div>
+          <span class="ql-mono-icon">${svg}</span>
           <span class="ql-clean-label">${labelText}</span>
         `;
       });
@@ -721,6 +641,7 @@
     }
   }
 
+  applyUiPrefsToBody();
   polishLoginScreen();
   setupLogoBox();
   polishPillTabs();

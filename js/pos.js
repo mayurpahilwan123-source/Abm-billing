@@ -402,28 +402,134 @@
         border: 1.5px solid #E11D48 !important; background: #FFF1F2 !important;
       }
       .txn-card {
-        cursor: pointer; padding: 12px 14px; margin-bottom: 10px;
+        cursor: pointer; padding: 13px 14px; margin-bottom: 10px;
+        background: #FFFFFF !important;
+        border: 1px solid #E6EEF5 !important;
+        border-radius: 16px !important;
+        box-shadow: 0 2px 8px rgba(13, 43, 78, 0.04) !important;
         transition: transform 0.12s ease, box-shadow 0.15s ease;
       }
       .txn-card:active { transform: scale(0.99); }
-      .txn-card.st-paid {
-        background: linear-gradient(180deg, #F3FCF6 0%, #FFFFFF 100%) !important;
-        border: 1px solid #BBE7C9 !important;
+      body.ui-compact-cards .txn-card.txn-ref { padding: 10px 12px; margin-bottom: 8px; }
+
+      /* Bill Card Style Mode 1: Minimal White (Default — Reference 49724.png) */
+      body.ui-card-white .txn-card.st-paid,
+      body.ui-card-white .txn-card.st-unpaid,
+      body.ui-card-white .txn-card.st-partial {
+        background: #FFFFFF !important;
+        border: 1px solid #E6EEF5 !important;
+        box-shadow: 0 2px 8px rgba(13, 43, 78, 0.04) !important;
+      }
+
+      /* Bill Card Style Mode 2: Red / Status Border */
+      body.ui-card-border .txn-card.st-unpaid {
+        background: #FFFFFF !important;
+        border: 1.5px solid #FCA5A5 !important;
+        box-shadow: 0 2px 8px rgba(225, 29, 72, 0.06) !important;
+      }
+      body.ui-card-border .txn-card.st-paid {
+        background: #FFFFFF !important;
+        border: 1.5px solid #86EFAC !important;
+        box-shadow: 0 2px 8px rgba(22, 163, 74, 0.05) !important;
+      }
+      body.ui-card-border .txn-card.st-partial {
+        background: #FFFFFF !important;
+        border: 1.5px solid #7DD3FC !important;
+        box-shadow: 0 2px 8px rgba(14, 165, 233, 0.06) !important;
+      }
+
+      /* Bill Card Style Mode 3: Normal Red / Soft Tinted */
+      body.ui-card-tinted .txn-card.st-unpaid {
+        background: linear-gradient(180deg, #FFF5F5 0%, #FFFFFF 100%) !important;
+        border: 1px solid #FECACA !important;
+        border-top: 2.5px solid #F87171 !important;
+      }
+      body.ui-card-tinted .txn-card.st-paid {
+        background: linear-gradient(180deg, #F2FCF5 0%, #FFFFFF 100%) !important;
+        border: 1px solid #BBF7D0 !important;
         border-top: 2.5px solid #4ADE80 !important;
-        box-shadow: 0 3px 12px rgba(22, 163, 74, 0.08) !important;
       }
-      .txn-card.st-unpaid {
-        background: linear-gradient(180deg, #FFF5F6 0%, #FFFFFF 100%) !important;
-        border: 1px solid #F7C7CF !important;
-        border-top: 2.5px solid #FB7185 !important;
-        box-shadow: 0 3px 12px rgba(225, 29, 72, 0.07) !important;
-      }
-      .txn-card.st-partial {
-        background: linear-gradient(180deg, #F1F8FF 0%, #FFFFFF 100%) !important;
-        border: 1px solid #B9DCFF !important;
+      body.ui-card-tinted .txn-card.st-partial {
+        background: linear-gradient(180deg, #F0F9FF 0%, #FFFFFF 100%) !important;
+        border: 1px solid #BAE6FD !important;
         border-top: 2.5px solid #38BDF8 !important;
-        box-shadow: 0 3px 14px rgba(14, 165, 233, 0.11) !important;
       }
+
+      /* Reference 49724 Bill Card Layout */
+      .txn-ref-head {
+        display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+      }
+      .txn-ref-name {
+        font-size: 15px; font-weight: 700; color: var(--brand-navy, #0D2B4E);
+        line-height: 1.25; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .txn-ref-meta {
+        text-align: right; flex-shrink: 0; line-height: 1.25;
+      }
+      .txn-ref-tok {
+        font-size: 12.5px; font-weight: 700; color: #334155; white-space: nowrap;
+      }
+      .txn-ref-date {
+        font-size: 11px; font-weight: 500; color: #64748B; margin-top: 2px; white-space: nowrap;
+      }
+      .txn-ref-pill-row {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        margin-top: 6px; margin-bottom: 10px;
+      }
+      body.ui-compact-cards .txn-ref-pill-row { margin-top: 4px; margin-bottom: 7px; }
+      .txn-ref-foot {
+        display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
+      }
+      .txn-ref-amts {
+        display: flex; align-items: flex-end; gap: 22px; min-width: 0;
+      }
+      .txn-ref-amt-col small {
+        display: block; font-size: 11px; font-weight: 500; color: #64748B; line-height: 1.2;
+      }
+      .txn-ref-amt-col strong {
+        display: block; font-size: 15px; font-weight: 700; color: var(--brand-navy, #0D2B4E);
+        margin-top: 2px; white-space: nowrap;
+      }
+      body.ui-hide-paid-bal .txn-card.st-paid .txn-ref-bal-col { display: none !important; }
+
+      /* Paid / Unpaid / Partial Pill (NO 'SALE :' prefix, clean minimal pill) */
+      .txn-status-pill {
+        border: none; border-radius: 7px; padding: 3px 10px; min-height: 24px;
+        font-family: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
+        cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+        white-space: nowrap; transition: transform 0.12s ease;
+      }
+      .txn-status-pill:active { transform: scale(0.95); }
+      .txn-status-pill.is-unpaid { background: #FDEBD3; color: #C2410C; }
+      .txn-status-pill.is-paid { background: #DCFCE7; color: #15803D; }
+      .txn-status-pill.is-partial { background: #E0F2FE; color: #0369A1; }
+
+      /* Plain / Monochrome status pill when color-coding is OFF in Settings -> UI */
+      body.ui-status-plain .txn-status-pill.is-unpaid,
+      body.ui-status-plain .txn-status-pill.is-paid,
+      body.ui-status-plain .txn-status-pill.is-partial {
+        background: #F1F5F9 !important;
+        color: #334155 !important;
+      }
+
+      /* Hardcoded Borderless, Colorless Action Icons (Processing/Ready, Share, WhatsApp) */
+      .txn-ref-icons {
+        display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+      }
+      .txn-plain-ico {
+        width: 32px; height: 32px; padding: 0;
+        border: none !important; background: transparent !important;
+        color: #334155; display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; border-radius: 8px; flex-shrink: 0;
+        transition: transform 0.12s ease, opacity 0.12s ease;
+      }
+      .txn-plain-ico:active { transform: scale(0.88); opacity: 0.65; }
+      .txn-plain-ico svg {
+        width: 19px; height: 19px; stroke: currentColor; fill: none;
+        stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .txn-plain-ico.is-ready-state { color: #0D2B4E; }
+      body.ui-hide-ready .txn-ready-ico-btn { display: none !important; }
       .pos-summary.is-hidden { display: none !important; }
       .txn-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
       .txn-party { font-size: 14.5px; font-weight: 600; color: var(--brand-navy, #062C54); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -4541,22 +4647,22 @@
 
       let statusControl = '';
       if (total <= 0.01) {
-        statusControl = `<span class="txn-badge PAID">PAID ✓</span>`;
+        statusControl = `<span class="txn-status-pill is-paid">PAID</span>`;
       } else if (st === 'PAID') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">PAID ✓</button>`;
+        statusControl = `<button type="button" class="txn-status-pill is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">PAID</button>`;
       } else if (st === 'PARTIAL') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">PARTIAL ◐</button>`;
+        statusControl = `<button type="button" class="txn-status-pill is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">PARTIAL</button>`;
       } else {
-        statusControl = `<button type="button" class="txn-toggle-btn" data-action="toggle-paid" data-id="${esc(t.id)}">UNPAID ○</button>`;
+        statusControl = `<button type="button" class="txn-status-pill is-unpaid" data-action="toggle-paid" data-id="${esc(t.id)}">UNPAID</button>`;
       }
 
       const isReady = caps(t.serviceStatus || '') === 'READY';
       const procIconSvg = `<svg viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`;
       const readyCheckSvg = `<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`;
-      const shareIconSvg = `<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+      const shareIconSvg = `<svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>`;
       const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
 
-      const readyControl = t.archived ? '' : `<button type="button" class="txn-sq-btn ${isReady ? 'is-ready' : 'is-proc'}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready (tap to mark Processing)' : 'Processing (tap to mark Ready)'}" aria-label="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
+      const readyControl = t.archived ? '' : `<button type="button" class="txn-plain-ico txn-ready-ico-btn ${isReady ? 'is-ready-state' : ''}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready (tap to mark Processing)' : 'Processing (tap to mark Ready)'}" aria-label="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
 
       const syncJob = bgSyncStates.get(t.id);
       let syncPillHtml = '';
@@ -4571,29 +4677,43 @@
           syncPillHtml = `<button type="button" class="txn-sync-pill warn" data-action="sync-issue" data-id="${esc(t.id)}">TOKEN !</button>`;
         }
       }
-      if (syncPillHtml) metaParts.push(syncPillHtml);
 
       const allowWa = can('sendMessages') && !t.archived;
       const cardToneClass = (st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid')) + syncCardCls;
+      const tokDisplay = t.tokenNo ? `#${esc(caps(t.tokenNo))}` : '';
+      const outBadge = (t.outlet && window.AppOutlets && window.AppOutlets.getAll().length > 1)
+        ? `<span class="txn-outlet-pill">${esc(caps(t.outlet))}</span>`
+        : '';
 
       return `
-        <article class="card txn-card txn-compact ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
-          <div class="txn-compact-row">
-            <div class="txn-left">
-              <div class="txn-party">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
-              <div>
-                <div class="txn-meta-line">${metaParts.join(' • ')}</div>
-                ${st === 'PARTIAL' && bal > 0.01 ? `<div class="txn-due-mini">Paid ${fmtRs(paid)} • Due ${fmtRs(bal)}</div>` : ''}
+        <article class="card txn-card txn-ref ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
+          <div class="txn-ref-head">
+            <div class="txn-ref-name">${esc(caps(t.partyName || 'CUSTOMER'))}</div>
+            <div class="txn-ref-meta">
+              ${(tokDisplay || outBadge) ? `<div class="txn-ref-tok">${tokDisplay}${outBadge}</div>` : ''}
+              <div class="txn-ref-date">${fmtDate(ymd)}</div>
+            </div>
+          </div>
+          <div class="txn-ref-pill-row">
+            ${statusControl}
+            ${t.archived ? `<span class="txn-arch-tag">ARCHIVED</span>` : ''}
+            ${syncPillHtml}
+          </div>
+          <div class="txn-ref-foot">
+            <div class="txn-ref-amts">
+              <div class="txn-ref-amt-col">
+                <small>Total</small>
+                <strong>${fmtRs(total)}</strong>
+              </div>
+              <div class="txn-ref-amt-col txn-ref-bal-col">
+                <small>Balance</small>
+                <strong>${bal > 0.01 ? fmtRs(bal) : '₹ 0'}</strong>
               </div>
             </div>
-            <div class="txn-right">
-              <div class="txn-amt">${fmtRs(total)}</div>
-              ${statusControl}
-              <div class="txn-icon-row">
-                ${readyControl}
-                ${allowWa ? `<button type="button" class="txn-sq-btn is-share txn-wa-only" data-action="share-bill-img" data-id="${esc(t.id)}" title="Share Bill Photo" aria-label="Share Bill Photo">${shareIconSvg}</button>` : ''}
-                ${allowWa ? `<button type="button" class="txn-sq-btn is-wa txn-wa-only" data-action="send-ready-msg" data-id="${esc(t.id)}" title="Send Ready WhatsApp" aria-label="Send Ready WhatsApp">${readyMsgSvg}</button>` : ''}
-              </div>
+            <div class="txn-ref-icons">
+              ${readyControl}
+              ${allowWa ? `<button type="button" class="txn-plain-ico txn-wa-only" data-action="share-bill-img" data-id="${esc(t.id)}" title="Share Bill" aria-label="Share Bill">${shareIconSvg}</button>` : ''}
+              ${allowWa ? `<button type="button" class="txn-plain-ico txn-wa-only" data-action="send-ready-msg" data-id="${esc(t.id)}" title="Send Ready WhatsApp" aria-label="Send Ready WhatsApp">${readyMsgSvg}</button>` : ''}
             </div>
           </div>
         </article>`;
