@@ -186,6 +186,43 @@ function _deserializeDoc(obj) {
   return out;
 }
 
+// =========================================================
+// ROLE-BASED SYNC GATE (Saves ~5,000 reads on Worker / Login Screen!)
+// Blocks heavy billing collections (parties, txns, items, dc_lots)
+// while on the Login screen or when logged in as 'Worker'.
+// Automatically activates the moment an Owner / Staff / Rider logs in.
+// =========================================================
+function _getSavedSessionRole() {
+  try {
+    if (window.AppUser && window.AppUser.role) return String(window.AppUser.role);
+    const s1 = JSON.parse(localStorage.getItem('avm_custom_session_v1') || 'null');
+    if (s1 && s1.role) return String(s1.role);
+    const s2 = JSON.parse(localStorage.getItem('avm_user') || 'null');
+    if (s2 && s2.role) return String(s2.role);
+  } catch {}
+  return '';
+}
+
+function _canSyncBillingData() {
+  const role = _getSavedSessionRole();
+  return Boolean(role && role !== 'Worker');
+}
+
+const _deferredSyncStarters = [];
+function _registerDeferredStarter(fn) {
+  if (typeof fn === 'function') _deferredSyncStarters.push(fn);
+}
+
+let _billingSyncActivated = false;
+function activateBillingSync() {
+  if (_billingSyncActivated || !_canSyncBillingData()) return false;
+  _billingSyncActivated = true;
+  _deferredSyncStarters.forEach((fn) => {
+    try { fn(); } catch {}
+  });
+  return true;
+}
+
 const SYNC_WINDOW_DAYS = 30;
 const txnsCol = db.collection('billing_txns');
 const dcLotsCol = db.collection('billing_dc_lots');
@@ -414,11 +451,18 @@ const txnsSync = (function () {
     return window.AppTxns || [];
   }
 
+  let wantStart = false;
   function start() {
+    wantStart = true;
     if (started) return;
+    if (!_canSyncBillingData()) {
+      window.__fsReadStats.txnsSource = 'skipped-role';
+      return;
+    }
     started = true;
     initialLoad(false);
   }
+  _registerDeferredStarter(() => { if (wantStart && !started) start(); });
 
   return {
     start,
@@ -580,8 +624,11 @@ const dcLotsSync = (function () {
     });
   }
 
+  let wantStart = false;
   function start() {
+    wantStart = true;
     if (started) return;
+    if (!_canSyncBillingData()) return;
     started = true;
 
     persistenceReady.then(() => {
@@ -596,6 +643,7 @@ const dcLotsSync = (function () {
       }, (err) => emitError(err));
     });
   }
+  _registerDeferredStarter(() => { if (wantStart && !started) start(); });
 
   return {
     start,
@@ -779,11 +827,18 @@ const partiesSync = (function () {
     return window.AppParties || [];
   }
 
+  let wantStart = false;
   function start() {
+    wantStart = true;
     if (started) return;
+    if (!_canSyncBillingData()) {
+      window.__fsReadStats.partiesSource = 'skipped-role';
+      return;
+    }
     started = true;
     initialLoad(false);
   }
+  _registerDeferredStarter(() => { if (wantStart && !started) start(); });
 
   return {
     start,
@@ -926,11 +981,18 @@ const itemsSync = (function () {
     return window.AppItems || [];
   }
 
+  let wantStart = false;
   function start() {
+    wantStart = true;
     if (started) return;
+    if (!_canSyncBillingData()) {
+      window.__fsReadStats.itemsSource = 'skipped-role';
+      return;
+    }
     started = true;
     initialLoad(false);
   }
+  _registerDeferredStarter(() => { if (wantStart && !started) start(); });
 
   return {
     start,
@@ -964,19 +1026,47 @@ const itemsSync = (function () {
   };
 })();
 
-// Subscribe to cross-device delete log once persistenceReady resolves (1 doc = 1 read!)
-metaSync.onDoc('sync_deletes', (doc) => {
-  if (!doc || !doc.exists) return;
-  const d = doc.data() || {};
-  const log = Array.isArray(d.log) ? d.log : [];
-  _lastDeleteLog = log;
-  log.forEach(entry => {
-    if (!entry || !entry.id) return;
-    if (entry.c === 'parties') partiesSync.removeLocal(entry.id);
-    else if (entry.c === 'txns') txnsSync.removeLocal(entry.id);
-    else if (entry.c === 'items') itemsSync.removeLocal(entry.id);
+// Subscribe to cross-device delete log ONLY for billing roles (skipped for Worker / Login screen)
+let _deleteLogSubscribed = false;
+function _startDeleteLogSync() {
+  if (_deleteLogSubscribed || !_canSyncBillingData()) return;
+  _deleteLogSubscribed = true;
+  metaSync.onDoc('sync_deletes', (doc) => {
+    if (!doc || !doc.exists) return;
+    const d = doc.data() || {};
+    const log = Array.isArray(d.log) ? d.log : [];
+    _lastDeleteLog = log;
+    log.forEach(entry => {
+      if (!entry || !entry.id) return;
+      if (entry.c === 'parties') partiesSync.removeLocal(entry.id);
+      else if (entry.c === 'txns') txnsSync.removeLocal(entry.id);
+      else if (entry.c === 'items') itemsSync.removeLocal(entry.id);
+    });
   });
-});
+}
+_registerDeferredStarter(_startDeleteLogSync);
+if (_canSyncBillingData()) _startDeleteLogSync();
+
+// Auto-activate billing sync the instant an Owner / Staff / Rider logs in
+(function watchAuthForBillingSync() {
+  if (activateBillingSync()) return;
+  const checkTimer = setInterval(() => {
+    if (activateBillingSync()) clearInterval(checkTimer);
+  }, 400);
+  window.addEventListener('DOMContentLoaded', () => {
+    if (activateBillingSync()) { clearInterval(checkTimer); return; }
+    const shell = document.getElementById('app-shell');
+    if (shell && window.MutationObserver) {
+      const obs = new MutationObserver(() => {
+        if (activateBillingSync()) {
+          clearInterval(checkTimer);
+          obs.disconnect();
+        }
+      });
+      obs.observe(shell, { attributes: true, attributeFilter: ['class'] });
+    }
+  });
+})();
 
 // Wrap .doc(id).delete() on parties, txns, and items so local & cross-device caches stay in sync
 function _wrapColDelete(col, colKey, syncObj) {
@@ -1033,6 +1123,7 @@ window.AppDB = {
   partiesSync,
   itemsSync,
   forceFullResync,
+  activateBillingSync,
 
   serverTimestamp() {
     return firebase.firestore.FieldValue.serverTimestamp();
