@@ -1106,14 +1106,49 @@
       .pos-rcpt-table th { text-align: left; font-size: 11px; color: #64748b; border-bottom: 1px solid var(--brand-border, #DCECEF); padding: 6px 2px; }
       .pos-rcpt-table td { padding: 7px 2px; border-bottom: 1px solid #f1f5f9; color: var(--brand-navy, #062C54); }
       .pos-num { text-align: right !important; white-space: nowrap; }
-      .pos-det-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      /* Strictly Monochrome, Minimal, Sophisticated Bill Detail Actions */
+      .pos-det-actions {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px;
+      }
+      .pos-det-btn {
+        height: 40px; padding: 0 12px; border-radius: 10px;
+        border: 1px solid #E2E8F0; background: #FFFFFF; color: #0F172A;
+        font-family: inherit; font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+        transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+      }
+      .pos-det-btn:active { transform: scale(0.985); background: #F1F5F9; border-color: #CBD5E1; }
+      .pos-det-btn svg {
+        width: 15px; height: 15px; stroke: currentColor; fill: none;
+        stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+      }
+      .pos-det-btn.span2 { grid-column: 1 / -1; height: 42px; font-size: 13px; }
+      .pos-det-btn.is-primary {
+        background: #0F172A; border-color: #0F172A; color: #FFFFFF;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+      }
+      .pos-det-btn.is-primary:active { background: #1E293B; }
+      .pos-det-btn.is-subtle {
+        background: #F8FAFC; border-color: #E2E8F0; color: #334155;
+      }
+      .pos-det-btn.is-ready-active {
+        background: #F1F5F9; border-color: #94A3B8; color: #0F172A;
+      }
+      .pos-det-btn.is-danger-mono {
+        background: #FFFFFF; border-color: #CBD5E1; color: #475569;
+      }
+      .pos-det-btn.is-danger-mono:active { background: #F1F5F9; color: #0F172A; }
       .pos-wa-btn {
-        grid-column: 1 / -1; height: 44px; border: none; border-radius: 11px;
-        background: #16a34a; color: #fff; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+        grid-column: 1 / -1; height: 42px; border: 1px solid #CBD5E1; border-radius: 10px;
+        background: #FFFFFF; color: #0F172A; font-family: inherit; font-size: 13px; font-weight: 600;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
       }
       .pos-collect-btn {
-        grid-column: 1 / -1; height: 44px; border: none; border-radius: 11px;
-        background: var(--brand-teal, #0097A7); color: #fff; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+        grid-column: 1 / -1; height: 42px; border: none; border-radius: 10px;
+        background: #0F172A; color: #FFFFFF; font-family: inherit; font-size: 13px; font-weight: 600;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
       }
       .pos-shop-edit-link {
         display: inline-block; margin-top: 6px; background: none; border: 1px dashed #7FA8B4;
@@ -6274,8 +6309,8 @@
             ${txn.createdBy ? `<div class="pos-tot-line"><span>Recorded By</span><span>${esc(txn.createdBy)}</span></div>` : ''}
           </div>
           <div class="pos-det-actions">
-            ${txn.partyId ? `<button type="button" class="btn-primary" id="td-party-btn" style="grid-column:${allowDel ? 'span 1' : '1/-1'};">Open Party</button>` : ''}
-            ${allowDel ? `<button type="button" class="btn-danger" id="td-del-btn">Delete</button>` : ''}
+            ${txn.partyId ? `<button type="button" class="pos-det-btn is-primary" id="td-party-btn" style="grid-column:${allowDel ? 'span 1' : '1/-1'};">Open Party</button>` : ''}
+            ${allowDel ? `<button type="button" class="pos-det-btn is-danger-mono" id="td-del-btn">Delete</button>` : ''}
           </div>
         </div>
       `);
@@ -6395,13 +6430,13 @@
         </div>
 
         <div class="pos-det-actions">
-          ${allowEdit ? `<button type="button" class="txn-ready-btn ${caps(txn.serviceStatus || '') === 'READY' || caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'is-ready' : ''}" id="td-ready-btn" style="height:42px;font-size:13px;">${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? '🛵 Out for Delivery' : (caps(txn.serviceStatus || '') === 'READY' ? '✓ Ready (Tap: Delivery)' : (caps(txn.serviceStatus || '') === 'IRONING' ? '💨 Ironing (Tap: Ready)' : (caps(txn.serviceStatus || '') === 'DRYCLEANING' ? '🫧 Drycleaning (Tap: Ironing)' : '⏳ Mark Ready')))}</button>` : ''}
-          ${allowWa ? `<button type="button" class="txn-ico-btn is-wa txn-wa-only" id="td-ready-wa-btn" style="height:42px;font-size:13px;">Send Ready Msg</button>` : ''}
-          ${bal > 0.01 ? `<button type="button" class="pos-collect-btn" id="td-collect-btn">Collect Balance (${fmtRs(bal)})</button>` : ''}
-          ${allowEdit ? `<button type="button" class="btn-primary" id="td-edit-btn">Edit</button>` : ''}
-          ${allowDel ? `<button type="button" class="btn-danger" id="td-del-btn">Delete</button>` : ''}
-          ${allowPrint ? `<button type="button" class="pt-btn-tag-action" id="td-print-tags-btn" style="grid-column:1/-1;">Print Dryclean Tags${dcTagQty > 0 ? ` (${dcTagQty})` : ''}</button>` : ''}
-          ${allowWa ? `<button type="button" class="pos-wa-btn" id="td-wa-btn">${shouldUseBillPdf(txn) ? 'Share Bill PDF on WhatsApp (16+ items)' : 'Share Bill Photo on WhatsApp'}</button>` : ''}
+          ${bal > 0.01 ? `<button type="button" class="pos-det-btn span2 is-primary" id="td-collect-btn"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg><span>Collect Balance (${fmtRs(bal)})</span></button>` : ''}
+          ${allowWa ? `<button type="button" class="pos-det-btn span2" id="td-wa-btn"><svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg><span>${shouldUseBillPdf(txn) ? 'Share Bill PDF on WhatsApp' : 'Share Bill on WhatsApp'}</span></button>` : ''}
+          ${allowEdit ? `<button type="button" class="pos-det-btn ${caps(txn.serviceStatus || '') === 'READY' || caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'is-ready-active' : ''}" id="td-ready-btn"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span>${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'Out for Delivery' : (caps(txn.serviceStatus || '') === 'READY' ? 'Ready • Tap Delivery' : (caps(txn.serviceStatus || '') === 'IRONING' ? 'Ironing • Tap Ready' : (caps(txn.serviceStatus || '') === 'DRYCLEANING' ? 'Dryclean • Tap Iron' : 'Mark Ready')))}</span></button>` : ''}
+          ${allowWa ? `<button type="button" class="pos-det-btn txn-wa-only" id="td-ready-wa-btn"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>Ready Msg</span></button>` : ''}
+          ${allowPrint ? `<button type="button" class="pos-det-btn span2 is-subtle" id="td-print-tags-btn"><svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>Print Dryclean Tags${dcTagQty > 0 ? ` (${dcTagQty})` : ''}</span></button>` : ''}
+          ${allowEdit ? `<button type="button" class="pos-det-btn" id="td-edit-btn"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span>Edit</span></button>` : ''}
+          ${allowDel ? `<button type="button" class="pos-det-btn is-danger-mono" id="td-del-btn"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg><span>Delete</span></button>` : ''}
         </div>
       </div>
     `);
