@@ -8,7 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=10" />
   <style>
     #trk-leaflet-map .leaflet-marker-icon { transition: transform 0.65s linear; }
     #trk-leaflet-map .leaflet-tile-pane { filter: grayscale(92%) brightness(1.06) contrast(0.92); }
@@ -229,8 +229,9 @@
         </div>
 
         <div class="pill-switch-wrap">
-          <button class="pill-btn active" data-subtab="txn">Transaction Details</button>
-          <button class="pill-btn" data-subtab="party">Party Details</button>
+          <button class="pill-btn active" data-subtab="txn">Transactions</button>
+          <button class="pill-btn" data-subtab="party">Parties</button>
+          <button class="pill-btn" data-subtab="verify">Verify <span id="verify-tab-badge" class="pill-badge hidden">0</span></button>
         </div>
 
         <!-- SUBTAB A: TRANSACTION DETAILS -->
@@ -325,6 +326,16 @@
           <button class="fab-btn" data-action="add-new-party">
             <span class="fab-icon">+</span> Add New Party
           </button>
+        </div>
+
+        <!-- SUBTAB C: VERIFY PAYMENTS (PRO-CUSTOMER "I HAVE PAID") -->
+        <div id="subtab-verify" class="subtab-view">
+          <div id="verify-payments-list" class="list-stack">
+            <div class="empty-state" style="padding:32px 18px;">
+              <p style="color:#0D2B4E;margin-bottom:4px;">No pending payment verifications</p>
+              <small>When customers tap "I Have Paid" in ProCustomer, their bills will appear here for 1-tap verification.</small>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -449,35 +460,48 @@
           <div style="font-size:19px;font-weight:700;color:#0D2B4E;letter-spacing:0.01em;">Professional Laundrywala</div>
         </div>
 
-        <div id="trk-main-card" class="card" style="padding:11px 12px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+        <div id="trk-main-card" class="card trk-header-card">
+          <div class="trk-top-row">
             <div>
-              <div style="font-size:14px;font-weight:700;color:#0f172a;">Pickup &amp; Drop Tracker</div>
-              <div id="trk-status-line" style="font-size:11px;color:#64748b;">Standby • Single DB Sync</div>
+              <div class="trk-title">Pickup &amp; Drop Tracker</div>
+              <div id="trk-status-line" class="trk-subtitle"><span class="trk-sync-dot"></span><span>Standby • Live Sync</span></div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="trk-btn-sm trk-btn-teal owner-only" onclick="window.AppTracker.openGpsModal()">📍 GPS</button>
-              <button type="button" class="trk-btn-sm owner-only" onclick="window.AppTracker.openStaffAccessModal()">👥 Staff Tasks</button>
-              <button type="button" class="trk-btn-sm" onclick="window.AppTracker.openQr('payment')">Pay QR</button>
-              <button type="button" class="trk-btn-sm" onclick="window.AppTracker.openQr('rating')">5★ QR</button>
-            </div>
+          </div>
+
+          <div class="trk-action-grid">
+            <button type="button" class="trk-act-tile primary owner-only" onclick="window.AppTracker.openGpsModal()">
+              <svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              <span>Live GPS</span>
+            </button>
+            <button type="button" class="trk-act-tile owner-only" onclick="window.AppTracker.openStaffAccessModal()">
+              <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="3.5"/><path d="M21 21v-2a3.5 3.5 0 0 0-2.5-3.3"/></svg>
+              <span>Staff</span>
+            </button>
+            <button type="button" class="trk-act-tile" onclick="window.AppTracker.openQr('payment')">
+              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/></svg>
+              <span>Pay QR</span>
+            </button>
+            <button type="button" class="trk-act-tile" onclick="window.AppTracker.openQr('rating')">
+              <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span>5★ QR</span>
+            </button>
           </div>
 
           <!-- Owner Dispatch Search + 1-Tap Pick/Drop/Both -->
-          <div class="owner-only" style="display:flex;gap:6px;margin-bottom:6px;">
-            <input type="text" id="trk-cust-search" oninput="window.AppTracker.renderSearch()" onfocus="window.AppTracker.renderSearch()" placeholder="Search customer to add Pick / Drop..." style="flex:1;height:36px;padding:0 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:12.5px;font-family:inherit;" />
-            <input type="text" id="trk-quick-note" placeholder="Note / ₹" style="width:76px;height:36px;padding:0 8px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;font-family:inherit;" />
+          <div class="owner-only trk-search-row">
+            <input type="text" id="trk-cust-search" class="trk-search-inp" oninput="window.AppTracker.renderSearch()" onfocus="window.AppTracker.renderSearch()" placeholder="Search customer to add Pick / Drop..." />
+            <input type="text" id="trk-quick-note" class="trk-note-inp" placeholder="Note / ₹" />
           </div>
-          <div id="trk-search-results" class="owner-only hidden" style="border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;margin-bottom:8px;max-height:180px;overflow-y:auto;"></div>
+          <div id="trk-search-results" class="owner-only hidden" style="border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;margin-bottom:10px;max-height:190px;overflow-y:auto;"></div>
 
           <!-- Filter pills + Group Area -->
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-            <div style="display:flex;gap:5px;">
-              <button type="button" id="trk-f-all" class="trk-btn-sm trk-btn-teal" onclick="window.AppTracker.setFilter('ALL')">All</button>
-              <button type="button" id="trk-f-pick" class="trk-btn-sm" onclick="window.AppTracker.setFilter('PICK')">Pick</button>
-              <button type="button" id="trk-f-drop" class="trk-btn-sm" onclick="window.AppTracker.setFilter('DROP')">Drop</button>
+          <div class="trk-filter-row">
+            <div class="trk-filter-pills">
+              <button type="button" id="trk-f-all" class="trk-pill active" onclick="window.AppTracker.setFilter('ALL')">All</button>
+              <button type="button" id="trk-f-pick" class="trk-pill" onclick="window.AppTracker.setFilter('PICK')">Pick</button>
+              <button type="button" id="trk-f-drop" class="trk-pill" onclick="window.AppTracker.setFilter('DROP')">Drop</button>
             </div>
-            <button type="button" class="trk-btn-sm" onclick="window.AppTracker.groupByArea()">Group Area</button>
+            <button type="button" class="trk-pill" onclick="window.AppTracker.groupByArea()">Group Area</button>
           </div>
         </div>
 
@@ -584,23 +608,33 @@
     <!-- BOTTOM NAVIGATION (5 TABS: TRACKER ADDED BEFORE MENU) -->
     <nav class="bottom-nav">
       <button class="nav-btn active" data-tab="tab-home">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span class="nav-ico-wrap">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V19a2 2 0 0 1-2 2h-4.5v-6h-5v6H5a2 2 0 0 1-2-2z"/></svg>
+        </span>
         <span>HOME</span>
       </button>
       <button class="nav-btn" data-tab="tab-dashboard">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 20h16M7 20v-7M12 20V9M17 20V5"/></svg>
+        <span class="nav-ico-wrap">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="8" rx="1"/><rect x="10" y="8" width="4" height="12" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg>
+        </span>
         <span>DASH</span>
       </button>
       <button class="nav-btn" data-tab="tab-items">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        <span class="nav-ico-wrap">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6a2 2 0 1 0-2-2"/><path d="M12 6v2l8.2 5.2a1.6 1.6 0 0 1-.86 2.95H4.66a1.6 1.6 0 0 1-.86-2.95L12 8z"/></svg>
+        </span>
         <span>ITEMS</span>
       </button>
       <button class="nav-btn" data-tab="tab-tracker">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+        <span class="nav-ico-wrap">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.8-6.5-10.5a6.5 6.5 0 1 1 13 0C18.5 15.2 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></svg>
+        </span>
         <span>TRACKER</span>
       </button>
       <button class="nav-btn" data-tab="tab-menu">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <span class="nav-ico-wrap">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="15" y2="17"/></svg>
+        </span>
         <span>MENU</span>
       </button>
     </nav>
@@ -737,15 +771,15 @@
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="js/firebase.js?v=6"></script>
-  <script src="js/app.js?v=4"></script>
-  <script src="js/items.js?v=2"></script>
-  <script src="js/ui-polish.js?v=6"></script>
-  <script src="js/customers.js?v=7"></script>
+  <script src="js/firebase.js?v=10"></script>
+  <script src="js/app.js?v=10"></script>
+  <script src="js/items.js?v=10"></script>
+  <script src="js/ui-polish.js?v=10"></script>
+  <script src="js/customers.js?v=10"></script>
   <script src="js/roles.js?v=3"></script>
   <script src="js/print-tags.js?v=1"></script>
-  <script src="js/settings.js?v=7"></script>
-  <script src="js/pos.js?v=9"></script>
+  <script src="js/settings.js?v=10"></script>
+  <script src="js/pos.js?v=10"></script>
   <script src="js/expenses.js?v=1"></script>
   <script src="js/dashboard.js?v=6"></script>
   <script src="js/reports.js?v=2"></script>
@@ -1337,7 +1371,14 @@
       const listEl = document.getElementById('trk-stops-list');
       if (!listEl) return;
       if (!filtered.length) {
-        listEl.innerHTML = `<div class="empty-state"><p>No pending stops</p><small>Search a customer above to add Pick or Drop</small></div>`;
+        listEl.innerHTML = `
+          <div class="trk-empty-state">
+            <div class="trk-empty-ico">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.8-6.5-10.5a6.5 6.5 0 1 1 13 0C18.5 15.2 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></svg>
+            </div>
+            <p style="font-size:14.5px;font-weight:700;color:#0D2B4E;margin-bottom:4px;">No pending stops</p>
+            <small style="font-size:12px;color:#64748B;">Search a customer above or mark a bill Out for Delivery to schedule a stop</small>
+          </div>`;
         return;
       }
 
@@ -1630,9 +1671,34 @@
       async confirmCustReq(reqId) {
         const r = trkState.custReqs.find(x => x.id === reqId);
         if (!r) return;
-        const matchedParty = (window.AppParties || []).find(p =>
+        let matchedParty = (window.AppParties || []).find(p =>
           String(p.phone || '').replace(/\D/g, '').slice(-10) === String(r.phone10 || '').slice(-10)
         );
+        if (!matchedParty && r.customerName && String(r.phone10 || '').replace(/\D/g, '').length >= 10 && window.AppDB && AppDB.collections && AppDB.collections.parties) {
+          try {
+            const pName = String(r.customerName || '').trim().toUpperCase();
+            const pPhone = String(r.phone10 || '').replace(/\D/g, '').slice(-10);
+            const pAddr = String(r.address || '').trim().toUpperCase();
+            const newPartyData = {
+              name: pName,
+              phone: pPhone,
+              flatNo: String(r.flatNo || '').trim().toUpperCase(),
+              area: String(r.area || '').trim().toUpperCase(),
+              address: pAddr,
+              openingBalance: 0,
+              notes: 'PROCUSTOMER PICKUP SIGNUP',
+              source: 'PROCUSTOMER',
+              createdAt: AppDB.serverTimestamp(),
+              updatedAt: AppDB.serverTimestamp()
+            };
+            const ref = await AppDB.collections.parties.add(newPartyData);
+            matchedParty = { id: ref.id, ...newPartyData };
+            if (AppDB.partiesSync) AppDB.partiesSync.upsertLocal(matchedParty);
+            if (window.AppCustomerDB && typeof AppCustomerDB.syncParty === 'function') {
+              AppCustomerDB.syncParty(matchedParty);
+            }
+          } catch {}
+        }
         const itemsStr = Array.isArray(r.items) && r.items.length
           ? r.items.map(i => `${i.qty || 1} ${i.name || ''}`).join(', ')
           : (r.itemsNote || '');
@@ -1671,9 +1737,48 @@
         trkState.filter = f;
         ['ALL', 'PICK', 'DROP'].forEach(k => {
           const b = document.getElementById('trk-f-' + k.toLowerCase());
-          if (b) b.className = (trkState.filter === k) ? 'trk-btn-sm trk-btn-teal' : 'trk-btn-sm';
+          if (b) b.className = (trkState.filter === k) ? 'trk-pill active' : 'trk-pill';
         });
         renderTracker();
+      },
+      async autoScheduleDropForTxn(txn) {
+        if (!txn || !txn.id) return;
+        ensureStopsListener();
+        const dup = trkState.stops.find(s => !s.done && (
+          (s.txnId && s.txnId === txn.id) ||
+          (txn.partyId && s.customerId === txn.partyId && (s.type === 'DROP' || s.type === 'BOTH'))
+        ));
+        if (dup) return;
+        const c = (txn.partyId && (window.AppParties || []).find(p => p.id === txn.partyId)) || null;
+        const custId = (c && c.id) || txn.partyId || '';
+        const custName = String((c && c.name) || txn.partyName || 'CUSTOMER').toUpperCase();
+        const tokNote = txn.tokenNo ? `Token #${String(txn.tokenNo).toUpperCase()}` : '';
+        const pendingBalance = custId ? getCustomerPendingDue(custId) : Math.max(0, round2(Number(txn.total || 0) - Number(txn.paid || 0)));
+        const maxOrder = trkState.stops.reduce((m, s) => Math.max(m, s.orderIndex ?? 0), 0);
+        const payload = {
+          txnId: txn.id,
+          customerId: custId,
+          customerName: custName,
+          phone: (c && c.phone) || txn.partyPhone || '',
+          area: (c && c.area) || '',
+          address: (c && c.address) || '',
+          mapsUrl: (c && c.mapsUrl) || '',
+          ...(c && typeof c.lat === 'number' && typeof c.lng === 'number' ? { lat: c.lat, lng: c.lng } : {}),
+          type: 'DROP',
+          note: tokNote,
+          pendingBalance,
+          paid: false,
+          orderIndex: maxOrder + 1,
+          createdDate: todayYmd(),
+          createdAt: Date.now()
+        };
+        try {
+          await stopsCol().add(payload);
+        } catch {
+          trkState.stops.push({ id: 'loc_' + Date.now(), ...payload });
+          saveStopsLocal();
+          renderTracker();
+        }
       },
       async groupByArea() {
         const sorted = [...trkState.stops].sort((a, b) => String(a.area || '').localeCompare(String(b.area || '')));
