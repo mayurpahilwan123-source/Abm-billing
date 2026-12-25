@@ -1362,6 +1362,7 @@ window.AppCustomerDB = {
         balance: Number(txn.balance != null ? txn.balance : (Number(txn.total || 0) - Number(txn.paid || 0))),
         status: String(txn.status || 'UNPAID').toUpperCase(),
         serviceStatus: svc,
+        ...(String(txn.status || '').toUpperCase() === 'PAID' ? { paymentClaimed: false, paymentVerifiedAtMs: Date.now() } : {}),
         updatedAtMs: Date.now(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       }, { merge: true }).catch(() => {});
@@ -1370,6 +1371,54 @@ window.AppCustomerDB = {
   deleteOrder(txnId) {
     if (!customerDb || !txnId) return;
     customerDb.collection('customer_orders').doc(txnId).delete().catch(() => {});
+  },
+
+  _claimListeners: new Set(),
+  _claimUnsub: null,
+  onPaymentClaims(cb) {
+    if (typeof cb === 'function') this._claimListeners.add(cb);
+    if (Array.isArray(window.AppPaymentClaims)) {
+      try { cb(window.AppPaymentClaims); } catch {}
+    }
+    if (!this._claimUnsub && customerDb) {
+      const startClaims = () => {
+        if (this._claimUnsub || !_canSyncBillingData()) return;
+        this._claimUnsub = customerDb.collection('customer_orders')
+          .where('paymentClaimed', '==', true)
+          .onSnapshot((snap) => {
+            window.AppPaymentClaims = snap.docs
+              .map(d => ({ id: d.id, ...d.data() }))
+              .sort((a, b) => Number(b.paymentClaimedAtMs || 0) - Number(a.paymentClaimedAtMs || 0));
+            this._claimListeners.forEach(fn => { try { fn(window.AppPaymentClaims); } catch {} });
+          }, () => {});
+      };
+      if (_canSyncBillingData()) persistenceReady.then(startClaims);
+      else _registerDeferredStarter(() => persistenceReady.then(startClaims));
+    }
+    return () => this._claimListeners.delete(cb);
+  },
+
+  async verifyClaimedOrder(txnId, totalAmt) {
+    if (!customerDb || !txnId) return;
+    await customerDb.collection('customer_orders').doc(txnId).set({
+      status: 'PAID',
+      paid: Number(totalAmt || 0),
+      balance: 0,
+      paymentClaimed: false,
+      paymentVerifiedAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  },
+
+  async dismissPaymentClaim(txnId) {
+    if (!customerDb || !txnId) return;
+    await customerDb.collection('customer_orders').doc(txnId).set({
+      paymentClaimed: false,
+      paymentDismissedAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
   }
 };
 

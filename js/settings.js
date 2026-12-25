@@ -132,7 +132,8 @@
     const s = document.createElement('style');
     s.id = 'settings-module-css';
     s.textContent = `
-      .st-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 12px; }
+      .st-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; -ms-overflow-style: none; }
+      .st-tabs::-webkit-scrollbar { display: none; }
       .st-ui-opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 10px; }
       .st-ui-opt {
         border: 1.5px solid var(--brand-border, #E6EEF5); background: #F8FAFC;
@@ -158,9 +159,11 @@
         background: var(--brand-navy, #0D2B4E); border-color: var(--brand-navy, #0D2B4E); color: #FFFFFF;
       }
       .st-tab {
-        min-height: 38px; padding: 4px 3px; border-radius: 10px; border: 1.5px solid var(--brand-border, #DCECEF);
-        background: #fff; color: var(--brand-navy, #062C54); line-height: 1.15;
-        font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+        height: 36px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+        border: 1px solid #DCE5EE; background: #FFFFFF; color: #0D2B4E;
+        line-height: 1; white-space: nowrap; flex-shrink: 0;
+        font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center;
       }
       .st-tab.active {
         background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;

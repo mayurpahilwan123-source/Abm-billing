@@ -70,20 +70,20 @@
       .p-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
       .p-icon-row { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
       .p-sq-btn {
-        width: 31px; height: 31px; padding: 0; border-radius: 8px;
-        border: 1.5px solid var(--brand-border, #DCECEF);
-        background: #F8FCFD; color: var(--brand-navy, #062C54);
+        width: 32px; height: 32px; padding: 0; border-radius: 8px;
+        border: none !important;
+        background: transparent !important;
+        color: #334155;
         display: inline-flex; align-items: center; justify-content: center;
         cursor: pointer; flex-shrink: 0;
-        transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+        transition: transform 0.12s ease, opacity 0.12s ease;
       }
-      .p-sq-btn:active { transform: scale(0.91); }
+      .p-sq-btn:active { transform: scale(0.88); opacity: 0.65; }
       .p-sq-btn svg {
-        width: 15px; height: 15px; stroke: currentColor; fill: none;
-        stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round;
+        width: 19px; height: 19px; stroke: currentColor; fill: none;
+        stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
       }
-      .p-sq-btn.is-pay { background: #ECFEFF; border-color: #A5F3FC; color: #0E7490; }
-      .p-sq-btn.is-wa { background: #F0FDF4; border-color: #BBF7D0; color: #15803D; }
+      .p-sq-btn.is-pay, .p-sq-btn.is-wa { background: transparent !important; border: none !important; color: #334155; }
       body.role-staff-no-pay .p-sq-btn.is-pay { display: none !important; }
       body.role-staff-no-wa .p-sq-btn.is-wa { display: none !important; }
       .p-bal-wrap { text-align: right; flex-shrink: 0; min-width: 60px; }
@@ -95,21 +95,38 @@
       .p-badge.due { background: #ffe4e6; color: #be123c; }
       .p-badge.adv { background: var(--brand-teal-light, #E0F7FA); color: #006978; }
       .p-badge.clear { background: #dcfce7; color: #15803d; }
-      .p-hero { padding: 16px; border-radius: 16px; background: #fff; border: 1px solid var(--brand-border, #DCECEF); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-      .p-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
-      .p-act-btn { height: 42px; border-radius: 11px; border: 1px solid var(--brand-border, #DCECEF); background: #fff; color: var(--brand-navy, #062C54); font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; text-decoration: none; white-space: nowrap; }
-      .p-act-btn.pay { background: var(--brand-teal, #0097A7); border-color: var(--brand-teal, #0097A7); color: #fff; }
-      .p-act-btn.wa { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
-      .pd-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+      .p-hero { padding: 15px 16px; border-radius: 16px; background: #FFFFFF; border: 1px solid #E6EEF5; box-shadow: 0 2px 8px rgba(13,43,78,0.04); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+      .p-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+      .p-act-btn { height: 40px; border-radius: 11px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #0D2B4E; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; text-decoration: none; white-space: nowrap; }
+      .p-act-btn.pay { background: #0D2B4E; border-color: #0D2B4E; color: #FFFFFF; }
+      .p-act-btn.wa { background: #FFFFFF; border-color: #E2E8F0; color: #0D2B4E; }
+      .pd-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 12px; }
       .pd-seg-btn {
-        height: 38px; border-radius: 11px; border: 1.5px solid var(--brand-border, #DCECEF);
-        background: #fff; color: var(--brand-navy, #062C54);
-        font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+        height: 38px; border-radius: 999px; border: 1px solid #E2E8F0;
+        background: #FFFFFF; color: #0D2B4E;
+        font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
       }
       .pd-seg-btn.active {
-        background: var(--brand-navy, #062C54); border-color: var(--brand-navy, #062C54); color: #fff;
-        box-shadow: inset 0 -2.5px 0 var(--brand-orange, #FF5714);
+        background: #0D2B4E; border-color: #0D2B4E; color: #FFFFFF;
+        box-shadow: 0 2px 8px rgba(13, 43, 78, 0.14);
       }
+      .pd-bottom-bar {
+        position: sticky; bottom: 0; left: 0; right: 0;
+        background: rgba(244, 247, 250, 0.94);
+        backdrop-filter: blur(6px);
+        padding: 10px 16px 14px;
+        border-top: 1px solid #E6EEF5;
+        z-index: 10;
+      }
+      .pd-add-sale-btn {
+        width: 100%; height: 46px; border: none; border-radius: 999px;
+        background: #EA4C0F; color: #FFFFFF;
+        font-family: inherit; font-size: 14px; font-weight: 700;
+        display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+        box-shadow: 0 6px 16px rgba(234, 76, 15, 0.28);
+        cursor: pointer;
+      }
+      .pd-add-sale-btn:active { transform: scale(0.98); }
       .stmt-box { background: #fff; border: 1px solid var(--brand-border, #DCECEF); border-radius: 16px; padding: 14px; }
       .stmt-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
       .stmt-head h4 { margin: 0; font-size: 14px; color: var(--brand-navy, #062C54); }
@@ -1205,6 +1222,9 @@
           if (window.AppCustomerDB && typeof AppCustomerDB.deleteParty === 'function') {
             AppCustomerDB.deleteParty(party.id, party.proCustomerProfileId);
           }
+          if (removedIds.size && window.AppDcApi && typeof AppDcApi.removeTxnsFromLots === 'function') {
+            await AppDcApi.removeTxnsFromLots(Array.from(removedIds));
+          }
 
           activePartyId = null;
           AppActions.closeScreen();
@@ -1724,15 +1744,18 @@
 
     const allowWa = canSendWa();
     const procIconSvg = `<svg viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`;
+    const dcIconSvg = `<svg viewBox="0 0 24 24"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>`;
+    const ironIconSvg = `<svg viewBox="0 0 24 24"><path d="M3 17h18l-2-6a4 4 0 0 0-3.8-2.7H9"/><path d="M9 8.3V6a2 2 0 0 1 2-2h4"/><path d="M3 17v2h18v-2"/></svg>`;
     const readyCheckSvg = `<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`;
-    const shareIconSvg = `<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+    const bikeIconSvg = `<svg viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6h2l2 5h-5l-3 6H8"/><path d="M5.5 14h4.5l2-4h3"/></svg>`;
+    const shareIconSvg = `<svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>`;
     const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
 
     return list.map(t => {
       const ymd = toYmd(t.date || t.createdAt);
       if (t.type === 'PAYMENT') {
         return `
-          <article class="card txn-card" data-action="open-txn" data-id="${esc(t.id)}">
+          <article class="card txn-card" style="border:1px solid #E6EEF5 !important;" data-action="open-txn" data-id="${esc(t.id)}">
             <div class="txn-top">
               <div class="txn-party">PAYMENT RECEIVED</div>
               <div class="txn-amt pay">+ ${fmtRs(t.amount || 0)}</div>
@@ -1748,53 +1771,60 @@
       const paid = round2(t.paid || 0);
       const bal = round2(total - paid);
       const st = t.status || deriveStatus(total, paid);
-      const itemCount = Array.isArray(t.items)
-        ? t.items.reduce((a, i) => a + (Number(i.qty) || 0), 0)
-        : 0;
-
-      const metaParts = [];
-      if (t.tokenNo || t.outlet) {
-        const tokHtml = t.tokenNo ? `<span class="txn-tok-pill">${esc(caps(t.tokenNo))}</span>` : '';
-        const outHtml = t.outlet ? `<span class="txn-outlet-pill">${esc(caps(t.outlet))}</span>` : '';
-        metaParts.push(`${tokHtml}${outHtml}`);
-      }
-      metaParts.push(fmtDate(ymd));
-      if (t.archived) metaParts.push(`<span class="txn-arch-tag">ARCHIVED</span>`);
-      else if (itemCount) metaParts.push(`${round2(itemCount)} pcs`);
 
       let statusControl = '';
       if (total <= 0.01) {
-        statusControl = `<span class="txn-badge PAID">PAID ✓</span>`;
+        statusControl = `<span class="txn-status-pill is-paid">PAID</span>`;
       } else if (st === 'PAID') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">PAID ✓</button>`;
+        statusControl = `<button type="button" class="txn-status-pill is-paid" data-action="toggle-paid" data-id="${esc(t.id)}">PAID</button>`;
       } else if (st === 'PARTIAL') {
-        statusControl = `<button type="button" class="txn-toggle-btn is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">PARTIAL ◐</button>`;
+        statusControl = `<button type="button" class="txn-status-pill is-partial" data-action="toggle-paid" data-id="${esc(t.id)}">PARTIAL</button>`;
       } else {
-        statusControl = `<button type="button" class="txn-toggle-btn" data-action="toggle-paid" data-id="${esc(t.id)}">UNPAID ○</button>`;
+        statusControl = `<button type="button" class="txn-status-pill is-unpaid" data-action="toggle-paid" data-id="${esc(t.id)}">UNPAID</button>`;
       }
 
-      const isReady = caps(t.serviceStatus || '') === 'READY';
-      const readyControl = t.archived ? '' : `<button type="button" class="txn-sq-btn ${isReady ? 'is-ready' : 'is-proc'}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
-      const cardToneClass = st === 'PAID' ? 'st-paid' : (st === 'PARTIAL' ? 'st-partial' : 'st-unpaid');
+      const svcSt = caps(t.serviceStatus || '');
+      const isDc = svcSt === 'DRYCLEANING';
+      const isIron = svcSt === 'IRONING';
+      const isReady = svcSt === 'READY';
+      const isOfd = svcSt === 'OUT_FOR_DELIVERY';
+      const svcCls = isOfd ? 'is-ofd-state' : (isReady ? 'is-ready-state' : (isIron ? 'is-iron-state' : (isDc ? 'is-dc-state' : '')));
+      const svcTitle = isOfd ? 'Out for Delivery' : (isReady ? 'Ready' : (isIron ? 'Ironing' : (isDc ? 'Drycleaning' : 'Processing')));
+      const svcSvg = isOfd ? bikeIconSvg : (isReady ? readyCheckSvg : (isIron ? ironIconSvg : (isDc ? dcIconSvg : procIconSvg)));
+      const readyControl = t.archived ? '' : `<button type="button" class="txn-plain-ico txn-ready-ico-btn ${svcCls}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${svcTitle}" aria-label="${svcTitle}">${svcSvg}</button>`;
+
+      const tokDisplay = t.tokenNo ? `#${esc(caps(t.tokenNo))}` : 'SALE BILL';
+      const outBadge = (t.outlet && window.AppOutlets && window.AppOutlets.getAll().length > 1)
+        ? `<span class="txn-outlet-pill">${esc(caps(t.outlet))}</span>`
+        : '';
 
       return `
-        <article class="card txn-card txn-compact ${cardToneClass}" data-action="open-txn" data-id="${esc(t.id)}">
-          <div class="txn-compact-row">
-            <div class="txn-left">
-              <div class="txn-party">${esc(caps(t.tokenNo ? ('TOKEN ' + t.tokenNo) : (t.partyName || 'SALE BILL')))}</div>
-              <div>
-                <div class="txn-meta-line">${metaParts.join(' • ')}</div>
-                ${st === 'PARTIAL' && bal > 0.01 ? `<div class="txn-due-mini">Paid ${fmtRs(paid)} • Due ${fmtRs(bal)}</div>` : ''}
+        <article class="card txn-card txn-ref" style="border:1px solid #E6EEF5 !important;background:#FFFFFF !important;" data-action="open-txn" data-id="${esc(t.id)}">
+          <div class="txn-ref-head">
+            <div class="txn-ref-name">${tokDisplay}${outBadge}</div>
+            <div class="txn-ref-meta">
+              <div class="txn-ref-date">${fmtDate(ymd)}</div>
+            </div>
+          </div>
+          <div class="txn-ref-pill-row">
+            ${statusControl}
+            ${t.archived ? `<span class="txn-arch-tag">ARCHIVED</span>` : ''}
+          </div>
+          <div class="txn-ref-foot">
+            <div class="txn-ref-amts">
+              <div class="txn-ref-amt-col">
+                <small>Total</small>
+                <strong>${fmtRs(total)}</strong>
+              </div>
+              <div class="txn-ref-amt-col txn-ref-bal-col">
+                <small>Balance</small>
+                <strong>${bal > 0.01 ? fmtRs(bal) : '₹ 0'}</strong>
               </div>
             </div>
-            <div class="txn-right">
-              <div class="txn-amt">${fmtRs(total)}</div>
-              ${statusControl}
-              <div class="txn-icon-row">
-                ${readyControl}
-                ${allowWa && !t.archived ? `<button type="button" class="txn-sq-btn is-share txn-wa-only" data-action="share-bill-img" data-id="${esc(t.id)}" title="Share Bill">${shareIconSvg}</button>` : ''}
-                ${allowWa && !t.archived ? `<button type="button" class="txn-sq-btn is-wa txn-wa-only" data-action="send-ready-msg" data-id="${esc(t.id)}" title="Send Ready WhatsApp">${readyMsgSvg}</button>` : ''}
-              </div>
+            <div class="txn-ref-icons">
+              ${readyControl}
+              ${allowWa && !t.archived ? `<button type="button" class="txn-plain-ico txn-wa-only" data-action="share-bill-img" data-id="${esc(t.id)}" title="Share Bill" aria-label="Share Bill">${shareIconSvg}</button>` : ''}
+              ${allowWa && !t.archived ? `<button type="button" class="txn-plain-ico txn-wa-only" data-action="send-ready-msg" data-id="${esc(t.id)}" title="Send Ready WhatsApp" aria-label="Send Ready WhatsApp">${readyMsgSvg}</button>` : ''}
             </div>
           </div>
         </article>`;
@@ -1922,9 +1952,26 @@
           </div>
         </div>
       </div>
+      ${(!window.AppRoles || AppRoles.can('createTxn')) ? `
+      <div class="pd-bottom-bar">
+        <button type="button" class="pd-add-sale-btn" id="pd-add-sale-btn">
+          <span>₹</span> Add Sale for ${esc(pName.split(' ')[0] || 'Customer')}
+        </button>
+      </div>` : ''}
     `);
 
     document.getElementById('pd-back-btn').onclick = () => { activePartyId = null; AppActions.closeScreen(); };
+    const addSaleBtn = document.getElementById('pd-add-sale-btn');
+    if (addSaleBtn) {
+      addSaleBtn.onclick = () => {
+        activePartyId = null;
+        if (window.AppPos && typeof window.AppPos.openNewSaleForParty === 'function') {
+          window.AppPos.openNewSaleForParty(party);
+        } else {
+          AppActions.trigger('add-new-sale');
+        }
+      };
+    }
     document.getElementById('pd-edit-btn').onclick = () => openPartyForm(party);
     document.getElementById('pd-pay-btn').onclick = () => openPaymentModal(party);
     const remBtn = document.getElementById('pd-remind-btn');

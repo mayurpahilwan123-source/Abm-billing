@@ -246,11 +246,16 @@
         color: var(--brand-navy) !important;
         border: 1px solid #E2E8F0 !important;
         font-weight: 600 !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        padding: 0 8px !important;
+        white-space: nowrap !important;
+        font-size: clamp(11px, 3vw, 12.5px) !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
-        gap: 7px !important;
-        transition: all 0.16s ease !important;
+        gap: 5px !important;
+        transition: none !important;
         box-shadow: 0 1px 4px rgba(13, 43, 78, 0.04) !important;
       }
       .pill-btn.active {
@@ -325,14 +330,27 @@
         text-align: center !important;
       }
 
-      /* Search & Filter — Clean White Minimal */
+      /* Search & Filter — Clean White Minimal (No Thin Inner Strip) */
       .search-box {
         background: #ffffff !important;
         border: 1px solid #E2E8F0 !important;
         border-radius: 12px !important;
         box-shadow: 0 1px 4px rgba(13, 43, 78, 0.03) !important;
       }
-      .search-box svg { stroke: var(--brand-navy) !important; }
+      .search-box:focus-within {
+        border-color: var(--brand-navy) !important;
+        box-shadow: 0 0 0 3px rgba(13, 43, 78, 0.08) !important;
+      }
+      .search-box input,
+      .search-box input:focus {
+        border: none !important;
+        outline: none !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        height: 100% !important;
+        padding: 0 !important;
+      }
+      .search-box svg { stroke: var(--brand-navy) !important; flex-shrink: 0; }
       .filter-btn {
         background: #ffffff !important;
         border: 1px solid #E2E8F0 !important;
@@ -340,11 +358,11 @@
         box-shadow: 0 1px 4px rgba(13, 43, 78, 0.03) !important;
       }
       .filter-btn svg { stroke: var(--brand-navy) !important; }
-      input[type="search"], input[type="text"], #item-search {
-        border-color: #E2E8F0 !important;
-        color: var(--brand-navy) !important;
+      input[type="search"]:not(.search-box input), input[type="text"]:not(.search-box input) {
+        border-color: #E2E8F0;
+        color: var(--brand-navy);
       }
-      input:focus, select:focus {
+      input:not(.search-box input):focus, select:focus {
         outline: none !important;
         border-color: var(--brand-navy) !important;
         box-shadow: 0 0 0 3px rgba(13, 43, 78, 0.08) !important;
@@ -372,9 +390,14 @@
         border-top: 1px solid #E6EEF5 !important;
         box-shadow: 0 -2px 10px rgba(13, 43, 78, 0.04) !important;
       }
-      .nav-btn { color: #64748B !important; font-weight: 600 !important; }
+      .nav-btn { color: #64748B !important; font-weight: 600 !important; position: relative; gap: 3px !important; }
+      .nav-btn .nav-ico-wrap {
+        width: 44px; height: 28px; border-radius: 999px;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
       .nav-btn.active { color: var(--brand-navy) !important; font-weight: 700 !important; }
-      .nav-btn.active svg { stroke: var(--brand-navy) !important; stroke-width: 2.2 !important; }
+      .nav-btn.active .nav-ico-wrap { background: #EBF2F8; }
+      .nav-btn.active svg { stroke: var(--brand-navy) !important; stroke-width: 2.15 !important; }
 
       .toast { background: var(--brand-navy) !important; color: #ffffff !important; }
     `;
@@ -549,19 +572,51 @@
     renderHeaderLogo();
   }
 
-  // 4. Pill Tab Icons
+  // 4. Pill Tab Icons + Search Clear Buttons
   function polishPillTabs() {
     const txnIcon = '<svg class="pill-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>';
     const partyIcon = '<svg class="pill-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="3.5"/><path d="M21 21v-2a3.5 3.5 0 0 0-2.5-3.3"/><path d="M15.5 3.7a3.5 3.5 0 0 1 0 6.6"/></svg>';
+    const verifyIcon = '<svg class="pill-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>';
 
     document.querySelectorAll('.pill-btn').forEach((btn) => {
       if (btn.querySelector('.pill-tab-ico')) return;
-      const txt = btn.textContent.trim();
-      if (txt.toLowerCase().includes('transaction')) {
-        btn.innerHTML = `${txnIcon}<span>${txt}</span>`;
-      } else if (txt.toLowerCase().includes('party')) {
-        btn.innerHTML = `${partyIcon}<span>${txt}</span>`;
+      const sub = (btn.dataset.subtab || '').toLowerCase();
+      const badge = btn.querySelector('.pill-badge');
+      const badgeHtml = badge ? badge.outerHTML : '';
+      const rawTxt = Array.from(btn.childNodes)
+        .filter(n => n.nodeType === 3)
+        .map(n => n.textContent)
+        .join('').trim() || btn.textContent.trim();
+      if (sub === 'txn' || rawTxt.toLowerCase().includes('transaction')) {
+        btn.innerHTML = `${txnIcon}<span>${rawTxt}</span>${badgeHtml}`;
+      } else if (sub === 'party' || rawTxt.toLowerCase().includes('part')) {
+        btn.innerHTML = `${partyIcon}<span>${rawTxt}</span>${badgeHtml}`;
+      } else if (sub === 'verify' || rawTxt.toLowerCase().includes('verify')) {
+        btn.innerHTML = `${verifyIcon}<span>${rawTxt}</span>${badgeHtml}`;
       }
+    });
+  }
+
+  function wireSearchClearButtons() {
+    document.querySelectorAll('.search-box').forEach((box) => {
+      const inp = box.querySelector('input');
+      if (!inp || box.querySelector('.search-clear-btn')) return;
+      const clr = document.createElement('button');
+      clr.type = 'button';
+      clr.className = 'search-clear-btn hidden';
+      clr.setAttribute('aria-label', 'Clear search');
+      clr.textContent = '✕';
+      box.appendChild(clr);
+
+      const sync = () => clr.classList.toggle('hidden', !inp.value.trim());
+      inp.addEventListener('input', sync);
+      clr.addEventListener('click', () => {
+        inp.value = '';
+        sync();
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.focus();
+      });
+      sync();
     });
   }
 
@@ -645,5 +700,6 @@
   polishLoginScreen();
   setupLogoBox();
   polishPillTabs();
+  wireSearchClearButtons();
   polishQuickLinks();
 })();

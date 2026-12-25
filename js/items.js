@@ -132,7 +132,22 @@
       .item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
       .item-name { font-size: 14.5px; font-weight: 600; color: #1e293b; text-transform: uppercase; display: flex; align-items: center; gap: 5px; }
       .item-pin-star { color: #F59E0B; font-size: 14px; line-height: 1; }
-      .cat-pill { font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+      .cat-pill { font-size: 10px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; border: 1px solid #E2E8F0 !important; background: #F4F7FA !important; color: #334155 !important; }
+      #item-form .field { margin-bottom: 14px; }
+      #item-form .field label { display: block; font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 6px; }
+      #item-form .field input[type="text"],
+      #item-form .field input[type="number"] {
+        width: 100%; height: 44px; padding: 0 13px; border-radius: 11px;
+        border: 1.5px solid #DCE5EE; background: #FFFFFF;
+        font-family: inherit; font-size: 14px; font-weight: 500;
+        color: #0D2B4E; box-sizing: border-box;
+      }
+      #item-form .field input[type="text"]:focus,
+      #item-form .field input[type="number"]:focus {
+        border-color: #0D2B4E !important;
+        box-shadow: 0 0 0 3px rgba(13, 43, 78, 0.08) !important;
+        outline: none !important;
+      }
       .item-meta { display: flex; gap: 28px; }
       .item-meta small { display: block; font-size: 11px; color: #64748b; }
       .item-meta strong { font-size: 14.5px; font-weight: 600; color: #0f172a; }
@@ -169,42 +184,48 @@
       }
       .items-import-btn:active { transform: scale(0.95); }
 
-      /* Branded Colourful Category Pill Picker (replaces native black Android select) */
+      /* Minimal Premium Category Pill Picker */
       .cat-picker-grid {
-        display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px;
+        display: flex; flex-wrap: wrap; gap: 7px; margin-top: 6px;
       }
       .cat-pick-pill {
         display: inline-flex; align-items: center; gap: 6px;
-        padding: 8px 13px; border-radius: 11px;
-        font-family: inherit; font-size: 12px; font-weight: 700;
-        cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease;
-        border: 1.5px solid transparent;
+        padding: 8px 13px; border-radius: 999px;
+        font-family: inherit; font-size: 12px; font-weight: 600;
+        cursor: pointer;
+        border: 1px solid #DCE5EE;
+        background: #FFFFFF;
+        color: #0D2B4E;
       }
-      .cat-pick-pill:active { transform: scale(0.95); }
+      .cat-pick-pill:active { transform: scale(0.96); }
       .cat-pick-pill.selected {
-        box-shadow: 0 3px 10px rgba(6, 44, 84, 0.16);
-        transform: translateY(-1px);
+        background: #0D2B4E;
+        border-color: #0D2B4E;
+        color: #FFFFFF;
+        box-shadow: 0 3px 10px rgba(13, 43, 78, 0.16);
       }
       .cat-pick-dot {
-        width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+        width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+        background: #94A3B8;
       }
+      .cat-pick-pill.selected .cat-pick-dot { background: #FFFFFF; }
       .cat-pick-new {
         display: inline-flex; align-items: center; gap: 4px;
-        padding: 8px 12px; border-radius: 11px;
-        border: 1.5px dashed var(--brand-orange, #FF5714);
-        background: #FFF7ED; color: #C2410C;
-        font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+        padding: 8px 13px; border-radius: 999px;
+        border: 1px dashed #94A3B8;
+        background: #F8FAFC; color: #0D2B4E;
+        font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
       }
 
-      /* Pin-to-top toggle row in Item Form */
+      /* Pin-to-top toggle row in Item Form (Clean Minimal) */
       .it-pin-row {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        padding: 11px 13px; border-radius: 12px;
-        background: #FFFBEB; border: 1px solid #FDE68A;
+        padding: 12px 13px; border-radius: 12px;
+        background: #FFFFFF; border: 1px solid #E2E8F0;
         margin-top: 12px; cursor: pointer; user-select: none;
       }
-      .it-pin-row strong { display: block; font-size: 13px; color: var(--brand-navy, #062C54); }
-      .it-pin-row small { display: block; font-size: 11px; color: #92400E; margin-top: 1px; }
+      .it-pin-row strong { display: block; font-size: 13px; color: #0D2B4E; }
+      .it-pin-row small { display: block; font-size: 11px; color: #64748B; margin-top: 1px; }
 
       /* Manage Categories Modal */
       .cm-bg {
@@ -550,15 +571,11 @@
       if (!list.includes(selectedCat) && selectedCat) list.push(selectedCat);
 
       box.innerHTML = list.map(c => {
-        const cs = window.getCategoryStyle(c);
         const sel = c === selectedCat;
-        const styleStr = sel
-          ? `background:${cs.dot};border-color:${cs.dot};color:#ffffff;`
-          : `background:${cs.bg};border-color:${cs.border};color:${cs.text};`;
         return `
-          <button type="button" class="cat-pick-pill ${sel ? 'selected' : ''}" data-pick-cat="${esc(c)}" style="${styleStr}">
-            <span class="cat-pick-dot" style="background:${sel ? '#ffffff' : cs.dot};"></span>
-            <span>${sel ? '✓ ' : ''}${esc(c)}</span>
+          <button type="button" class="cat-pick-pill ${sel ? 'selected' : ''}" data-pick-cat="${esc(c)}">
+            <span class="cat-pick-dot"></span>
+            <span>${esc(c)}</span>
           </button>`;
       }).join('') + (isOwner ? `<button type="button" class="cat-pick-new" id="it-quick-new-cat">+ New</button>` : '');
 

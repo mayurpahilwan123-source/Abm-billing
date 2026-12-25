@@ -154,11 +154,16 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
 
 document.querySelectorAll('.pill-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.subtab-view').forEach(v => v.classList.remove('active'));
-    btn.classList.add('active');
-    const sub = document.getElementById('subtab-' + btn.dataset.subtab);
-    if (sub) sub.classList.add('active');
+    const targetSub = btn.dataset.subtab;
+    document.querySelectorAll('.pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+    requestAnimationFrame(() => {
+      document.querySelectorAll('.subtab-view').forEach(v => v.classList.remove('active'));
+      const sub = document.getElementById('subtab-' + targetSub);
+      if (sub) sub.classList.add('active');
+      if (targetSub === 'verify' && window.AppVerifyPayments && typeof window.AppVerifyPayments.render === 'function') {
+        window.AppVerifyPayments.render();
+      }
+    });
   });
 });
 

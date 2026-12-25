@@ -3950,6 +3950,9 @@
           : (nextSvc === 'DRYCLEANING' ? `${label} in Drycleaning` : `${label} marked Processing`)));
     showToast(toastLbl);
     if (window.AppCustomerDB) window.AppCustomerDB.syncOrder(localNext);
+    if (nextSvc === 'OUT_FOR_DELIVERY' && window.AppTracker && typeof window.AppTracker.autoScheduleDropForTxn === 'function') {
+      window.AppTracker.autoScheduleDropForTxn(localNext);
+    }
 
     AppDB.collections.txns.doc(txnId).update(patch).catch(() => {
       if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(prevSnapshot);
@@ -5134,7 +5137,7 @@
     return msg.replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  function openPosForm(txn = null) {
+  function openPosForm(txn = null, prefillParty = null) {
     if (typeof activePosLeaveCleanup === 'function') {
       activePosLeaveCleanup(false);
     }
@@ -5153,9 +5156,9 @@
     const initialToken = isEdit ? String(txn.tokenNo || '') : (suggestedNum ? String(suggestedNum) : '');
 
     const state = {
-      partyId: txn ? (txn.partyId || '') : '',
-      partyName: txn ? caps(txn.partyName || '') : '',
-      partyPhone: txn ? (txn.partyPhone || '') : '',
+      partyId: txn ? (txn.partyId || '') : (prefillParty ? (prefillParty.id || '') : ''),
+      partyName: txn ? caps(txn.partyName || '') : (prefillParty ? caps(prefillParty.name || '') : ''),
+      partyPhone: txn ? (txn.partyPhone || '') : (prefillParty ? (prefillParty.phone || '') : ''),
       tokenNo: initialToken,
       outlet: initialOutlet,
       tokenManuallyEdited: false,
@@ -6425,6 +6428,7 @@
         await AppDB.collections.txns.doc(txn.id).delete();
         if (AppDB.txnsSync) AppDB.txnsSync.removeLocal(txn.id);
         if (window.AppCustomerDB) window.AppCustomerDB.deleteOrder(txn.id);
+        await removeTxnsFromDcLots([txn.id]);
         activeTxnId = null;
         AppActions.closeScreen();
         showToast('Deleted');
@@ -7735,6 +7739,39 @@
     }
   }
 
+  async function removeTxnsFromDcLots(txnIds) {
+    const idSet = new Set((txnIds || []).map(x => String(x || '')).filter(Boolean));
+    if (!idSet.size) return;
+    const affectedLots = (window.AppDcLots || []).filter(lot =>
+      lot && Array.isArray(lot.entries) && lot.entries.some(e => e && e.txnId && idSet.has(String(e.txnId)))
+    );
+    if (!affectedLots.length) return;
+    try {
+      const batch = AppDB.db.batch();
+      affectedLots.forEach(lot => {
+        const remaining = (lot.entries || []).filter(e => !e || !e.txnId || !idSet.has(String(e.txnId)));
+        if (!remaining.length) {
+          batch.delete(dcLotsCol().doc(lot.id));
+          if (AppDB.dcLotsSync) AppDB.dcLotsSync.removeLocal(lot.id);
+          window.AppDcLots = (window.AppDcLots || []).filter(l => l.id !== lot.id);
+        } else {
+          const totalPcs = round2(remaining.reduce((s, e) => s + Number((e && e.pcs) || 0), 0));
+          const allRec = remaining.every(e => isEntryFullyReceived(e));
+          const patch = {
+            entries: remaining,
+            totalPcs,
+            status: allRec ? 'RECEIVED' : 'SENT',
+            updatedAt: AppDB.serverTimestamp()
+          };
+          batch.update(dcLotsCol().doc(lot.id), patch);
+          Object.assign(lot, { entries: remaining, totalPcs, status: patch.status });
+        }
+      });
+      await batch.commit();
+      refreshDcUI();
+    } catch {}
+  }
+
   window.AppDcApi = {
     openLots: (filter = 'SENT') => {
       dcListFilter = filter;
@@ -7742,7 +7779,8 @@
     },
     openNewLot: () => openDcLotForm(null),
     getLotStatus: getDcLotStatusInfo,
-    getPendingLotsCount: () => window.AppDcLots.filter(l => getDcLotStatusInfo(l).isPending).length
+    getPendingLotsCount: () => window.AppDcLots.filter(l => getDcLotStatusInfo(l).isPending).length,
+    removeTxnsFromLots: removeTxnsFromDcLots
   };
 
   window.AppPos = {
@@ -7754,8 +7792,132 @@
       renderHomeOutletFilters();
       syncFilterDrawerUI();
       renderTransactions();
+    },
+    openNewSaleForParty: (party) => {
+      if (!party) { openPosForm(null, null); return; }
+      openPosForm(null, party);
     }
   };
+
+  // ==================== VERIFY PAYMENTS SUBTAB (PRO-CUSTOMER "I HAVE PAID") ====================
+  function renderVerifyPayments() {
+    const listEl = document.getElementById('verify-payments-list');
+    const badgeEl = document.getElementById('verify-tab-badge');
+    const rawClaims = Array.isArray(window.AppPaymentClaims) ? window.AppPaymentClaims : [];
+
+    const pending = rawClaims.filter(c => {
+      const local = (window.AppTxns || []).find(t => t.id === c.id);
+      if (local && caps(local.status || '') === 'PAID') return false;
+      return true;
+    });
+
+    if (badgeEl) {
+      badgeEl.textContent = String(pending.length);
+      badgeEl.classList.toggle('hidden', pending.length === 0);
+    }
+    if (!listEl) return;
+
+    if (!pending.length) {
+      listEl.innerHTML = `
+        <div class="empty-state" style="padding:32px 18px;">
+          <p style="color:#0D2B4E;margin-bottom:4px;">No pending payment verifications</p>
+          <small>When customers tap "I Have Paid" in ProCustomer, their bills will appear here for 1-tap verification.</small>
+        </div>`;
+      return;
+    }
+
+    listEl.innerHTML = pending.map(c => {
+      const local = (window.AppTxns || []).find(t => t.id === c.id);
+      const name = caps((local && local.partyName) || c.customerName || 'CUSTOMER');
+      const tok = caps((local && local.tokenNo) || c.tokenNo || '');
+      const ymd = (local && local.date) || c.date || '';
+      const total = round2((local && local.total) || c.total || 0);
+      const bal = round2(local ? (Number(local.total || 0) - Number(local.paid || 0)) : (c.balance != null ? c.balance : total));
+      const claimedAmt = round2(c.paymentClaimedAmount || bal || total);
+      const claimedMs = Number(c.paymentClaimedAtMs || 0);
+      const timeTxt = claimedMs ? new Date(claimedMs).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <article class="card" style="padding:13px;margin-bottom:9px;border:1px solid #E6EEF5;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px;">
+            <div style="min-width:0;">
+              <div style="font-size:14.5px;font-weight:700;color:#0D2B4E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</div>
+              <div style="font-size:11.5px;color:#64748B;margin-top:2px;">${tok ? `#${esc(tok)} • ` : ''}${fmtDate(ymd)}${timeTxt ? ` • Claimed at ${esc(timeTxt)}` : ''}</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div style="font-size:15px;font-weight:700;color:#0D2B4E;">${fmtRs(claimedAmt)}</div>
+              <span style="display:inline-block;font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:#FEF3C7;color:#B45309;margin-top:2px;">VERIFY UPI</span>
+            </div>
+          </div>
+          ${c.paymentClaimedNote ? `<div style="font-size:11.5px;color:#475569;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:5px 8px;margin-bottom:8px;">Note: ${esc(c.paymentClaimedNote)}</div>` : ''}
+          <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:8px;">
+            <button type="button" class="trk-btn-sm trk-btn-red" style="justify-content:center;height:36px;" data-vp-dismiss="${esc(c.id)}">✕ Dismiss</button>
+            <button type="button" class="trk-btn-sm trk-btn-green" style="justify-content:center;height:36px;" data-vp-verify="${esc(c.id)}">✓ Verify &amp; Mark Paid</button>
+          </div>
+        </article>`;
+    }).join('');
+
+    listEl.querySelectorAll('[data-vp-verify]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        const id = btn.dataset.vpVerify;
+        const local = (window.AppTxns || []).find(t => t.id === id);
+        const claim = pending.find(c => c.id === id);
+        const total = round2((local && local.total) || (claim && claim.total) || 0);
+        const role = (window.AppUser && window.AppUser.role) || 'Owner';
+        btn.disabled = true;
+        btn.textContent = 'Verifying...';
+        try {
+          if (local) {
+            const patch = {
+              paid: total,
+              balance: 0,
+              status: 'PAID',
+              paymentMode: 'UPI',
+              expireAt: safeExpireAt(total, total, 'PAID'),
+              updatedBy: role,
+              updatedAt: AppDB.serverTimestamp()
+            };
+            await AppDB.collections.txns.doc(id).update(patch);
+            const localNext = { ...local, ...patch, updatedAt: makeLocalTs(Date.now()) };
+            if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(localNext);
+          }
+          if (window.AppCustomerDB && typeof AppCustomerDB.verifyClaimedOrder === 'function') {
+            await AppCustomerDB.verifyClaimedOrder(id, total);
+          }
+          showToast('Payment verified & marked Paid ✓');
+          renderVerifyPayments();
+          renderTransactions();
+        } catch {
+          btn.disabled = false;
+          btn.textContent = '✓ Verify & Mark Paid';
+          showToast('Verification failed — check connection');
+        }
+      };
+    });
+
+    listEl.querySelectorAll('[data-vp-dismiss]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        const id = btn.dataset.vpDismiss;
+        btn.disabled = true;
+        try {
+          if (window.AppCustomerDB && typeof AppCustomerDB.dismissPaymentClaim === 'function') {
+            await AppCustomerDB.dismissPaymentClaim(id);
+          }
+          showToast('Payment claim dismissed');
+          renderVerifyPayments();
+        } catch {
+          btn.disabled = false;
+          showToast('Could not dismiss claim');
+        }
+      };
+    });
+  }
+
+  window.AppVerifyPayments = { render: renderVerifyPayments };
+  if (window.AppCustomerDB && typeof AppCustomerDB.onPaymentClaims === 'function') {
+    AppCustomerDB.onPaymentClaims(() => renderVerifyPayments());
+  }
 
   function refreshPosUI() {
     renderTransactions();
