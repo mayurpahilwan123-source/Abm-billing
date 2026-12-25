@@ -4823,9 +4823,13 @@
         const data = { name, phone, flatNo, area, address, openingBalance: 0, notes: '', createdAt: AppDB.serverTimestamp(), updatedAt: AppDB.serverTimestamp() };
         const ref = await AppDB.collections.parties.add(data);
         const created = { id: ref.id, ...data };
-        if (!window.AppParties.find(p => p.id === ref.id)) {
+        if (AppDB.partiesSync) AppDB.partiesSync.upsertLocal(created);
+        else if (!window.AppParties.find(p => p.id === ref.id)) {
           window.AppParties.push(created);
           window.AppParties.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        }
+        if (window.AppCustomerDB && typeof AppCustomerDB.syncParty === 'function') {
+          AppCustomerDB.syncParty(created);
         }
         close();
         showToast('Customer added');
