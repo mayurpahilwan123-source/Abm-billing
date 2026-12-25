@@ -206,11 +206,11 @@ jobs:
               sudo apt-get update && sudo apt-get install -y imagemagick
             fi
 
-            # Zoom out logo to 620x620 inside a 1024x1024 black canvas (Android circular safe zone)
-            convert assets/icon.png -resize 620x620 -background '#000000' -gravity center -extent 1024x1024 assets/icon-foreground.png
+            # Trim existing padding first (prevents double-zooming) and fit logo to 628x628 inside 1024x1024 white canvas (Android circular safe zone)
+            convert assets/icon.png -fuzz 5% -trim +repage -resize 628x628 -background '#FFFFFF' -gravity center -extent 1024x1024 assets/icon-foreground.png
             cp assets/icon-foreground.png assets/icon-only.png
 
-            npx capacitor-assets generate --android --iconBackgroundColor '#000000' --splashBackgroundColor '#000000'
+            npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
           fi
 
       - name: Auto-Increment Android versionCode & versionName
