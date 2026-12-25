@@ -1150,6 +1150,84 @@ window.AppDB = {
   }
 };
 
+
+// =========================================================
+// 2ND FIREBASE PROJECT: CUSTOMER PWA DATABASE (procustomer-15b34)
+// Completely separate Spark free plan (50k reads / 20k writes).
+// Shop app pushes ONLY sanitized order status & listens to customer pickup requests.
+// =========================================================
+const customerFirebaseConfig = {
+  apiKey: "AIzaSyDN0A5r9Tba01Z4nrrufwS9ApEmCu9TjWk",
+  authDomain: "procustomer-15b34.firebaseapp.com",
+  projectId: "procustomer-15b34",
+  storageBucket: "procustomer-15b34.firebasestorage.app",
+  messagingSenderId: "317572765850",
+  appId: "1:317572765850:web:3ce306bee9088bddb3a723",
+  measurementId: "G-7SG2BF4704"
+};
+
+let customerDb = null;
+try {
+  const existingCust = firebase.apps.find(a => a.name === 'procustomer');
+  const custApp = existingCust || firebase.initializeApp(customerFirebaseConfig, 'procustomer');
+  customerDb = custApp.firestore();
+} catch (e) {
+  customerDb = null;
+}
+
+function _normPhone10(ph) {
+  const d = String(ph || '').replace(/\D/g, '');
+  return d.length >= 10 ? d.slice(-10) : d;
+}
+
+window.AppCustomerDB = {
+  db: customerDb,
+  ordersCol: () => customerDb ? customerDb.collection('customer_orders') : null,
+  pickupRequestsCol: () => customerDb ? customerDb.collection('pickup_requests') : null,
+  syncOrder(txn) {
+    if (!customerDb || !txn || !txn.id || txn.type === 'PAYMENT') return;
+    try {
+      let phone = txn.partyPhone || '';
+      if (!phone && txn.partyId && Array.isArray(window.AppParties)) {
+        const p = window.AppParties.find(x => x.id === txn.partyId);
+        if (p && p.phone) phone = p.phone;
+      }
+      const phone10 = _normPhone10(phone);
+      if (!phone10 || phone10.length < 10) return;
+
+      const items = Array.isArray(txn.items)
+        ? txn.items.map(i => ({
+            name: String(i.name || '').toUpperCase(),
+            qty: Number(i.qty || 0),
+            rate: Number(i.rate || 0),
+            amount: Number(i.amount != null ? i.amount : (Number(i.qty || 0) * Number(i.rate || 0)))
+          }))
+        : [];
+
+      const svc = String(txn.serviceStatus || 'PROCESSING').toUpperCase();
+      customerDb.collection('customer_orders').doc(txn.id).set({
+        phone10,
+        customerName: String(txn.partyName || 'CUSTOMER').toUpperCase(),
+        tokenNo: String(txn.tokenNo || '').toUpperCase(),
+        outlet: String(txn.outlet || '').toUpperCase(),
+        date: String(txn.date || ''),
+        items,
+        total: Number(txn.total || 0),
+        paid: Number(txn.paid || 0),
+        balance: Number(txn.balance != null ? txn.balance : (Number(txn.total || 0) - Number(txn.paid || 0))),
+        status: String(txn.status || 'UNPAID').toUpperCase(),
+        serviceStatus: svc,
+        updatedAtMs: Date.now(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      }, { merge: true }).catch(() => {});
+    } catch {}
+  },
+  deleteOrder(txnId) {
+    if (!customerDb || !txnId) return;
+    customerDb.collection('customer_orders').doc(txnId).delete().catch(() => {});
+  }
+};
+
 window.addEventListener('offline', () => {
   if (typeof showToast === 'function') showToast('You are offline');
 });

@@ -782,7 +782,9 @@
         letter-spacing: 0.04em; display: inline-block;
       }
       .txn-svc-badge.READY { background: #E0F7FA; color: #006978; }
+      .txn-svc-badge.OUT_FOR_DELIVERY { background: #EEF2FF; color: #4338CA; }
       .txn-svc-badge.PROCESSING { background: #FEF3C7; color: #B45309; }
+      .txn-plain-ico.is-ofd-state { color: #EA4C0F; }
 
       /* Header Share Button in POS Form */
       .pos-hdr-share {
@@ -3753,6 +3755,7 @@
     writePromise.then(() => {
       job.writeDone = true;
       failedBillDocs.delete(job.txnId);
+      if (window.AppCustomerDB && job.localDoc) window.AppCustomerDB.syncOrder(job.localDoc);
       const cur = bgSyncStates.get(job.txnId);
       if (!cur) return;
       if (cur.state === 'timeout' || cur.state === 'error') {
@@ -3883,6 +3886,7 @@
       refreshPosUI();
     }
     showToast(nextStatus === 'PAID' ? `${label} marked Paid` : `${label} marked Unpaid`);
+    if (window.AppCustomerDB) window.AppCustomerDB.syncOrder(localNext);
 
     AppDB.collections.txns.doc(txnId).update(patch).catch(() => {
       if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(prevSnapshot);
@@ -3907,8 +3911,10 @@
       return;
     }
 
-    const curReady = caps(txn.serviceStatus || '') === 'READY';
-    const nextSvc = curReady ? 'PROCESSING' : 'READY';
+    const curSvc = caps(txn.serviceStatus || '');
+    const nextSvc = curSvc === 'READY'
+      ? 'OUT_FOR_DELIVERY'
+      : (curSvc === 'OUT_FOR_DELIVERY' ? 'PROCESSING' : 'READY');
     const role = (window.AppUser && window.AppUser.role) || 'Staff';
     const label = txn.tokenNo ? String(txn.tokenNo) : (txn.partyName || 'Order');
 
@@ -3916,7 +3922,8 @@
     const prevSnapshot = { ...txn };
     const patch = {
       serviceStatus: nextSvc,
-      readyAt: nextSvc === 'READY' ? AppDB.serverTimestamp() : null,
+      readyAt: nextSvc === 'READY' ? AppDB.serverTimestamp() : (txn.readyAt || null),
+      outForDeliveryAt: nextSvc === 'OUT_FOR_DELIVERY' ? AppDB.serverTimestamp() : null,
       updatedBy: role,
       updatedAt: AppDB.serverTimestamp()
     };
@@ -3926,7 +3933,11 @@
       Object.assign(txn, localNext);
       refreshPosUI();
     }
-    showToast(nextSvc === 'READY' ? `${label} marked Ready` : `${label} marked Processing`);
+    const toastLbl = nextSvc === 'OUT_FOR_DELIVERY'
+      ? `${label} Out for Delivery 🛵`
+      : (nextSvc === 'READY' ? `${label} marked Ready ✓` : `${label} marked Processing`);
+    showToast(toastLbl);
+    if (window.AppCustomerDB) window.AppCustomerDB.syncOrder(localNext);
 
     AppDB.collections.txns.doc(txnId).update(patch).catch(() => {
       if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(prevSnapshot);
@@ -4392,6 +4403,7 @@
           <button type="button" class="f-chip" data-tf="PAID">Paid</button>
           <button type="button" class="f-chip" data-tf="PROCESSING">Processing</button>
           <button type="button" class="f-chip" data-tf="READY">Ready</button>
+          <button type="button" class="f-chip" data-tf="OUT_FOR_DELIVERY">Out for Delivery</button>
         </div>
       </div>
       <div id="pos-txn-list"></div>
@@ -4564,8 +4576,9 @@
       if (!matchesOutlet(t)) return false;
       const isPay = t.type === 'PAYMENT';
       const st = isPay ? 'PAYMENT' : (t.status || deriveStatus(Number(t.total || 0), Number(t.paid || 0)));
-      const svc = isPay ? '' : (caps(t.serviceStatus || '') === 'READY' ? 'READY' : 'PROCESSING');
-      if (txnFilter === 'READY' || txnFilter === 'PROCESSING') {
+      const rawSvc = caps(t.serviceStatus || '');
+      const svc = isPay ? '' : (rawSvc === 'OUT_FOR_DELIVERY' ? 'OUT_FOR_DELIVERY' : (rawSvc === 'READY' ? 'READY' : 'PROCESSING'));
+      if (txnFilter === 'READY' || txnFilter === 'PROCESSING' || txnFilter === 'OUT_FOR_DELIVERY') {
         if (isPay || svc !== txnFilter) return false;
       } else if (txnFilter !== 'ALL' && st !== txnFilter) {
         return false;
@@ -4657,13 +4670,19 @@
         statusControl = `<button type="button" class="txn-status-pill is-unpaid" data-action="toggle-paid" data-id="${esc(t.id)}">UNPAID</button>`;
       }
 
-      const isReady = caps(t.serviceStatus || '') === 'READY';
+      const svcSt = caps(t.serviceStatus || '');
+      const isReady = svcSt === 'READY';
+      const isOfd = svcSt === 'OUT_FOR_DELIVERY';
       const procIconSvg = `<svg viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`;
       const readyCheckSvg = `<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`;
+      const bikeIconSvg = `<svg viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6h2l2 5h-5l-3 6H8"/><path d="M5.5 14h4.5l2-4h3"/></svg>`;
       const shareIconSvg = `<svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>`;
       const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
 
-      const readyControl = t.archived ? '' : `<button type="button" class="txn-plain-ico txn-ready-ico-btn ${isReady ? 'is-ready-state' : ''}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${isReady ? 'Ready (tap to mark Processing)' : 'Processing (tap to mark Ready)'}" aria-label="${isReady ? 'Ready' : 'Processing'}">${isReady ? readyCheckSvg : procIconSvg}</button>`;
+      const svcCls = isOfd ? 'is-ofd-state' : (isReady ? 'is-ready-state' : '');
+      const svcTitle = isOfd ? 'Out for Delivery (tap for Processing)' : (isReady ? 'Ready (tap for Out for Delivery)' : 'Processing (tap for Ready)');
+      const svcSvg = isOfd ? bikeIconSvg : (isReady ? readyCheckSvg : procIconSvg);
+      const readyControl = t.archived ? '' : `<button type="button" class="txn-plain-ico txn-ready-ico-btn ${svcCls}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${svcTitle}" aria-label="${svcTitle}">${svcSvg}</button>`;
 
       const syncJob = bgSyncStates.get(t.id);
       let syncPillHtml = '';
@@ -6177,7 +6196,9 @@
           updatedAt: AppDB.serverTimestamp()
         };
         await AppDB.collections.txns.doc(txn.id).update(patch);
-        if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal({ ...txn, ...patch });
+        const updatedColl = { ...txn, ...patch };
+        if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(updatedColl);
+        if (window.AppCustomerDB) window.AppCustomerDB.syncOrder(updatedColl);
         close();
         showToast(`Collected ${fmtRs(amt)}`);
       } catch {
@@ -6294,7 +6315,7 @@
               ${(txn.tokenNo || txn.outlet) ? `<span class="pos-rcpt-tok">${esc(formatTokenWithOutlet(txn.tokenNo, txn.outlet))}</span>` : ''}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:5px;">
-              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span> &nbsp;<span class="txn-svc-badge ${caps(txn.serviceStatus || '') === 'READY' ? 'READY' : 'PROCESSING'}">${caps(txn.serviceStatus || '') === 'READY' ? '✓ READY' : '⏳ PROCESSING'}</span>
+              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span> &nbsp;<span class="txn-svc-badge ${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'OUT_FOR_DELIVERY' : (caps(txn.serviceStatus || '') === 'READY' ? 'READY' : 'PROCESSING')}">${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? '🛵 OUT FOR DELIVERY' : (caps(txn.serviceStatus || '') === 'READY' ? '✓ READY' : '⏳ PROCESSING')}</span>
             </div>
           </div>
 
@@ -6349,7 +6370,7 @@
         </div>
 
         <div class="pos-det-actions">
-          ${allowEdit ? `<button type="button" class="txn-ready-btn ${caps(txn.serviceStatus || '') === 'READY' ? 'is-ready' : ''}" id="td-ready-btn" style="height:42px;font-size:13px;">${caps(txn.serviceStatus || '') === 'READY' ? '✓ Ready' : '⏳ Mark Ready'}</button>` : ''}
+          ${allowEdit ? `<button type="button" class="txn-ready-btn ${caps(txn.serviceStatus || '') === 'READY' || caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'is-ready' : ''}" id="td-ready-btn" style="height:42px;font-size:13px;">${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? '🛵 Out for Delivery' : (caps(txn.serviceStatus || '') === 'READY' ? '✓ Ready (Tap: Delivery)' : '⏳ Mark Ready')}</button>` : ''}
           ${allowWa ? `<button type="button" class="txn-ico-btn is-wa txn-wa-only" id="td-ready-wa-btn" style="height:42px;font-size:13px;">Send Ready Msg</button>` : ''}
           ${bal > 0.01 ? `<button type="button" class="pos-collect-btn" id="td-collect-btn">Collect Balance (${fmtRs(bal)})</button>` : ''}
           ${allowEdit ? `<button type="button" class="btn-primary" id="td-edit-btn">Edit</button>` : ''}
@@ -6381,6 +6402,7 @@
         if (!confirm(`Delete ${label} for "${txn.partyName}"?`)) return;
         await AppDB.collections.txns.doc(txn.id).delete();
         if (AppDB.txnsSync) AppDB.txnsSync.removeLocal(txn.id);
+        if (window.AppCustomerDB) window.AppCustomerDB.deleteOrder(txn.id);
         activeTxnId = null;
         AppActions.closeScreen();
         showToast('Deleted');
