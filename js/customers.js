@@ -656,7 +656,8 @@
           <button type="button" class="f-chip active" data-pf="ALL">All</button>
           <button type="button" class="f-chip" data-pf="DUE">Due Only</button>
           <button type="button" class="f-chip" data-pf="CLEAR">Clear / Adv</button>
-          <button type="button" class="p-club-btn" id="p-club-btn">⇄ Club Parties</button>
+          <button type="button" class="p-club-btn" id="p-sync-pwa-btn" style="border-color:#0088A3;color:#006064;margin-left:auto;">☁ Sync PWA</button>
+          <button type="button" class="p-club-btn" id="p-club-btn" style="margin-left:0;">⇄ Club</button>
         </div>
         <div id="party-list"></div>
       </div>
@@ -665,6 +666,34 @@
     document.getElementById('p-add-btn').onclick = () => openPartyForm(null);
     const clubBtn = document.getElementById('p-club-btn');
     if (clubBtn) clubBtn.onclick = () => openClubPartiesModal();
+    const syncPwaBtn = document.getElementById('p-sync-pwa-btn');
+    if (syncPwaBtn) {
+      const isOwner = window.AppUser && window.AppUser.role === 'Owner';
+      if (!isOwner) syncPwaBtn.style.display = 'none';
+      syncPwaBtn.onclick = async () => {
+        if (!AppDB.requireOnline()) return;
+        if (!window.AppCustomerDB || typeof AppCustomerDB.syncAllPartiesToCustomerDB !== 'function') {
+          showToast('ProCustomer sync not available');
+          return;
+        }
+        const total = (window.AppParties || []).filter(p => String(p.phone || '').replace(/\D/g, '').length >= 10).length;
+        if (!total) { showToast('No customers with 10-digit phone to sync'); return; }
+        if (!confirm(`Sync all ${total} customers with phone numbers to ProCustomer PWA?`)) return;
+        syncPwaBtn.disabled = true;
+        syncPwaBtn.textContent = 'Syncing...';
+        try {
+          const res = await AppCustomerDB.syncAllPartiesToCustomerDB(window.AppParties, (done, all) => {
+            syncPwaBtn.textContent = `${done}/${all}`;
+          });
+          showToast(`Synced ${res.synced} customers to ProCustomer!`);
+        } catch {
+          showToast('Sync failed — check ProCustomer Firestore rules');
+        } finally {
+          syncPwaBtn.disabled = false;
+          syncPwaBtn.textContent = '☁ Sync PWA';
+        }
+      };
+    }
     document.getElementById('party-search').addEventListener('input', renderParties);
     document.getElementById('party-filters').addEventListener('click', (e) => {
       const chip = e.target.closest('.f-chip');
@@ -1044,6 +1073,14 @@
               }
             });
 
+            if (window.AppCustomerDB) {
+              if (typeof AppCustomerDB.syncParty === 'function') {
+                AppCustomerDB.syncParty({ ...primary, id: primary.id, name: mName, phone: mPhone, address: mAddr });
+              }
+              if (typeof AppCustomerDB.deleteParty === 'function') {
+                dups.forEach(d => AppCustomerDB.deleteParty(d.id, d.proCustomerProfileId));
+              }
+            }
             close();
             renderParties();
             showToast(`Clubbed ${chosen.length} customers (${movedCount} bills linked)`);
@@ -1165,6 +1202,9 @@
             window.AppTxns = (window.AppTxns || []).filter(t => !removedIds.has(t.id));
           }
           window.AppParties = (window.AppParties || []).filter(p => p.id !== party.id);
+          if (window.AppCustomerDB && typeof AppCustomerDB.deleteParty === 'function') {
+            AppCustomerDB.deleteParty(party.id, party.proCustomerProfileId);
+          }
 
           activePartyId = null;
           AppActions.closeScreen();
@@ -1226,12 +1266,20 @@
               });
             } catch {}
           }
+          if (window.AppCustomerDB && typeof AppCustomerDB.syncParty === 'function') {
+            AppCustomerDB.syncParty({ ...party, id: party.id, name, phone, flatNo, area, address });
+          }
           renderParties();
           showToast('Party & bills updated');
           openPartyDetail(party.id);
         } else {
           data.createdAt = AppDB.serverTimestamp();
-          await AppDB.collections.parties.add(data);
+          const newRef = await AppDB.collections.parties.add(data);
+          const createdObj = { id: newRef.id, name, phone, flatNo, area, address, openingBalance, notes };
+          if (AppDB.partiesSync) AppDB.partiesSync.upsertLocal(createdObj);
+          if (window.AppCustomerDB && typeof AppCustomerDB.syncParty === 'function') {
+            AppCustomerDB.syncParty(createdObj);
+          }
           activePartyId = null;
           AppActions.closeScreen();
           showToast('Party added');

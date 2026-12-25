@@ -1154,10 +1154,13 @@ window.AppDB = {
 // =========================================================
 // 2ND FIREBASE PROJECT: CUSTOMER PWA DATABASE (procustomer-15b34)
 // Completely separate Spark free plan (50k reads / 20k writes).
-// Shop app pushes ONLY sanitized order status & listens to customer pickup requests.
+// Handles:
+//   1) Sanitized order sync (Main App -> customer_orders)
+//   2) 2-way customer directory sync (billing_parties <-> customer_profiles)
+//   3) Customer pickup/drop requests (pickup_requests -> Main App Tracker)
 // =========================================================
 const customerFirebaseConfig = {
-  apiKey: "AIzaSyDN0A5r9Tba01Z4nrrufwS9ApEmCu9TjWk",
+  apiKey: "AIzaSyDN0A5r9TbaO1Z4nrrufwS9ApEmCu9TjWk",
   authDomain: "procustomer-15b34.firebaseapp.com",
   projectId: "procustomer-15b34",
   storageBucket: "procustomer-15b34.firebasestorage.app",
@@ -1180,10 +1183,152 @@ function _normPhone10(ph) {
   return d.length >= 10 ? d.slice(-10) : d;
 }
 
+let _signupListenerStarted = false;
+function _startProCustomerSignupSync() {
+  if (_signupListenerStarted || !customerDb) return;
+  const role = _getSavedSessionRole();
+  if (role !== 'Owner') return;
+  _signupListenerStarted = true;
+
+  persistenceReady.then(() => {
+    customerDb.collection('customer_profiles')
+      .where('syncedToMain', '==', false)
+      .onSnapshot((snap) => {
+        snap.docs.forEach(async (d) => {
+          const data = d.data() || {};
+          const name = String(data.name || '').trim().toUpperCase();
+          const phone10 = _normPhone10(data.phone10 || data.phone || '');
+          if (!name || phone10.length < 10) return;
+
+          const flatNo = String(data.flatNo || '').trim().toUpperCase();
+          const area = String(data.area || '').trim().toUpperCase();
+          const address = String(data.address || [flatNo, area].filter(Boolean).join(', ')).trim().toUpperCase();
+          const mainId = 'pc_' + d.id;
+
+          try {
+            const partyPayload = {
+              name,
+              phone: phone10,
+              flatNo,
+              area,
+              address,
+              openingBalance: 0,
+              notes: 'PROCUSTOMER SIGNUP',
+              source: 'PROCUSTOMER',
+              proCustomerProfileId: d.id,
+              createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            await partiesCol.doc(mainId).set(partyPayload, { merge: true });
+            partiesSync.upsertLocal({
+              id: mainId,
+              name,
+              phone: phone10,
+              flatNo,
+              area,
+              address,
+              openingBalance: 0,
+              notes: 'PROCUSTOMER SIGNUP',
+              source: 'PROCUSTOMER',
+              proCustomerProfileId: d.id
+            });
+            await customerDb.collection('customer_profiles').doc(d.id).set({
+              syncedToMain: true,
+              mainPartyId: mainId,
+              syncedAtMs: Date.now()
+            }, { merge: true });
+            if (typeof showToast === 'function') {
+              showToast('New ProCustomer added: ' + name);
+            }
+          } catch {}
+        });
+      }, () => {});
+  });
+}
+_registerDeferredStarter(_startProCustomerSignupSync);
+if (_getSavedSessionRole() === 'Owner') _startProCustomerSignupSync();
+
 window.AppCustomerDB = {
   db: customerDb,
   ordersCol: () => customerDb ? customerDb.collection('customer_orders') : null,
+  profilesCol: () => customerDb ? customerDb.collection('customer_profiles') : null,
   pickupRequestsCol: () => customerDb ? customerDb.collection('pickup_requests') : null,
+  startSignupSync: _startProCustomerSignupSync,
+
+  syncParty(party) {
+    if (!customerDb || !party || !party.id) return;
+    try {
+      const phone10 = _normPhone10(party.phone || party.phone10 || '');
+      const name = String(party.name || '').trim().toUpperCase();
+      if (!name || phone10.length < 10) return;
+
+      const flatNo = String(party.flatNo || '').trim().toUpperCase();
+      const area = String(party.area || '').trim().toUpperCase();
+      const address = String(party.address || [flatNo, area].filter(Boolean).join(', ')).trim().toUpperCase();
+      const docId = party.proCustomerProfileId ? String(party.proCustomerProfileId) : ('main_' + party.id);
+
+      customerDb.collection('customer_profiles').doc(docId).set({
+        mainPartyId: party.id,
+        phone10,
+        name,
+        flatNo,
+        area,
+        address,
+        syncedToMain: true,
+        source: party.source || 'MAIN_APP',
+        updatedAtMs: Date.now(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      }, { merge: true }).catch(() => {});
+    } catch {}
+  },
+
+  deleteParty(partyId, proCustomerProfileId) {
+    if (!customerDb || !partyId) return;
+    const docId = proCustomerProfileId ? String(proCustomerProfileId) : ('main_' + partyId);
+    customerDb.collection('customer_profiles').doc(docId).delete().catch(() => {});
+  },
+
+  async syncAllPartiesToCustomerDB(partiesList, onProgress) {
+    if (!customerDb) throw new Error('ProCustomer DB not initialized');
+    const valid = (Array.isArray(partiesList) ? partiesList : []).filter((p) => {
+      if (!p || !p.id) return false;
+      const ph = _normPhone10(p.phone || p.phone10 || '');
+      const nm = String(p.name || '').trim();
+      return ph.length === 10 && nm.length > 0;
+    });
+    const total = valid.length;
+    let done = 0;
+    const CHUNK = 350;
+    for (let i = 0; i < total; i += CHUNK) {
+      const slice = valid.slice(i, i + CHUNK);
+      const batch = customerDb.batch();
+      slice.forEach((p) => {
+        const phone10 = _normPhone10(p.phone || p.phone10 || '');
+        const name = String(p.name || '').trim().toUpperCase();
+        const flatNo = String(p.flatNo || '').trim().toUpperCase();
+        const area = String(p.area || '').trim().toUpperCase();
+        const address = String(p.address || [flatNo, area].filter(Boolean).join(', ')).trim().toUpperCase();
+        const docId = p.proCustomerProfileId ? String(p.proCustomerProfileId) : ('main_' + p.id);
+        batch.set(customerDb.collection('customer_profiles').doc(docId), {
+          mainPartyId: p.id,
+          phone10,
+          name,
+          flatNo,
+          area,
+          address,
+          syncedToMain: true,
+          source: p.source || 'MAIN_APP',
+          updatedAtMs: Date.now(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      });
+      await batch.commit();
+      done += slice.length;
+      if (typeof onProgress === 'function') onProgress(done, total);
+    }
+    return { synced: done, total };
+  },
+
   syncOrder(txn) {
     if (!customerDb || !txn || !txn.id || txn.type === 'PAYMENT') return;
     try {
