@@ -828,7 +828,7 @@
       return getDb().collection('artifacts').doc(APP_ID).collection('public').doc('data').collection('rider_locations');
     }
     function gpsSignalDoc() {
-      return stopsCol().doc('__gps_signal__');
+      return stopsCol().doc('gps_signal_doc');
     }
 
     function saveStopsLocal() {
@@ -843,7 +843,7 @@
           const rows = [];
           snap.docs.forEach((d) => {
             const data = d.data() || {};
-            if (d.id === '__gps_signal__' || data.isSystemSignal) {
+            if (d.id === 'gps_signal_doc' || d.id === '__gps_signal__' || data.isSystemSignal) {
               sig = data;
             } else {
               rows.push({ id: d.id, ...data });
@@ -1037,7 +1037,9 @@
         }, { merge: true });
         const tStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         setRiderGpsLabel(isWorkerRole() ? `✓ Location Shared (${tStr})` : '📍 GPS Live (Owner viewing)');
-      } catch {}
+      } catch (err) {
+        setRiderGpsLabel('📍 Sync Err: ' + ((err && err.code) || 'failed'));
+      }
     }
 
     async function stopRiderGps() {
@@ -1555,8 +1557,8 @@
           patch.workerPings[workerDevId] = Date.now();
           await gpsSignalDoc().set(patch, { merge: true });
           showToast(`Requesting live location for ${workerName || 'Worker'}...`);
-        } catch {
-          showToast('Could not send location request');
+        } catch (err) {
+          showToast('Location request error: ' + ((err && err.code) || (err && err.message) || 'failed'));
         }
       },
       onLogout() {
@@ -1874,7 +1876,11 @@
             gpsRequestedAt: active ? Date.now() : 0,
             gpsExpiresAt: active ? (Date.now() + 5 * 60 * 1000) : 0
           }, { merge: true });
-        } catch {}
+        } catch (err) {
+          if (active && typeof showToast === 'function') {
+            showToast('GPS signal error: ' + ((err && err.code) || (err && err.message) || 'failed'));
+          }
+        }
       },
       async refreshGpsNow() {
         if (!window.AppUser || window.AppUser.role !== 'Owner') return;
