@@ -498,6 +498,15 @@
           <div id="trk-milgaya-list"></div>
         </div>
 
+        <!-- Customer App Pickup Requests (From ProCustomer 2nd Firebase) -->
+        <div id="trk-cust-reqs-box" class="card hidden owner-only" style="padding:10px 12px;border:1.5px solid #BFDBFE;background:#F8FBFF;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <span style="font-size:13px;font-weight:700;color:#1E3A8A;">📲 Customer Pickup Requests</span>
+            <span id="trk-cust-reqs-cnt" style="font-size:11px;font-weight:700;background:#DBEAFE;color:#1D4ED8;padding:2px 8px;border-radius:999px;">0</span>
+          </div>
+          <div id="trk-cust-reqs-list"></div>
+        </div>
+
         <!-- Active Stops List -->
         <div id="trk-stops-list"></div>
       </section>
@@ -728,7 +737,7 @@
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="js/firebase.js?v=5"></script>
+  <script src="js/firebase.js?v=6"></script>
   <script src="js/app.js?v=4"></script>
   <script src="js/items.js?v=2"></script>
   <script src="js/ui-polish.js?v=6"></script>
@@ -736,7 +745,7 @@
   <script src="js/roles.js?v=3"></script>
   <script src="js/print-tags.js?v=1"></script>
   <script src="js/settings.js?v=7"></script>
-  <script src="js/pos.js?v=8"></script>
+  <script src="js/pos.js?v=9"></script>
   <script src="js/expenses.js?v=1"></script>
   <script src="js/dashboard.js?v=6"></script>
   <script src="js/reports.js?v=2"></script>
@@ -770,6 +779,8 @@
       lastRidersSnap: [],
       bgWatcherId: null,
       unsubStops: null,
+      unsubCustReqs: null,
+      custReqs: [],
       unsubRiderMap: null,
       ownerHeartbeat: null,
       leafletMap: null,
@@ -1505,6 +1516,7 @@
     window.AppTracker = {
       onRoleChange(userObj) {
         ensureStopsListener();
+        this.ensureCustReqsListener();
         renderTracker();
         if (canActAsRider()) {
           requestRiderLocationPermissionOnce();
@@ -1557,7 +1569,101 @@
       },
       onTabOpen() {
         ensureStopsListener();
+        this.ensureCustReqsListener();
         renderTracker();
+      },
+      ensureCustReqsListener() {
+        const isOwner = Boolean(window.AppUser && window.AppUser.role === 'Owner');
+        if (!isOwner) {
+          if (trkState.unsubCustReqs) { try { trkState.unsubCustReqs(); } catch {} trkState.unsubCustReqs = null; }
+          trkState.custReqs = [];
+          this.renderCustReqs();
+          return;
+        }
+        if (trkState.unsubCustReqs) return;
+        const col = window.AppCustomerDB && window.AppCustomerDB.pickupRequestsCol && window.AppCustomerDB.pickupRequestsCol();
+        if (!col) return;
+        trkState.unsubCustReqs = col.where('status', '==', 'PENDING').onSnapshot((snap) => {
+          trkState.custReqs = snap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+          this.renderCustReqs();
+        }, () => {});
+      },
+      renderCustReqs() {
+        const box = document.getElementById('trk-cust-reqs-box');
+        const list = document.getElementById('trk-cust-reqs-list');
+        const cnt = document.getElementById('trk-cust-reqs-cnt');
+        if (!box || !list || !cnt) return;
+        const isOwner = Boolean(window.AppUser && window.AppUser.role === 'Owner');
+        if (!isOwner || !trkState.custReqs.length) {
+          box.classList.add('hidden');
+          list.innerHTML = '';
+          return;
+        }
+        box.classList.remove('hidden');
+        cnt.textContent = String(trkState.custReqs.length);
+        list.innerHTML = trkState.custReqs.map(r => {
+          const itemsStr = Array.isArray(r.items) && r.items.length
+            ? r.items.map(i => `${i.qty || 1} ${i.name || ''}`).join(', ')
+            : (r.itemsNote || '');
+          const slotStr = [r.preferredDate, r.preferredSlot].filter(Boolean).join(' • ');
+          return `<div style="padding:9px 10px;border:1px solid #DBEAFE;border-radius:10px;background:#FFFFFF;margin-bottom:7px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;">
+              <strong style="font-size:13px;color:#0F172A;">${esc(r.customerName || 'CUSTOMER')}</strong>
+              <span style="font-size:10.5px;font-weight:700;color:#1D4ED8;">${esc(slotStr || 'Pickup Request')}</span>
+            </div>
+            ${r.address ? `<div style="font-size:11.5px;color:#475569;margin-bottom:3px;">${esc(r.address)}</div>` : ''}
+            ${itemsStr ? `<div style="font-size:11px;color:#0F766E;font-weight:600;margin-bottom:6px;">🧺 ${esc(itemsStr)}</div>` : ''}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              ${r.phone10 ? `<a class="trk-btn-sm" href="tel:${esc(r.phone10)}">📞 Call</a>` : '<span></span>'}
+              <div style="display:flex;gap:5px;">
+                <button type="button" class="trk-btn-sm trk-btn-red" onclick="window.AppTracker.rejectCustReq('${esc(r.id)}')">✕ Reject</button>
+                <button type="button" class="trk-btn-sm trk-btn-green" onclick="window.AppTracker.confirmCustReq('${esc(r.id)}')">✓ Confirm</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('');
+      },
+      async confirmCustReq(reqId) {
+        const r = trkState.custReqs.find(x => x.id === reqId);
+        if (!r) return;
+        const matchedParty = (window.AppParties || []).find(p =>
+          String(p.phone || '').replace(/\D/g, '').slice(-10) === String(r.phone10 || '').slice(-10)
+        );
+        const itemsStr = Array.isArray(r.items) && r.items.length
+          ? r.items.map(i => `${i.qty || 1} ${i.name || ''}`).join(', ')
+          : (r.itemsNote || '');
+        const noteParts = [r.preferredSlot ? `Slot: ${r.preferredSlot}` : '', itemsStr].filter(Boolean).join(' • ');
+        const maxOrder = trkState.stops.reduce((m, s) => Math.max(m, s.orderIndex ?? 0), 0);
+        const payload = {
+          customerId: matchedParty ? matchedParty.id : '',
+          customerName: (matchedParty ? matchedParty.name : r.customerName) || 'CUSTOMER',
+          phone: (matchedParty ? matchedParty.phone : r.phone10) || '',
+          area: (matchedParty ? matchedParty.area : '') || '',
+          address: (matchedParty ? matchedParty.address : r.address) || '',
+          mapsUrl: (matchedParty ? matchedParty.mapsUrl : '') || '',
+          type: 'PICK',
+          note: noteParts,
+          pendingBalance: matchedParty ? getCustomerPendingDue(matchedParty.id) : 0,
+          paid: false,
+          orderIndex: maxOrder + 1,
+          createdDate: todayYmd(),
+          createdAt: Date.now()
+        };
+        try { await stopsCol().add(payload); } catch {}
+        try {
+          const col = window.AppCustomerDB && window.AppCustomerDB.pickupRequestsCol();
+          if (col) await col.doc(reqId).update({ status: 'CONFIRMED', confirmedAtMs: Date.now() });
+        } catch {}
+        showToast(`Confirmed pickup for ${payload.customerName}`);
+      },
+      async rejectCustReq(reqId) {
+        try {
+          const col = window.AppCustomerDB && window.AppCustomerDB.pickupRequestsCol();
+          if (col) await col.doc(reqId).update({ status: 'REJECTED', rejectedAtMs: Date.now() });
+        } catch {}
+        showToast('Pickup request rejected');
       },
       setFilter(f) {
         trkState.filter = f;
