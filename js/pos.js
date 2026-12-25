@@ -781,9 +781,13 @@
         font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
         letter-spacing: 0.04em; display: inline-block;
       }
+      .txn-svc-badge.DRYCLEANING { background: #F3E8FF; color: #7E22CE; }
+      .txn-svc-badge.IRONING { background: #FFEDD5; color: #C2410C; }
       .txn-svc-badge.READY { background: #E0F7FA; color: #006978; }
       .txn-svc-badge.OUT_FOR_DELIVERY { background: #EEF2FF; color: #4338CA; }
       .txn-svc-badge.PROCESSING { background: #FEF3C7; color: #B45309; }
+      .txn-plain-ico.is-dc-state { color: #7E22CE; }
+      .txn-plain-ico.is-iron-state { color: #C2410C; }
       .txn-plain-ico.is-ofd-state { color: #EA4C0F; }
 
       /* Header Share Button in POS Form */
@@ -3912,9 +3916,13 @@
     }
 
     const curSvc = caps(txn.serviceStatus || '');
-    const nextSvc = curSvc === 'READY'
-      ? 'OUT_FOR_DELIVERY'
-      : (curSvc === 'OUT_FOR_DELIVERY' ? 'PROCESSING' : 'READY');
+    const nextSvc = curSvc === 'DRYCLEANING'
+      ? 'IRONING'
+      : (curSvc === 'IRONING'
+        ? 'READY'
+        : (curSvc === 'READY'
+          ? 'OUT_FOR_DELIVERY'
+          : (curSvc === 'OUT_FOR_DELIVERY' ? 'PROCESSING' : 'READY')));
     const role = (window.AppUser && window.AppUser.role) || 'Staff';
     const label = txn.tokenNo ? String(txn.tokenNo) : (txn.partyName || 'Order');
 
@@ -3935,7 +3943,11 @@
     }
     const toastLbl = nextSvc === 'OUT_FOR_DELIVERY'
       ? `${label} Out for Delivery 🛵`
-      : (nextSvc === 'READY' ? `${label} marked Ready ✓` : `${label} marked Processing`);
+      : (nextSvc === 'READY'
+        ? `${label} marked Ready ✓`
+        : (nextSvc === 'IRONING'
+          ? `${label} moved to Ironing`
+          : (nextSvc === 'DRYCLEANING' ? `${label} in Drycleaning` : `${label} marked Processing`)));
     showToast(toastLbl);
     if (window.AppCustomerDB) window.AppCustomerDB.syncOrder(localNext);
 
@@ -4402,6 +4414,8 @@
           <button type="button" class="f-chip" data-tf="PARTIAL">Partially</button>
           <button type="button" class="f-chip" data-tf="PAID">Paid</button>
           <button type="button" class="f-chip" data-tf="PROCESSING">Processing</button>
+          <button type="button" class="f-chip" data-tf="DRYCLEANING">Drycleaning</button>
+          <button type="button" class="f-chip" data-tf="IRONING">Ironing</button>
           <button type="button" class="f-chip" data-tf="READY">Ready</button>
           <button type="button" class="f-chip" data-tf="OUT_FOR_DELIVERY">Out for Delivery</button>
         </div>
@@ -4577,8 +4591,8 @@
       const isPay = t.type === 'PAYMENT';
       const st = isPay ? 'PAYMENT' : (t.status || deriveStatus(Number(t.total || 0), Number(t.paid || 0)));
       const rawSvc = caps(t.serviceStatus || '');
-      const svc = isPay ? '' : (rawSvc === 'OUT_FOR_DELIVERY' ? 'OUT_FOR_DELIVERY' : (rawSvc === 'READY' ? 'READY' : 'PROCESSING'));
-      if (txnFilter === 'READY' || txnFilter === 'PROCESSING' || txnFilter === 'OUT_FOR_DELIVERY') {
+      const svc = isPay ? '' : (['DRYCLEANING', 'IRONING', 'READY', 'OUT_FOR_DELIVERY'].includes(rawSvc) ? rawSvc : 'PROCESSING');
+      if (['PROCESSING', 'DRYCLEANING', 'IRONING', 'READY', 'OUT_FOR_DELIVERY'].includes(txnFilter)) {
         if (isPay || svc !== txnFilter) return false;
       } else if (txnFilter !== 'ALL' && st !== txnFilter) {
         return false;
@@ -4671,17 +4685,21 @@
       }
 
       const svcSt = caps(t.serviceStatus || '');
+      const isDc = svcSt === 'DRYCLEANING';
+      const isIron = svcSt === 'IRONING';
       const isReady = svcSt === 'READY';
       const isOfd = svcSt === 'OUT_FOR_DELIVERY';
       const procIconSvg = `<svg viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`;
+      const dcIconSvg = `<svg viewBox="0 0 24 24"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>`;
+      const ironIconSvg = `<svg viewBox="0 0 24 24"><path d="M3 17h18l-2-6a4 4 0 0 0-3.8-2.7H9"/><path d="M9 8.3V6a2 2 0 0 1 2-2h4"/><path d="M3 17v2h18v-2"/></svg>`;
       const readyCheckSvg = `<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`;
       const bikeIconSvg = `<svg viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6h2l2 5h-5l-3 6H8"/><path d="M5.5 14h4.5l2-4h3"/></svg>`;
       const shareIconSvg = `<svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>`;
       const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
 
-      const svcCls = isOfd ? 'is-ofd-state' : (isReady ? 'is-ready-state' : '');
-      const svcTitle = isOfd ? 'Out for Delivery (tap for Processing)' : (isReady ? 'Ready (tap for Out for Delivery)' : 'Processing (tap for Ready)');
-      const svcSvg = isOfd ? bikeIconSvg : (isReady ? readyCheckSvg : procIconSvg);
+      const svcCls = isOfd ? 'is-ofd-state' : (isReady ? 'is-ready-state' : (isIron ? 'is-iron-state' : (isDc ? 'is-dc-state' : '')));
+      const svcTitle = isOfd ? 'Out for Delivery (tap for Processing)' : (isReady ? 'Ready (tap for Out for Delivery)' : (isIron ? 'Ironing (tap for Ready)' : (isDc ? 'Drycleaning (tap for Ironing)' : 'Processing (tap for Ready)')));
+      const svcSvg = isOfd ? bikeIconSvg : (isReady ? readyCheckSvg : (isIron ? ironIconSvg : (isDc ? dcIconSvg : procIconSvg)));
       const readyControl = t.archived ? '' : `<button type="button" class="txn-plain-ico txn-ready-ico-btn ${svcCls}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${svcTitle}" aria-label="${svcTitle}">${svcSvg}</button>`;
 
       const syncJob = bgSyncStates.get(t.id);
@@ -4716,6 +4734,7 @@
           </div>
           <div class="txn-ref-pill-row">
             ${statusControl}
+            ${(isDc || isIron) ? `<span class="txn-svc-badge ${svcSt}">${isDc ? 'DRYCLEANING' : 'IRONING'}</span>` : ''}
             ${t.archived ? `<span class="txn-arch-tag">ARCHIVED</span>` : ''}
             ${syncPillHtml}
           </div>
@@ -6315,7 +6334,7 @@
               ${(txn.tokenNo || txn.outlet) ? `<span class="pos-rcpt-tok">${esc(formatTokenWithOutlet(txn.tokenNo, txn.outlet))}</span>` : ''}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:5px;">
-              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span> &nbsp;<span class="txn-svc-badge ${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'OUT_FOR_DELIVERY' : (caps(txn.serviceStatus || '') === 'READY' ? 'READY' : 'PROCESSING')}">${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? '🛵 OUT FOR DELIVERY' : (caps(txn.serviceStatus || '') === 'READY' ? '✓ READY' : '⏳ PROCESSING')}</span>
+              ${fmtDateDDMMYYYY(ymd)}${getTxnTimeStr(txn) ? ' • ' + esc(getTxnTimeStr(txn)) : ''} &nbsp;<span class="txn-badge ${status}">${status === 'PAID' ? 'PAID' : (status === 'UNPAID' ? 'UNPAID' : 'PARTIALLY')}</span> &nbsp;<span class="txn-svc-badge ${['DRYCLEANING','IRONING','READY','OUT_FOR_DELIVERY'].includes(caps(txn.serviceStatus || '')) ? caps(txn.serviceStatus) : 'PROCESSING'}">${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? '🛵 OUT FOR DELIVERY' : (caps(txn.serviceStatus || '') === 'READY' ? '✓ READY' : (caps(txn.serviceStatus || '') === 'IRONING' ? '💨 IRONING' : (caps(txn.serviceStatus || '') === 'DRYCLEANING' ? '🫧 DRYCLEANING' : '⏳ PROCESSING')))}</span>
             </div>
           </div>
 
@@ -6370,7 +6389,7 @@
         </div>
 
         <div class="pos-det-actions">
-          ${allowEdit ? `<button type="button" class="txn-ready-btn ${caps(txn.serviceStatus || '') === 'READY' || caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'is-ready' : ''}" id="td-ready-btn" style="height:42px;font-size:13px;">${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? '🛵 Out for Delivery' : (caps(txn.serviceStatus || '') === 'READY' ? '✓ Ready (Tap: Delivery)' : '⏳ Mark Ready')}</button>` : ''}
+          ${allowEdit ? `<button type="button" class="txn-ready-btn ${caps(txn.serviceStatus || '') === 'READY' || caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'is-ready' : ''}" id="td-ready-btn" style="height:42px;font-size:13px;">${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? '🛵 Out for Delivery' : (caps(txn.serviceStatus || '') === 'READY' ? '✓ Ready (Tap: Delivery)' : (caps(txn.serviceStatus || '') === 'IRONING' ? '💨 Ironing (Tap: Ready)' : (caps(txn.serviceStatus || '') === 'DRYCLEANING' ? '🫧 Drycleaning (Tap: Ironing)' : '⏳ Mark Ready')))}</button>` : ''}
           ${allowWa ? `<button type="button" class="txn-ico-btn is-wa txn-wa-only" id="td-ready-wa-btn" style="height:42px;font-size:13px;">Send Ready Msg</button>` : ''}
           ${bal > 0.01 ? `<button type="button" class="pos-collect-btn" id="td-collect-btn">Collect Balance (${fmtRs(bal)})</button>` : ''}
           ${allowEdit ? `<button type="button" class="btn-primary" id="td-edit-btn">Edit</button>` : ''}
@@ -6485,6 +6504,68 @@
       label = `NOT RECEIVED (${pending})`;
     }
     return { total, checked, pending, totalPcs, recPcs, pendingPcs, allReceived, isPending, label };
+  }
+
+  // Automatically updates bill serviceStatus when sent in a DC Lot (DRYCLEANING)
+  // or received back from a DC Lot (IRONING), and syncs live to ProCustomer PWA.
+  function syncDcLotBillsStatus(entries, mode, excludeLotId = '') {
+    if (!Array.isArray(entries) || !entries.length) return;
+    const role = (window.AppUser && window.AppUser.role) || 'Staff';
+    const byTxn = new Map();
+    entries.forEach(e => {
+      if (!e || !e.txnId) return;
+      const tid = String(e.txnId);
+      const recDone = isEntryFullyReceived(e);
+      if (!byTxn.has(tid)) byTxn.set(tid, { allRec: recDone });
+      else byTxn.get(tid).allRec = byTxn.get(tid).allRec && recDone;
+    });
+
+    const hasOtherPendingLot = (tid) => {
+      return (window.AppDcLots || []).some(l => {
+        if (!l || (excludeLotId && l.id === excludeLotId) || !Array.isArray(l.entries)) return false;
+        return l.entries.some(en => en && String(en.txnId || '') === tid && !isEntryFullyReceived(en));
+      });
+    };
+
+    const batch = AppDB.db.batch();
+    let writeCount = 0;
+
+    byTxn.forEach((st, tid) => {
+      const txn = window.AppTxns.find(t => String(t.id) === tid);
+      if (!txn || txn.type === 'PAYMENT') return;
+      const curSvc = caps(txn.serviceStatus || 'PROCESSING');
+      let nextSvc = '';
+
+      if (mode === 'deleted') {
+        if (curSvc === 'DRYCLEANING' && !hasOtherPendingLot(tid)) nextSvc = 'PROCESSING';
+      } else if (st.allRec && !hasOtherPendingLot(tid)) {
+        // Clothes received back from drycleaner -> automatically move to IRONING
+        if (curSvc === 'DRYCLEANING' || curSvc === 'PROCESSING') nextSvc = 'IRONING';
+      } else {
+        // Clothes sent / still pending at drycleaner -> automatically mark DRYCLEANING
+        if (curSvc !== 'READY' && curSvc !== 'OUT_FOR_DELIVERY' && curSvc !== 'DELIVERED') {
+          nextSvc = 'DRYCLEANING';
+        }
+      }
+
+      if (!nextSvc || nextSvc === curSvc) return;
+      const patch = {
+        serviceStatus: nextSvc,
+        updatedBy: role,
+        updatedAt: AppDB.serverTimestamp()
+      };
+      const localNext = { ...txn, ...patch, updatedAt: makeLocalTs(Date.now()) };
+      if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(localNext);
+      else Object.assign(txn, localNext);
+      if (window.AppCustomerDB) window.AppCustomerDB.syncOrder(localNext);
+      batch.update(AppDB.collections.txns.doc(tid), patch);
+      writeCount++;
+    });
+
+    if (writeCount > 0) {
+      batch.commit().catch(() => {});
+      renderTransactions();
+    }
   }
 
   function getBillDcStatusMap() {
@@ -7102,6 +7183,7 @@
         };
         const idx = window.AppDcLots.findIndex(l => l.id === existingLot.id);
         if (idx >= 0) window.AppDcLots[idx] = { ...window.AppDcLots[idx], ...patch, updatedAt: makeLocalTs(nowMs) };
+        syncDcLotBillsStatus(entries, 'update', existingLot.id);
         updateDcHomeBadge();
         showToast(`${existingLot.lotNo} updated`);
         openDcLotDetail(existingLot.id);
@@ -7141,6 +7223,7 @@
         if (!window.AppDcLots.find(l => l.id === docRef.id)) {
           window.AppDcLots.unshift(localLot);
         }
+        syncDcLotBillsStatus(entries, 'sent', docRef.id);
         updateDcHomeBadge();
         showToast(`${lotNo} saved (${totalPcs} clothes)`);
         openDcLotsScreen();
@@ -7350,7 +7433,8 @@
           receivedAtStr: nextRecStamp,
           updatedAt: AppDB.serverTimestamp()
         });
-        if (nextAllRec) showToast(`${lot.lotNo} complete — all items received!`);
+        syncDcLotBillsStatus(updated, 'recheck', lot.id);
+        if (nextAllRec) showToast(`${lot.lotNo} complete — moved to Ironing!`);
       } catch (err) {
         showToast(dcErrMsg(err, 'Could not update received count'));
       }
@@ -7418,7 +7502,8 @@
           receivedAtStr: recStamp,
           updatedAt: AppDB.serverTimestamp()
         });
-        showToast(markAll ? `${lot.lotNo} marked ALL RECEIVED` : `${lot.lotNo} reopened as Not Received`);
+        syncDcLotBillsStatus(updatedEntries, 'toggle', lot.id);
+        showToast(markAll ? `${lot.lotNo} ALL RECEIVED — moved to Ironing!` : `${lot.lotNo} reopened — back to Drycleaning`);
       } catch (err) {
         showToast(dcErrMsg(err, 'Failed to update lot status'));
       }
@@ -7449,6 +7534,7 @@
       if (!confirm(`Delete ${lot.lotNo}? (Its bills will become available to send again.)`)) return;
       try {
         await dcLotsCol().doc(lot.id).delete();
+        syncDcLotBillsStatus(entries, 'deleted', lot.id);
         activeDcLotId = null;
         showToast(`${lot.lotNo} deleted`);
         openDcLotsScreen();
