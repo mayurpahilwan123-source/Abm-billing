@@ -4734,7 +4734,6 @@
           </div>
           <div class="txn-ref-pill-row">
             ${statusControl}
-            ${(isDc || isIron) ? `<span class="txn-svc-badge ${svcSt}">${isDc ? 'DRYCLEANING' : 'IRONING'}</span>` : ''}
             ${t.archived ? `<span class="txn-arch-tag">ARCHIVED</span>` : ''}
             ${syncPillHtml}
           </div>
