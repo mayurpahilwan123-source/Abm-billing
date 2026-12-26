@@ -202,13 +202,57 @@ jobs:
       - name: Generate App Icons & Splash Screen
         run: |
           if [ -f assets/icon.png ]; then
-            if ! command -v convert >/dev/null 2>&1; then
-              sudo apt-get update && sudo apt-get install -y imagemagick
-            fi
+            python3 - << 'PYEOF'
+          import math, sys
+          try:
+              from PIL import Image, ImageChops
+          except ImportError:
+              sys.exit(2)
 
-            # Trim existing padding first (prevents double-zooming) and fit logo to 628x628 inside 1024x1024 white canvas (Android circular safe zone)
-            convert assets/icon.png -fuzz 5% -trim +repage -resize 628x628 -background '#FFFFFF' -gravity center -extent 1024x1024 assets/icon-foreground.png
-            cp assets/icon-foreground.png assets/icon-only.png
+          im = Image.open('assets/icon.png').convert('RGBA')
+          white = Image.new('RGBA', im.size, (255, 255, 255, 255))
+          flat = Image.alpha_composite(white, im).convert('RGB')
+          bg = Image.new('RGB', flat.size, (255, 255, 255))
+          diff = ImageChops.difference(flat, bg).convert('L').point(lambda p: 255 if p > 14 else 0)
+          bbox = diff.getbbox()
+          cropped = flat.crop(bbox) if bbox else flat
+          cw, ch = cropped.size
+
+          # Legacy / square icon & splash: fill 90% of 1024x1024 canvas
+          s_only = 920.0 / max(cw, ch)
+          ow, oh = int(round(cw * s_only)), int(round(ch * s_only))
+          only_img = Image.new('RGB', (1024, 1024), (255, 255, 255))
+          only_img.paste(cropped.resize((ow, oh), Image.LANCZOS), ((1024 - ow) // 2, (1024 - oh) // 2))
+          only_img.save('assets/icon-only.png', 'PNG')
+
+          # Adaptive foreground (108dp canvas, 72dp = 682px visible circle): fit max radius inside 328px so nothing clips in circle OR square
+          cdiff = ImageChops.difference(cropped, Image.new('RGB', cropped.size, (255, 255, 255))).convert('L')
+          px = cdiff.load()
+          cx, cy = cw / 2.0, ch / 2.0
+          max_r = 0.0
+          for y in range(ch):
+              for x in range(cw):
+                  if px[x, y] > 14:
+                      d = math.hypot(x - cx, y - cy)
+                      if d > max_r:
+                          max_r = d
+          s_fg = (328.0 / max_r) if max_r > 0 else (680.0 / max(cw, ch))
+          fw, fh = int(round(cw * s_fg)), int(round(ch * s_fg))
+          if max(fw, fh) > 740:
+              clamp = 740.0 / max(fw, fh)
+              fw, fh = int(round(fw * clamp)), int(round(fh * clamp))
+          fg_img = Image.new('RGB', (1024, 1024), (255, 255, 255))
+          fg_img.paste(cropped.resize((fw, fh), Image.LANCZOS), ((1024 - fw) // 2, (1024 - fh) // 2))
+          fg_img.save('assets/icon-foreground.png', 'PNG')
+          print(f'Icon sizes -> icon-only: {ow}x{oh}, icon-foreground: {fw}x{fh}')
+          PYEOF
+            if [ $? -ne 0 ]; then
+              if ! command -v convert >/dev/null 2>&1; then
+                sudo apt-get update && sudo apt-get install -y imagemagick
+              fi
+              convert assets/icon.png -fuzz 5% -trim +repage -resize 920x920 -background '#FFFFFF' -gravity center -extent 1024x1024 assets/icon-only.png
+              convert assets/icon.png -fuzz 5% -trim +repage -resize 660x660 -background '#FFFFFF' -gravity center -extent 1024x1024 assets/icon-foreground.png
+            fi
 
             npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
           fi
