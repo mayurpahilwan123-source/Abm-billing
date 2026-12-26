@@ -495,8 +495,8 @@
 
       /* Paid / Unpaid / Partial Pill (NO 'SALE :' prefix, clean minimal pill) */
       .txn-status-pill {
-        border: none; border-radius: 7px; padding: 3px 10px; min-height: 24px;
-        font-family: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
+        border: none; border-radius: 8px; padding: 4px 12px; min-height: 27px;
+        font-family: inherit; font-size: 12px; font-weight: 700; letter-spacing: 0.03em;
         cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
         white-space: nowrap; transition: transform 0.12s ease;
       }
@@ -515,18 +515,18 @@
 
       /* Hardcoded Borderless, Colorless Action Icons (Processing/Ready, Share, WhatsApp) */
       .txn-ref-icons {
-        display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+        display: flex; align-items: center; gap: 6px; flex-shrink: 0;
       }
       .txn-plain-ico {
-        width: 32px; height: 32px; padding: 0;
+        width: 36px; height: 36px; padding: 0;
         border: none !important; background: transparent !important;
         color: #334155; display: inline-flex; align-items: center; justify-content: center;
-        cursor: pointer; border-radius: 8px; flex-shrink: 0;
+        cursor: pointer; border-radius: 9px; flex-shrink: 0;
         transition: transform 0.12s ease, opacity 0.12s ease;
       }
       .txn-plain-ico:active { transform: scale(0.88); opacity: 0.65; }
       .txn-plain-ico svg {
-        width: 19px; height: 19px; stroke: currentColor; fill: none;
+        width: 22px; height: 22px; stroke: currentColor; fill: none;
         stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
       }
       .txn-plain-ico.is-ready-state { color: #0D2B4E; }
@@ -1121,8 +1121,8 @@
       }
       .pos-det-btn:active { transform: scale(0.985); background: #F1F5F9; border-color: #CBD5E1; }
       .pos-det-btn svg {
-        width: 15px; height: 15px; stroke: currentColor; fill: none;
-        stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+        width: 18px; height: 18px; stroke: currentColor; fill: none;
+        stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
       }
       .pos-det-btn.span2 { grid-column: 1 / -1; height: 42px; font-size: 13px; }
       .pos-det-btn.is-primary {
@@ -3970,7 +3970,14 @@
       updatedBy: role,
       updatedAt: AppDB.serverTimestamp()
     };
-    const localNext = { ...txn, ...patch, updatedAt: makeLocalTs(Date.now()) };
+    const nowLocalMs = Date.now();
+    const localNext = {
+      ...txn,
+      ...patch,
+      readyAt: nextSvc === 'READY' ? makeLocalTs(nowLocalMs) : (txn.readyAt || null),
+      outForDeliveryAt: nextSvc === 'OUT_FOR_DELIVERY' ? makeLocalTs(nowLocalMs) : null,
+      updatedAt: makeLocalTs(nowLocalMs)
+    };
     if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(localNext);
     else {
       Object.assign(txn, localNext);
@@ -4649,7 +4656,7 @@
     const canLoadOlder = Boolean(txnsSyncApi && !txnsSyncApi.hasAllHistory());
     const olderBarHtml = canLoadOlder
       ? `<div class="pos-hist-bar">
-          <span>${q ? 'Searching last 60 days + all unpaid bills' : 'Showing last 60 days + all unpaid bills'}</span>
+          <span>${q ? 'Searching last 30 days + all unpaid bills' : 'Showing last 30 days + all unpaid bills'}</span>
           <button type="button" class="pos-hist-btn" id="pos-load-older-btn">${q ? 'Search All' : 'Load Older'}</button>
         </div>`
       : '';
@@ -4736,7 +4743,7 @@
       const readyMsgSvg = `<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
 
       const svcCls = isOfd ? 'is-ofd-state' : (isReady ? 'is-ready-state' : (isIron ? 'is-iron-state' : (isDc ? 'is-dc-state' : '')));
-      const svcTitle = isOfd ? 'Out for Delivery (tap for Processing)' : (isReady ? 'Ready (tap for Out for Delivery)' : (isIron ? 'Ironing (tap for Ready)' : (isDc ? 'Drycleaning (tap for Ironing)' : 'Processing (tap for Ready)')));
+      const svcTitle = isOfd ? 'Out for Delivery' : (isReady ? 'Ready' : (isIron ? 'Ironing' : (isDc ? 'Drycleaning' : 'Processing')));
       const svcSvg = isOfd ? bikeIconSvg : (isReady ? readyCheckSvg : (isIron ? ironIconSvg : (isDc ? dcIconSvg : procIconSvg)));
       const readyControl = t.archived ? '' : `<button type="button" class="txn-plain-ico txn-ready-ico-btn ${svcCls}" data-action="toggle-ready" data-id="${esc(t.id)}" title="${svcTitle}" aria-label="${svcTitle}">${svcSvg}</button>`;
 
@@ -4860,7 +4867,8 @@
       try {
         const data = { name, phone, flatNo, area, address, openingBalance: 0, notes: '', createdAt: AppDB.serverTimestamp(), updatedAt: AppDB.serverTimestamp() };
         const ref = await AppDB.collections.parties.add(data);
-        const created = { id: ref.id, ...data };
+        const nowLocalTs = makeLocalTs(Date.now());
+        const created = { id: ref.id, ...data, createdAt: nowLocalTs, updatedAt: nowLocalTs };
         if (AppDB.partiesSync) AppDB.partiesSync.upsertLocal(created);
         else if (!window.AppParties.find(p => p.id === ref.id)) {
           window.AppParties.push(created);
@@ -6256,7 +6264,7 @@
           updatedAt: AppDB.serverTimestamp()
         };
         await AppDB.collections.txns.doc(txn.id).update(patch);
-        const updatedColl = { ...txn, ...patch };
+        const updatedColl = { ...txn, ...patch, updatedAt: makeLocalTs(Date.now()) };
         if (AppDB.txnsSync) AppDB.txnsSync.upsertLocal(updatedColl);
         if (window.AppCustomerDB) window.AppCustomerDB.syncOrder(updatedColl);
         close();
@@ -6432,7 +6440,7 @@
         <div class="pos-det-actions">
           ${bal > 0.01 ? `<button type="button" class="pos-det-btn span2 is-primary" id="td-collect-btn"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg><span>Collect Balance (${fmtRs(bal)})</span></button>` : ''}
           ${allowWa ? `<button type="button" class="pos-det-btn span2" id="td-wa-btn"><svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg><span>${shouldUseBillPdf(txn) ? 'Share Bill PDF on WhatsApp' : 'Share Bill on WhatsApp'}</span></button>` : ''}
-          ${allowEdit ? `<button type="button" class="pos-det-btn ${caps(txn.serviceStatus || '') === 'READY' || caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'is-ready-active' : ''}" id="td-ready-btn"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span>${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'Out for Delivery' : (caps(txn.serviceStatus || '') === 'READY' ? 'Ready • Tap Delivery' : (caps(txn.serviceStatus || '') === 'IRONING' ? 'Ironing • Tap Ready' : (caps(txn.serviceStatus || '') === 'DRYCLEANING' ? 'Dryclean • Tap Iron' : 'Mark Ready')))}</span></button>` : ''}
+          ${allowEdit ? `<button type="button" class="pos-det-btn ${caps(txn.serviceStatus || '') === 'READY' || caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'is-ready-active' : ''}" id="td-ready-btn"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span>${caps(txn.serviceStatus || '') === 'OUT_FOR_DELIVERY' ? 'Out for Delivery' : (caps(txn.serviceStatus || '') === 'READY' ? 'Ready' : (caps(txn.serviceStatus || '') === 'IRONING' ? 'Ironing' : (caps(txn.serviceStatus || '') === 'DRYCLEANING' ? 'Drycleaning' : 'Mark Ready')))}</span></button>` : ''}
           ${allowWa ? `<button type="button" class="pos-det-btn txn-wa-only" id="td-ready-wa-btn"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>Ready Msg</span></button>` : ''}
           ${allowPrint ? `<button type="button" class="pos-det-btn span2 is-subtle" id="td-print-tags-btn"><svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>Print Dryclean Tags${dcTagQty > 0 ? ` (${dcTagQty})` : ''}</span></button>` : ''}
           ${allowEdit ? `<button type="button" class="pos-det-btn" id="td-edit-btn"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span>Edit</span></button>` : ''}

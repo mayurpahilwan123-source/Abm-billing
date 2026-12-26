@@ -190,3 +190,205 @@ document.addEventListener('click', (e) => {
   if (parentSheet) parentSheet.classList.remove('open');
   AppActions.trigger(target.dataset.action, { id: target.dataset.id || null, element: target });
 });
+
+// =========================================================
+// GLOBAL ANDROID / HARDWARE BACK BUTTON NAVIGATION
+// Step-by-step back: Keyboard -> Top Modal -> Sheet -> Inner Picker ->
+// Module Screen (Party Detail, Bill Detail, POS, Settings, Reports, etc.) ->
+// Parties/Verify Subtab -> Transactions Subtab -> Other Nav Tab -> Home ->
+// Double-press to exit.
+// Works natively via @capacitor/app AND via popstate fallback on web/PWA.
+// =========================================================
+(function initGlobalBackNavigation() {
+  let lastExitPressAt = 0;
+
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+    return true;
+  }
+
+  function dismissKeyboardIfFocused() {
+    const ae = document.activeElement;
+    if (!ae || ae === document.body || ae === document.documentElement) return false;
+    const tag = (ae.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'SELECT' || ae.isContentEditable) {
+      try { ae.blur(); } catch {}
+      return true;
+    }
+    if (tag === 'INPUT') {
+      const tp = (ae.type || 'text').toLowerCase();
+      const nonText = ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'range', 'color', 'hidden', 'image'];
+      if (!nonText.includes(tp)) {
+        try { ae.blur(); } catch {}
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function closeDynamicModal(modalEl) {
+    if (!modalEl) return false;
+    const buttons = Array.from(modalEl.querySelectorAll('button'));
+    const closeBtn = buttons.find((b) => {
+      if (b.disabled) return false;
+      if (b.matches('[data-close], [data-dismiss], [data-close-sheet], .modal-close, .close-btn, .sheet-close')) return true;
+      const id = (b.id || '').toLowerCase();
+      if (/(^|-)(x|close|cancel|no)$/.test(id)) return true;
+      const txt = (b.textContent || '').trim().toLowerCase();
+      return txt === '✕' || txt === '×' || txt === 'close' || txt === 'cancel';
+    });
+    if (closeBtn) {
+      closeBtn.click();
+      return true;
+    }
+    try { modalEl.remove(); } catch {}
+    return true;
+  }
+
+  function closeTopOverlay() {
+    // 1. Dynamic modal backdrops (choose the last/topmost visible one)
+    const modalSel = '.logo-modal-bg, .pt-modal-bg, .rep-modal-bg, .st-modal-bg, .pb-modal-bg, .pos-modal-bg, .p-modal-bg, .ie-modal-bg';
+    const openModals = Array.from(document.querySelectorAll(modalSel)).filter(isVisible);
+    if (openModals.length) {
+      openModals.sort((a, b) => {
+        const za = parseInt(window.getComputedStyle(a).zIndex, 10) || 0;
+        const zb = parseInt(window.getComputedStyle(b).zIndex, 10) || 0;
+        return za - zb;
+      });
+      return closeDynamicModal(openModals[openModals.length - 1]);
+    }
+
+    // 2. Tracker modals
+    const trkClosers = [
+      ['trk-qr-modal', () => window.AppTracker && window.AppTracker.closeQr && window.AppTracker.closeQr()],
+      ['trk-staff-modal', () => window.AppTracker && window.AppTracker.closeStaffAccessModal && window.AppTracker.closeStaffAccessModal()],
+      ['trk-gps-modal', () => window.AppTracker && window.AppTracker.closeGpsModal && window.AppTracker.closeGpsModal()],
+      ['trk-pay-modal', () => window.AppTracker && window.AppTracker.closePayModal && window.AppTracker.closePayModal()]
+    ];
+    for (const [id, fn] of trkClosers) {
+      const el = document.getElementById(id);
+      if (el && el.classList.contains('open')) {
+        try { fn(); } catch { el.classList.remove('open'); }
+        return true;
+      }
+    }
+
+    // 3. Bottom sheets
+    const openSheets = Array.from(document.querySelectorAll('.sheet-backdrop.open'));
+    if (openSheets.length) {
+      openSheets[openSheets.length - 1].classList.remove('open');
+      return true;
+    }
+
+    return false;
+  }
+
+  function handleGlobalBack(source) {
+    // 1. Dismiss keyboard if an input is focused (native hardware back)
+    if (source === 'native' && dismissKeyboardIfFocused()) return true;
+
+    // 2. Close topmost modal / tracker overlay / sheet
+    if (closeTopOverlay()) return true;
+
+    // 3. Full-screen module screen (Party Detail, Bill Detail, POS Form, Settings, Reports, DC Lots, etc.)
+    const mod = document.getElementById('module-screen');
+    if (mod && !mod.classList.contains('hidden')) {
+      // Inner pickers first (POS item selector overlay, Customer merge view)
+      const fsBack = mod.querySelector('#fs-back');
+      if (fsBack && isVisible(fsBack)) { fsBack.click(); return true; }
+      const cmBack = mod.querySelector('#cm-back');
+      if (cmBack && isVisible(cmBack)) { cmBack.click(); return true; }
+
+      // POS form back button respects unsaved-changes leave guard
+      const posForm = mod.querySelector('#pos-form');
+      const posBack = mod.querySelector('#pos-back-btn');
+      if (posForm && posBack && isVisible(posBack)) { posBack.click(); return true; }
+
+      // Standard module back button (clears activePartyId / activeTxnId / etc. properly)
+      const modBack = Array.from(mod.querySelectorAll('.mod-back')).find(isVisible);
+      if (modBack) { modBack.click(); return true; }
+
+      AppActions.closeScreen();
+      return true;
+    }
+
+    // 4. Inside app shell: navigate back subtab / tab before exiting
+    const shell = document.getElementById('app-shell');
+    const login = document.getElementById('login-screen');
+    const loggedIn = shell && !shell.classList.contains('hidden') && (!login || login.classList.contains('hidden'));
+
+    if (loggedIn) {
+      const activeTab = document.querySelector('.tab-view.active');
+      const activeTabId = activeTab ? activeTab.id : '';
+
+      // If on Home -> Parties / Verify subtab, go directly back to Transactions subtab
+      if (activeTabId === 'tab-home') {
+        const activePill = document.querySelector('.pill-btn.active');
+        if (activePill && activePill.dataset.subtab && activePill.dataset.subtab !== 'txn') {
+          const txnPill = document.querySelector('.pill-btn[data-subtab="txn"]');
+          if (txnPill) {
+            txnPill.click();
+            return true;
+          }
+        }
+      } else {
+        // If on Dashboard / Items / Tracker / Menu and Home tab is allowed, go back to Home tab
+        const homeNav = document.querySelector('.nav-btn[data-tab="tab-home"]');
+        if (homeNav && isVisible(homeNav)) {
+          homeNav.click();
+          return true;
+        }
+      }
+    }
+
+    // 5. At root: require double-press within 2 seconds to exit
+    const now = Date.now();
+    if (now - lastExitPressAt < 2000) {
+      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (capApp && typeof capApp.exitApp === 'function') {
+        capApp.exitApp();
+      }
+      return false;
+    }
+    lastExitPressAt = now;
+    if (typeof showToast === 'function') showToast('Press back again to exit');
+    return true;
+  }
+
+  window.AppBack = { handle: handleGlobalBack };
+
+  // Wire Capacitor native hardware back button (Android APK)
+  let nativeRegistered = false;
+  function tryRegisterNativeBack() {
+    if (nativeRegistered) return true;
+    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (capApp && typeof capApp.addListener === 'function') {
+      nativeRegistered = true;
+      try {
+        capApp.addListener('backButton', () => {
+          handleGlobalBack('native');
+        });
+      } catch {}
+      return true;
+    }
+    return false;
+  }
+
+  tryRegisterNativeBack();
+
+  // Fallback for browser / PWA / WebViews without @capacitor/app plugin
+  if (!nativeRegistered) {
+    try { history.pushState({ plwBackGuard: true }, ''); } catch {}
+    window.addEventListener('popstate', () => {
+      if (tryRegisterNativeBack()) return;
+      // Let pos.js handle its own unsaved-changes leave guard when POS form is mounted
+      if (document.getElementById('pos-form')) return;
+      const consumed = handleGlobalBack('popstate');
+      if (consumed) {
+        try { history.pushState({ plwBackGuard: true }, ''); } catch {}
+      }
+    });
+  }
+})();
