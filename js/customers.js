@@ -1398,10 +1398,6 @@
               });
             });
 
-            dupIds.forEach(did => {
-              ops.push({ type: 'delete', ref: AppDB.collections.parties.doc(did) });
-            });
-
             for (let i = 0; i < ops.length; i += 350) {
               const batch = AppDB.db.batch();
               ops.slice(i, i + 350).forEach(op => {
@@ -1411,10 +1407,19 @@
               await batch.commit();
             }
 
+            // Delete duplicate parties via wrapped .doc(id).delete() so IndexedDB cache & cross-device sync_deletes stay in sync
+            await Promise.all(dupIds.map(did => AppDB.collections.parties.doc(did).delete()));
+
+            const updatedPrimary = { ...primary, name: mName, phone: mPhone, address: mAddr, openingBalance: mOpen, notes: mNotes };
             const dupIdSet = new Set(dupIds);
-            window.AppParties = (window.AppParties || [])
-              .filter(p => !dupIdSet.has(p.id))
-              .map(p => p.id === primary.id ? { ...p, name: mName, phone: mPhone, address: mAddr, openingBalance: mOpen, notes: mNotes } : p);
+            if (AppDB.partiesSync) {
+              dupIds.forEach(did => AppDB.partiesSync.removeLocal(did));
+              AppDB.partiesSync.upsertLocal(updatedPrimary);
+            } else {
+              window.AppParties = (window.AppParties || [])
+                .filter(p => !dupIdSet.has(p.id))
+                .map(p => p.id === primary.id ? updatedPrimary : p);
+            }
 
             (window.AppTxns || []).slice().forEach(t => {
               if (t && (t.partyId === primary.id || dupIdSet.has(t.partyId))) {
