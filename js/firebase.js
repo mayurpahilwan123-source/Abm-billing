@@ -14,14 +14,17 @@ const db = firebase.firestore();
 // CRITICAL: Wait for IndexedDB persistence to finish initializing BEFORE any Firestore query/listener.
 window.__fsCacheStatus = 'pending';
 window.__idbCacheStatus = 'pending';
+window.__idbLastError = '';
 window.__fsReadStats = {
   sessionReads: 0,
   partiesSource: 'pending',
   txnsSource: 'pending',
   itemsSource: 'pending',
+  dcLotsSource: 'pending',
   lastPartiesSyncMs: 0,
   lastTxnsSyncMs: 0,
-  lastItemsSyncMs: 0
+  lastItemsSyncMs: 0,
+  lastDcLotsSyncMs: 0
 };
 
 const persistenceReady = (function initPersistence() {
@@ -41,7 +44,7 @@ const persistenceReady = (function initPersistence() {
 
 // =========================================================
 // ZERO-DEPENDENCY INDEXEDDB BOOT CACHE (No 5MB localStorage limit!)
-// Stores parties (~3,500+ docs), live bills, and rate-list items locally
+// Stores parties (~3,500+ docs), live bills, DC lots, and rate-list items locally
 // so app opens / Recents reloads cost 0-10 Firestore reads instead of ~5,000.
 // =========================================================
 const IDB_NAME = 'plw_local_cache_v1';
@@ -49,6 +52,7 @@ const IDB_STORE = 'kv';
 const IDB_KEY_PARTIES = 'parties_v3';
 const IDB_KEY_TXNS = 'txns_v3';
 const IDB_KEY_ITEMS = 'items_v3';
+const IDB_KEY_DC_LOTS = 'dc_lots_v3';
 
 // Reclaim localStorage space from legacy v2 caches so logos/settings never hit 5MB QuotaExceededError
 try {
@@ -112,10 +116,26 @@ const _idb = (function () {
     return new Promise((resolve) => {
       try {
         const tx = idb.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(value, key);
+        const req = tx.objectStore(IDB_STORE).put(value, key);
+        req.onerror = () => {
+          const errName = (req.error && (req.error.name || req.error.message)) || 'put-error';
+          window.__idbLastError = `${key}: ${errName}`;
+          window.__idbCacheStatus = 'write-error:' + errName;
+          console.warn('[IDB] write failed for', key, req.error);
+        };
         tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-      } catch {
+        tx.onerror = () => {
+          const errName = (tx.error && (tx.error.name || tx.error.message)) || 'tx-error';
+          window.__idbLastError = `${key}: ${errName}`;
+          window.__idbCacheStatus = 'write-error:' + errName;
+          resolve(false);
+        };
+        tx.onabort = () => resolve(false);
+      } catch (e) {
+        const errName = (e && (e.name || e.message)) || 'exception';
+        window.__idbLastError = `${key}: ${errName}`;
+        window.__idbCacheStatus = 'write-error:' + errName;
+        console.warn('[IDB] exception writing', key, e);
         resolve(false);
       }
     });
@@ -157,31 +177,88 @@ function _docYmd(val) {
 }
 
 // Serialize/deserialize Firestore Timestamps safely for IndexedDB
+// Recursively converts Timestamps and strips/replaces Firestore FieldValue sentinels
+// (like serverTimestamp() / deleteField()) so IDBObjectStore.put() NEVER throws DataCloneError.
+function _isTimestampLike(v) {
+  if (!v || typeof v !== 'object') return false;
+  if (typeof v.toMillis === 'function') return true;
+  if (typeof v.seconds === 'number' && typeof v.nanoseconds === 'number') return true;
+  return false;
+}
+function _tsMillis(v) {
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  return v.seconds * 1000;
+}
+function _isPlainObject(v) {
+  if (!v || typeof v !== 'object') return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+function _isFieldValueSentinel(v) {
+  if (!v || typeof v !== 'object') return false;
+  if (v._methodName || (v._delegate && v._delegate._methodName)) return true;
+  if (typeof v.isEqual === 'function' && !_isTimestampLike(v)) return true;
+  return false;
+}
+function _serializeValue(v, keyName) {
+  if (v === null || v === undefined) return v;
+  const t = typeof v;
+  if (t === 'string' || t === 'number' || t === 'boolean') return v;
+  if (t === 'function' || t === 'symbol' || t === 'bigint') return undefined;
+  if (_isTimestampLike(v)) return { __tsMs: _tsMillis(v) };
+  if (v instanceof Date) return { __tsMs: v.getTime() };
+  if (Array.isArray(v)) return v.map((item) => _serializeValue(item, ''));
+  if (_isFieldValueSentinel(v)) {
+    const m = String(v._methodName || (v._delegate && v._delegate._methodName) || '');
+    if (m.toLowerCase().includes('servertimestamp') || /At$/.test(String(keyName || ''))) {
+      return { __tsMs: Date.now() };
+    }
+    return undefined;
+  }
+  if (!_isPlainObject(v)) return undefined;
+  const out = {};
+  for (const k in v) {
+    if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+    const sv = _serializeValue(v[k], k);
+    if (sv !== undefined) out[k] = sv;
+  }
+  return out;
+}
 function _serializeDoc(obj) {
   if (!obj || typeof obj !== 'object') return obj;
+  return _serializeValue(obj, '') || {};
+}
+function _deserializeValue(v) {
+  if (v === null || v === undefined || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(_deserializeValue);
+  if (typeof v.__tsMs === 'number' && Object.keys(v).length === 1) {
+    return firebase.firestore.Timestamp.fromMillis(v.__tsMs);
+  }
   const out = {};
-  for (const k in obj) {
-    const v = obj[k];
-    if (v && typeof v.toMillis === 'function') {
-      out[k] = { __tsMs: v.toMillis() };
-    } else if (v && typeof v.seconds === 'number' && typeof v.nanoseconds === 'number') {
-      out[k] = { __tsMs: v.seconds * 1000 };
-    } else {
-      out[k] = v;
-    }
+  for (const k in v) {
+    if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+    out[k] = _deserializeValue(v[k]);
   }
   return out;
 }
 function _deserializeDoc(obj) {
   if (!obj || typeof obj !== 'object') return obj;
+  return _deserializeValue(obj);
+}
+function _sanitizeLocalDoc(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
   const out = {};
   for (const k in obj) {
+    if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
     const v = obj[k];
-    if (v && typeof v === 'object' && typeof v.__tsMs === 'number') {
-      out[k] = firebase.firestore.Timestamp.fromMillis(v.__tsMs);
-    } else {
-      out[k] = v;
+    if (_isFieldValueSentinel(v)) {
+      const m = String(v._methodName || (v._delegate && v._delegate._methodName) || '');
+      if (m.toLowerCase().includes('servertimestamp') || /At$/.test(k)) {
+        out[k] = firebase.firestore.Timestamp.fromMillis(Date.now());
+      }
+      continue;
     }
+    out[k] = v;
   }
   return out;
 }
@@ -190,6 +267,7 @@ function _deserializeDoc(obj) {
 // ROLE-BASED SYNC GATE (Saves ~5,000 reads on Worker / Login Screen!)
 // Blocks heavy billing collections (parties, txns, items, dc_lots)
 // while on the Login screen or when logged in as 'Worker'.
+// Riders only need parties + txns (Tracker payments/search), NOT items or DC lots.
 // Automatically activates the moment an Owner / Staff / Rider logs in.
 // =========================================================
 function _getSavedSessionRole() {
@@ -206,6 +284,11 @@ function _getSavedSessionRole() {
 function _canSyncBillingData() {
   const role = _getSavedSessionRole();
   return Boolean(role && role !== 'Worker');
+}
+
+function _canSyncFullBilling() {
+  const role = _getSavedSessionRole();
+  return role === 'Owner' || role === 'Staff';
 }
 
 const _deferredSyncStarters = [];
@@ -353,6 +436,7 @@ const txnsSync = (function () {
       const items = Array.from(liveMap.values()).map(_serializeDoc);
       _idb.set(IDB_KEY_TXNS, {
         items,
+        fullSynced: true,
         lastSyncMs: lastSyncMs || Date.now()
       });
     }, 600);
@@ -382,10 +466,12 @@ const txnsSync = (function () {
     if (unsubCre) { try { unsubCre(); } catch {} unsubCre = null; }
     const sinceTs = firebase.firestore.Timestamp.fromMillis(Math.max(0, sinceMs - 60000));
 
+    // Single updatedAt delta listener (every create & update sets updatedAt, avoiding 2x reads on new bills)
     const handleSnap = (snap) => {
+      const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
       let changed = false;
       const changes = snap.docChanges();
-      if (changes.length) window.__fsReadStats.sessionReads += changes.length;
+      if (!fromCache && changes.length) window.__fsReadStats.sessionReads += changes.length;
       changes.forEach((chg) => {
         if (chg.type === 'removed') return;
         const docObj = { id: chg.doc.id, ...chg.doc.data() };
@@ -394,21 +480,21 @@ const txnsSync = (function () {
       });
       const nowMs = Date.now();
       if (changed) {
-        notify(true, nowMs);
-      } else {
+        notify(true, fromCache ? 0 : nowMs);
+      } else if (!fromCache) {
         lastSyncMs = nowMs;
         window.__fsReadStats.lastTxnsSyncMs = nowMs;
+        persistTxnsCache(nowMs);
       }
     };
 
     unsubUpd = txnsCol.where('updatedAt', '>', sinceTs).onSnapshot(handleSnap, (err) => emitError(err));
-    unsubCre = txnsCol.where('createdAt', '>', sinceTs).onSnapshot(handleSnap, () => {});
   }
 
   async function initialLoad(forceFull = false) {
     if (!forceFull) {
       const cached = await _idb.get(IDB_KEY_TXNS);
-      if (cached && Array.isArray(cached.items) && cached.items.length > 0 && Number(cached.lastSyncMs) > 0) {
+      if (cached && Array.isArray(cached.items) && (cached.items.length > 0 || cached.fullSynced) && Number(cached.lastSyncMs) > 0) {
         recentMap.clear();
         unpaidMap.clear();
         advanceMap.clear();
@@ -490,7 +576,7 @@ const txnsSync = (function () {
     },
     upsertLocal(docObj) {
       if (!docObj || !docObj.id) return;
-      placeDocInMaps(docObj);
+      placeDocInMaps(_sanitizeLocalDoc(docObj));
       notify(true);
     },
     removeLocal(docId) {
@@ -592,7 +678,8 @@ const txnsSync = (function () {
 })();
 
 // =========================================================
-// Centralized Smart Live Sync for billing_dc_lots (small collection)
+// ULTRA-LOW-READ INCREMENTAL DELTA SYNC for billing_dc_lots (IndexedDB!)
+// Replaces 2 overlapping full live onSnapshot listeners so app opens cost 0-2 reads.
 // =========================================================
 const dcLotsSync = (function () {
   const cutoffYmd = _daysAgoYmd(SYNC_WINDOW_DAYS);
@@ -606,13 +693,49 @@ const dcLotsSync = (function () {
   let recentMap = new Map();
   let pendingMap = new Map();
   const archiveMap = new Map();
+  let unsubDelta = null;
+  let saveTimer = null;
+  let lastSyncMs = 0;
 
-  function notify() {
+  function placeLotInMaps(lotObj) {
+    if (!lotObj || !lotObj.id) return;
+    const dStr = _docYmd(lotObj.date || lotObj.createdAt);
+    const isRecent = dStr && dStr >= cutoffYmd;
+    const st = String(lotObj.status || '').toUpperCase();
+    const isPending = st === 'SENT' || st === 'PARTIAL' || st === 'PENDING';
+    if (isRecent) recentMap.set(lotObj.id, lotObj);
+    else recentMap.delete(lotObj.id);
+    if (isPending) pendingMap.set(lotObj.id, lotObj);
+    else pendingMap.delete(lotObj.id);
+    if (allHistoryLoaded || (dStr && dStr < cutoffYmd && !isPending)) {
+      archiveMap.set(lotObj.id, lotObj);
+    }
+  }
+
+  function persistCache(syncMsOverride) {
+    if (syncMsOverride) lastSyncMs = syncMsOverride;
+    window.__fsReadStats.lastDcLotsSyncMs = lastSyncMs;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      const liveMap = new Map();
+      recentMap.forEach((v, k) => liveMap.set(k, v));
+      pendingMap.forEach((v, k) => liveMap.set(k, v));
+      const items = Array.from(liveMap.values()).map(_serializeDoc);
+      _idb.set(IDB_KEY_DC_LOTS, {
+        items,
+        fullSynced: true,
+        lastSyncMs: lastSyncMs || Date.now()
+      });
+    }, 500);
+  }
+
+  function notify(shouldPersist = false, syncMsOverride = 0) {
     const merged = new Map();
     archiveMap.forEach((v, k) => merged.set(k, v));
     recentMap.forEach((v, k) => merged.set(k, v));
     pendingMap.forEach((v, k) => merged.set(k, v));
     window.AppDcLots = Array.from(merged.values());
+    if (shouldPersist) persistCache(syncMsOverride);
     listeners.forEach(cb => {
       try { cb(window.AppDcLots); } catch {}
     });
@@ -624,24 +747,83 @@ const dcLotsSync = (function () {
     });
   }
 
+  function attachDeltaListener(sinceMs) {
+    if (unsubDelta) { try { unsubDelta(); } catch {} unsubDelta = null; }
+    const sinceTs = firebase.firestore.Timestamp.fromMillis(Math.max(0, sinceMs - 60000));
+    unsubDelta = dcLotsCol.where('updatedAt', '>', sinceTs).onSnapshot((snap) => {
+      const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
+      let changed = false;
+      const changes = snap.docChanges();
+      if (!fromCache && changes.length) window.__fsReadStats.sessionReads += changes.length;
+      changes.forEach((chg) => {
+        if (chg.type === 'removed') {
+          const id = chg.doc.id;
+          if (recentMap.delete(id) | pendingMap.delete(id) | archiveMap.delete(id)) changed = true;
+        } else {
+          placeLotInMaps({ id: chg.doc.id, ...chg.doc.data() });
+          changed = true;
+        }
+      });
+      const nowMs = Date.now();
+      if (changed) {
+        notify(true, fromCache ? 0 : nowMs);
+      } else if (!fromCache) {
+        lastSyncMs = nowMs;
+        window.__fsReadStats.lastDcLotsSyncMs = nowMs;
+        persistCache(nowMs);
+      }
+    }, (err) => emitError(err));
+  }
+
+  async function initialLoad(forceFull = false) {
+    if (!forceFull) {
+      const cached = await _idb.get(IDB_KEY_DC_LOTS);
+      if (cached && Array.isArray(cached.items) && (cached.items.length > 0 || cached.fullSynced) && Number(cached.lastSyncMs) > 0) {
+        recentMap.clear();
+        pendingMap.clear();
+        cached.items.forEach(raw => {
+          const lot = _deserializeDoc(raw);
+          if (lot && lot.id) placeLotInMaps(lot);
+        });
+        lastSyncMs = Number(cached.lastSyncMs);
+        window.__fsReadStats.dcLotsSource = 'idb-cache';
+        window.__fsReadStats.lastDcLotsSyncMs = lastSyncMs;
+        notify(false);
+        await persistenceReady;
+        attachDeltaListener(lastSyncMs);
+        return window.AppDcLots || [];
+      }
+    }
+
+    await persistenceReady;
+    try {
+      const [rSnap, pSnap] = await Promise.all([
+        dcLotsCol.where('date', '>=', cutoffYmd).get(),
+        dcLotsCol.where('status', 'in', ['SENT', 'PARTIAL', 'PENDING']).get()
+      ]);
+      window.__fsReadStats.sessionReads += rSnap.docs.length + pSnap.docs.length;
+      window.__fsReadStats.dcLotsSource = 'cloud-full';
+      recentMap = new Map(rSnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      pendingMap = new Map(pSnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      const nowMs = Date.now();
+      notify(true, nowMs);
+      attachDeltaListener(nowMs);
+    } catch (err) {
+      emitError(err);
+    }
+    return window.AppDcLots || [];
+  }
+
   let wantStart = false;
   function start() {
     wantStart = true;
     if (started) return;
-    if (!_canSyncBillingData()) return;
+    if (!_canSyncFullBilling()) {
+      window.__fsReadStats.dcLotsSource = 'skipped-role';
+      return;
+    }
     started = true;
-
-    persistenceReady.then(() => {
-      dcLotsCol.where('date', '>=', cutoffYmd).onSnapshot((snap) => {
-        recentMap = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
-        notify();
-      }, (err) => emitError(err));
-
-      dcLotsCol.where('status', 'in', ['SENT', 'PARTIAL', 'PENDING']).onSnapshot((snap) => {
-        pendingMap = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
-        notify();
-      }, (err) => emitError(err));
-    });
+    initialLoad(false);
   }
   _registerDeferredStarter(() => { if (wantStart && !started) start(); });
 
@@ -720,6 +902,14 @@ const dcLotsSync = (function () {
         loadingHistory = false;
       }
       return window.AppDcLots || [];
+    },
+    upsertLocal(lotObj) {
+      if (!lotObj || !lotObj.id) return;
+      placeLotInMaps(_sanitizeLocalDoc(lotObj));
+      notify(true);
+    },
+    async refresh(forceFull = false) {
+      return initialLoad(forceFull);
     }
   };
 })();
@@ -752,6 +942,7 @@ const partiesSync = (function () {
         const items = window.AppParties.map(_serializeDoc);
         _idb.set(IDB_KEY_PARTIES, {
           items,
+          fullSynced: true,
           lastSyncMs: lastSyncMs || Date.now()
         });
       }, 400);
@@ -765,9 +956,10 @@ const partiesSync = (function () {
     if (unsubDelta) { try { unsubDelta(); } catch {} unsubDelta = null; }
     const sinceTs = firebase.firestore.Timestamp.fromMillis(Math.max(0, sinceMs - 60000));
     unsubDelta = partiesCol.where('updatedAt', '>', sinceTs).onSnapshot((snap) => {
+      const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
       let changed = false;
       const changes = snap.docChanges();
-      if (changes.length) window.__fsReadStats.sessionReads += changes.length;
+      if (!fromCache && changes.length) window.__fsReadStats.sessionReads += changes.length;
       changes.forEach((chg) => {
         if (chg.type === 'removed') {
           if (partyMap.delete(chg.doc.id)) changed = true;
@@ -778,10 +970,19 @@ const partiesSync = (function () {
       });
       const nowMs = Date.now();
       if (changed) {
-        rebuildAndNotify(true, nowMs);
-      } else {
+        rebuildAndNotify(true, fromCache ? 0 : nowMs);
+      } else if (!fromCache) {
         lastSyncMs = nowMs;
         window.__fsReadStats.lastPartiesSyncMs = nowMs;
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          const items = window.AppParties.map(_serializeDoc);
+          _idb.set(IDB_KEY_PARTIES, {
+            items,
+            fullSynced: true,
+            lastSyncMs
+          });
+        }, 400);
       }
     }, (err) => {
       errorListeners.forEach(cb => {
@@ -793,7 +994,7 @@ const partiesSync = (function () {
   async function initialLoad(forceFull = false) {
     if (!forceFull) {
       const cached = await _idb.get(IDB_KEY_PARTIES);
-      if (cached && Array.isArray(cached.items) && cached.items.length > 0 && Number(cached.lastSyncMs) > 0) {
+      if (cached && Array.isArray(cached.items) && (cached.items.length > 0 || cached.fullSynced) && Number(cached.lastSyncMs) > 0) {
         partyMap.clear();
         cached.items.forEach(raw => {
           const p = _deserializeDoc(raw);
@@ -857,7 +1058,7 @@ const partiesSync = (function () {
     },
     upsertLocal(partyObj) {
       if (!partyObj || !partyObj.id) return;
-      partyMap.set(partyObj.id, partyObj);
+      partyMap.set(partyObj.id, _sanitizeLocalDoc(partyObj));
       rebuildAndNotify(true);
     },
     removeLocal(partyId) {
@@ -906,6 +1107,7 @@ const itemsSync = (function () {
         const items = window.AppItems.map(_serializeDoc);
         _idb.set(IDB_KEY_ITEMS, {
           items,
+          fullSynced: true,
           lastSyncMs: lastSyncMs || Date.now()
         });
       }, 400);
@@ -919,9 +1121,10 @@ const itemsSync = (function () {
     if (unsubDelta) { try { unsubDelta(); } catch {} unsubDelta = null; }
     const sinceTs = firebase.firestore.Timestamp.fromMillis(Math.max(0, sinceMs - 60000));
     unsubDelta = itemsCol.where('updatedAt', '>', sinceTs).onSnapshot((snap) => {
+      const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
       let changed = false;
       const changes = snap.docChanges();
-      if (changes.length) window.__fsReadStats.sessionReads += changes.length;
+      if (!fromCache && changes.length) window.__fsReadStats.sessionReads += changes.length;
       changes.forEach((chg) => {
         if (chg.type === 'removed') {
           if (itemMap.delete(chg.doc.id)) changed = true;
@@ -932,10 +1135,19 @@ const itemsSync = (function () {
       });
       const nowMs = Date.now();
       if (changed) {
-        rebuildAndNotify(true, nowMs);
-      } else {
+        rebuildAndNotify(true, fromCache ? 0 : nowMs);
+      } else if (!fromCache) {
         lastSyncMs = nowMs;
         window.__fsReadStats.lastItemsSyncMs = nowMs;
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          const items = window.AppItems.map(_serializeDoc);
+          _idb.set(IDB_KEY_ITEMS, {
+            items,
+            fullSynced: true,
+            lastSyncMs
+          });
+        }, 400);
       }
     }, (err) => {
       errorListeners.forEach(cb => {
@@ -947,7 +1159,7 @@ const itemsSync = (function () {
   async function initialLoad(forceFull = false) {
     if (!forceFull) {
       const cached = await _idb.get(IDB_KEY_ITEMS);
-      if (cached && Array.isArray(cached.items) && cached.items.length > 0 && Number(cached.lastSyncMs) > 0) {
+      if (cached && Array.isArray(cached.items) && (cached.items.length > 0 || cached.fullSynced) && Number(cached.lastSyncMs) > 0) {
         itemMap.clear();
         cached.items.forEach(raw => {
           const it = _deserializeDoc(raw);
@@ -985,7 +1197,7 @@ const itemsSync = (function () {
   function start() {
     wantStart = true;
     if (started) return;
-    if (!_canSyncBillingData()) {
+    if (!_canSyncFullBilling()) {
       window.__fsReadStats.itemsSource = 'skipped-role';
       return;
     }
@@ -1011,7 +1223,7 @@ const itemsSync = (function () {
     },
     upsertLocal(itemObj) {
       if (!itemObj || !itemObj.id) return;
-      itemMap.set(itemObj.id, itemObj);
+      itemMap.set(itemObj.id, _sanitizeLocalDoc(itemObj));
       rebuildAndNotify(true);
     },
     removeLocal(itemId) {
@@ -1041,6 +1253,7 @@ function _startDeleteLogSync() {
       if (entry.c === 'parties') partiesSync.removeLocal(entry.id);
       else if (entry.c === 'txns') txnsSync.removeLocal(entry.id);
       else if (entry.c === 'items') itemsSync.removeLocal(entry.id);
+      else if (entry.c === 'dcLots') dcLotsSync.removeLocal(entry.id);
     });
   });
 }
@@ -1068,7 +1281,7 @@ if (_canSyncBillingData()) _startDeleteLogSync();
   });
 })();
 
-// Wrap .doc(id).delete() on parties, txns, and items so local & cross-device caches stay in sync
+// Wrap .doc(id).delete() on parties, txns, items, and dcLots so local & cross-device caches stay in sync
 function _wrapColDelete(col, colKey, syncObj) {
   const origDoc = col.doc.bind(col);
   col.doc = function (id) {
@@ -1086,6 +1299,7 @@ function _wrapColDelete(col, colKey, syncObj) {
 _wrapColDelete(partiesCol, 'parties', partiesSync);
 _wrapColDelete(txnsCol, 'txns', txnsSync);
 _wrapColDelete(itemsCol, 'items', itemsSync);
+_wrapColDelete(dcLotsCol, 'dcLots', dcLotsSync);
 
 async function forceFullResync() {
   if (!navigator.onLine) {
@@ -1095,12 +1309,14 @@ async function forceFullResync() {
   await Promise.all([
     _idb.del(IDB_KEY_PARTIES),
     _idb.del(IDB_KEY_TXNS),
-    _idb.del(IDB_KEY_ITEMS)
+    _idb.del(IDB_KEY_ITEMS),
+    _idb.del(IDB_KEY_DC_LOTS)
   ]);
   await Promise.all([
     partiesSync.refresh(true),
     txnsSync.refresh(true),
-    itemsSync.refresh(true)
+    itemsSync.refresh(true),
+    dcLotsSync.refresh(true)
   ]);
   return true;
 }
@@ -1382,7 +1598,7 @@ window.AppCustomerDB = {
     }
     if (!this._claimUnsub && customerDb) {
       const startClaims = () => {
-        if (this._claimUnsub || !_canSyncBillingData()) return;
+        if (this._claimUnsub || !_canSyncFullBilling()) return;
         this._claimUnsub = customerDb.collection('customer_orders')
           .where('paymentClaimed', '==', true)
           .onSnapshot((snap) => {
@@ -1392,7 +1608,7 @@ window.AppCustomerDB = {
             this._claimListeners.forEach(fn => { try { fn(window.AppPaymentClaims); } catch {} });
           }, () => {});
       };
-      if (_canSyncBillingData()) persistenceReady.then(startClaims);
+      if (_canSyncFullBilling()) persistenceReady.then(startClaims);
       else _registerDeferredStarter(() => persistenceReady.then(startClaims));
     }
     return () => this._claimListeners.delete(cb);

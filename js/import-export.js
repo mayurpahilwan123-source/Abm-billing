@@ -2503,17 +2503,33 @@
     if (progEl) progEl.textContent = 'Reading latest cloud data...';
 
     try {
-      const [txnsSnap, partiesSnap, itemsSnap, dcSnap, metaSnap] = await Promise.all([
-        AppDB.collections.txns.get(),
-        AppDB.collections.parties.get(),
-        AppDB.collections.items.get(),
-        AppDB.db.collection('billing_dc_lots').get().catch(() => ({ docs: [] })),
-        AppDB.collections.meta.get().catch(() => ({ docs: [] }))
-      ]);
-
       const useRange = bkState.preset !== 'ALL' && (bkState.from || bkState.to);
       const fromYmd = bkState.from || '0000-01-01';
       const toYmdStr = bkState.to || '9999-12-31';
+
+      let txnsQuery = AppDB.collections.txns;
+      let dcQuery = AppDB.db.collection('billing_dc_lots');
+      if (useRange && bkState.from && bkState.to) {
+        txnsQuery = txnsQuery.where('date', '>=', fromYmd).where('date', '<=', toYmdStr);
+        dcQuery = dcQuery.where('date', '>=', fromYmd).where('date', '<=', toYmdStr);
+      } else if (useRange && bkState.from) {
+        txnsQuery = txnsQuery.where('date', '>=', fromYmd);
+        dcQuery = dcQuery.where('date', '>=', fromYmd);
+      } else if (useRange && bkState.to) {
+        txnsQuery = txnsQuery.where('date', '<=', toYmdStr);
+        dcQuery = dcQuery.where('date', '<=', toYmdStr);
+      }
+
+      const useCachedParties = Boolean(AppDB.partiesSync && AppDB.partiesSync.isLoaded() && Array.isArray(window.AppParties));
+      const useCachedItems = Boolean(AppDB.itemsSync && AppDB.itemsSync.isLoaded() && Array.isArray(window.AppItems));
+
+      const [txnsSnap, partiesSnap, itemsSnap, dcSnap, metaSnap] = await Promise.all([
+        txnsQuery.get(),
+        useCachedParties ? Promise.resolve(null) : AppDB.collections.parties.get(),
+        useCachedItems ? Promise.resolve(null) : AppDB.collections.items.get(),
+        dcQuery.get().catch(() => ({ docs: [] })),
+        AppDB.collections.meta.get().catch(() => ({ docs: [] }))
+      ]);
 
       const inRange = (d) => {
         if (!useRange) return true;
@@ -2534,8 +2550,12 @@
         if (inRange(data)) dcLots.push({ id: doc.id, data: serializeForBackup(data) });
       });
 
-      const parties = partiesSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
-      const items = itemsSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
+      const parties = useCachedParties
+        ? window.AppParties.map(p => ({ id: p.id, data: serializeForBackup(p) }))
+        : partiesSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
+      const items = useCachedItems
+        ? window.AppItems.map(it => ({ id: it.id, data: serializeForBackup(it) }))
+        : itemsSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
       const meta = metaSnap.docs.map(doc => ({ id: doc.id, data: serializeForBackup(doc.data() || {}) }));
 
       const exportedAt = new Date().toISOString();

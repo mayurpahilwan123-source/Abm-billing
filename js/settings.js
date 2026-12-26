@@ -1592,12 +1592,14 @@
       if (!diagEl) return;
       const rs = window.__fsReadStats || {};
       const fmtT = (ms) => ms ? new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Not yet';
+      const lastErr = window.__idbLastError ? `<div style="color:#BE123C;font-weight:600;"><strong>Cache Write Error:</strong> ${esc(window.__idbLastError)}</div>` : '';
       diagEl.innerHTML = [
         `<div><strong>Firestore Cache:</strong> ${esc(window.__fsCacheStatus || 'unknown')} &nbsp;|&nbsp; <strong>IndexedDB:</strong> ${esc(window.__idbCacheStatus || 'unknown')}</div>`,
-        `<div><strong>Cached Locally:</strong> ${(window.AppParties || []).length} Customers • ${(window.AppTxns || []).length} Bills • ${(window.AppItems || []).length} Items</div>`,
-        `<div><strong>Boot Sources:</strong> Parties (${esc(rs.partiesSource || '-')}), Bills (${esc(rs.txnsSource || '-')}), Items (${esc(rs.itemsSource || '-')})</div>`,
-        `<div><strong>Session Docs Read:</strong> ${Number(rs.sessionReads || 0)} &nbsp;|&nbsp; <strong>Last Sync:</strong> ${fmtT(Math.max(rs.lastPartiesSyncMs || 0, rs.lastTxnsSyncMs || 0))}</div>`
-      ].join('');
+        `<div><strong>Cached Locally:</strong> ${(window.AppParties || []).length} Customers • ${(window.AppTxns || []).length} Bills • ${(window.AppItems || []).length} Items • ${(window.AppDcLots || []).length} DC Lots</div>`,
+        `<div><strong>Boot Sources:</strong> Parties (${esc(rs.partiesSource || '-')}), Bills (${esc(rs.txnsSource || '-')}), Items (${esc(rs.itemsSource || '-')}), DC (${esc(rs.dcLotsSource || '-')})</div>`,
+        `<div><strong>Session Docs Read:</strong> ${Number(rs.sessionReads || 0)} &nbsp;|&nbsp; <strong>Last Sync:</strong> ${fmtT(Math.max(rs.lastPartiesSyncMs || 0, rs.lastTxnsSyncMs || 0, rs.lastDcLotsSyncMs || 0))}</div>`,
+        lastErr
+      ].filter(Boolean).join('');
     };
     renderCacheDiag();
     const resyncBtn = host.querySelector('#st-force-resync');
