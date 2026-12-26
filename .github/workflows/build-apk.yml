@@ -202,12 +202,12 @@ jobs:
       - name: Generate App Icons & Splash Screen
         run: |
           if [ -f assets/icon.png ]; then
-            if ! python3 - << 'PYEOF'
-          import math, sys
-          try:
-              from PIL import Image, ImageChops
-          except ImportError:
-              sys.exit(2)
+            npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
+
+            # Directly overwrite Android mipmap icons after capacitor-assets so it NEVER double-shrinks the foreground
+            python3 - << 'PYEOF'
+          import glob, os
+          from PIL import Image, ImageChops
 
           im = Image.open('assets/icon.png').convert('RGBA')
           white = Image.new('RGBA', im.size, (255, 255, 255, 255))
@@ -218,43 +218,27 @@ jobs:
           cropped = flat.crop(bbox) if bbox else flat
           cw, ch = cropped.size
 
-          # Legacy / square icon & splash: fill 90% of 1024x1024 canvas
-          s_only = 920.0 / max(cw, ch)
-          ow, oh = int(round(cw * s_only)), int(round(ch * s_only))
-          only_img = Image.new('RGB', (1024, 1024), (255, 255, 255))
-          only_img.paste(cropped.resize((ow, oh), Image.LANCZOS), ((1024 - ow) // 2, (1024 - oh) // 2))
-          only_img.save('assets/icon-only.png', 'PNG')
+          def make_centered(size_px, fill_ratio):
+              target = max(1, int(round(size_px * fill_ratio)))
+              sc = target / float(max(cw, ch))
+              nw, nh = max(1, int(round(cw * sc))), max(1, int(round(ch * sc)))
+              canvas = Image.new('RGB', (size_px, size_px), (255, 255, 255))
+              canvas.paste(cropped.resize((nw, nh), Image.LANCZOS), ((size_px - nw) // 2, (size_px - nh) // 2))
+              return canvas
 
-          # Adaptive foreground (108dp canvas, 72dp = 682px visible circle): fit max radius inside 328px so nothing clips in circle OR square
-          cdiff = ImageChops.difference(cropped, Image.new('RGB', cropped.size, (255, 255, 255))).convert('L')
-          px = cdiff.load()
-          cx, cy = cw / 2.0, ch / 2.0
-          max_r = 0.0
-          for y in range(ch):
-              for x in range(cw):
-                  if px[x, y] > 14:
-                      d = math.hypot(x - cx, y - cy)
-                      if d > max_r:
-                          max_r = d
-          s_fg = (328.0 / max_r) if max_r > 0 else (680.0 / max(cw, ch))
-          fw, fh = int(round(cw * s_fg)), int(round(ch * s_fg))
-          if max(fw, fh) > 740:
-              clamp = 740.0 / max(fw, fh)
-              fw, fh = int(round(fw * clamp)), int(round(fh * clamp))
-          fg_img = Image.new('RGB', (1024, 1024), (255, 255, 255))
-          fg_img.paste(cropped.resize((fw, fh), Image.LANCZOS), ((1024 - fw) // 2, (1024 - fh) // 2))
-          fg_img.save('assets/icon-foreground.png', 'PNG')
-          print(f'Icon sizes -> icon-only: {ow}x{oh}, icon-foreground: {fw}x{fh}')
+          res_dir = 'android/app/src/main/res'
+          for path in glob.glob(os.path.join(res_dir, 'mipmap-*', 'ic_launcher_foreground.png')):
+              sz = Image.open(path).size[0]
+              # 108dp adaptive canvas -> 72dp visible mask (66.7%). 64% fill = ~92-95% of visible rounded-square icon!
+              make_centered(sz, 0.64).save(path, 'PNG')
+              print(f'Updated foreground {path} ({sz}x{sz})')
+
+          for name in ('ic_launcher.png', 'ic_launcher_round.png'):
+              for path in glob.glob(os.path.join(res_dir, 'mipmap-*', name)):
+                  sz = Image.open(path).size[0]
+                  make_centered(sz, 0.90).save(path, 'PNG')
+                  print(f'Updated legacy {path} ({sz}x{sz})')
           PYEOF
-            then
-              if ! command -v convert >/dev/null 2>&1; then
-                sudo apt-get update && sudo apt-get install -y imagemagick
-              fi
-              convert assets/icon.png -fuzz 5% -trim +repage -resize 920x920 -background '#FFFFFF' -gravity center -extent 1024x1024 assets/icon-only.png
-              convert assets/icon.png -fuzz 5% -trim +repage -resize 660x660 -background '#FFFFFF' -gravity center -extent 1024x1024 assets/icon-foreground.png
-            fi
-
-            npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
           fi
 
       - name: Auto-Increment Android versionCode & versionName
