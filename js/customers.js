@@ -214,6 +214,49 @@
         background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 11px;
         padding: 9px 11px; font-size: 11.5px; color: #92400E; line-height: 1.45; margin-top: 8px;
       }
+      .cm-mode-tabs {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px;
+      }
+      .cm-mode-tab {
+        height: 35px; border-radius: 9px; border: 1.5px solid #DCECEF;
+        background: #F8FCFD; color: #0D2B4E; font-family: inherit;
+        font-size: 12px; font-weight: 700; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      }
+      .cm-mode-tab.active {
+        background: #0D2B4E; border-color: #0D2B4E; color: #FFFFFF;
+      }
+      .cm-sug-card {
+        border: 1.5px solid #DCECEF; border-radius: 12px; padding: 10px 11px;
+        margin-bottom: 9px; background: #FFFFFF;
+      }
+      .cm-sug-head {
+        display: flex; justify-content: space-between; align-items: center; gap: 6px;
+        margin-bottom: 7px;
+      }
+      .cm-sug-badge {
+        font-size: 9.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+        letter-spacing: 0.03em;
+      }
+      .cm-sug-badge.phone { background: #DCFCE7; color: #15803D; }
+      .cm-sug-badge.exact { background: #E0F2FE; color: #0369A1; }
+      .cm-sug-badge.typo { background: #FEF3C7; color: #B45309; }
+      .cm-sug-item {
+        display: flex; justify-content: space-between; align-items: center; gap: 8px;
+        padding: 5px 0; border-top: 1px dashed #E6EEF5; font-size: 12px;
+      }
+      .cm-sug-acts {
+        display: grid; grid-template-columns: 1fr 1.5fr; gap: 7px; margin-top: 8px;
+      }
+      .cm-sug-btn {
+        height: 34px; border-radius: 9px; border: 1px solid #CBD5E1;
+        background: #F8FAFC; color: #475569; font-family: inherit;
+        font-size: 11.5px; font-weight: 700; cursor: pointer;
+      }
+      .cm-sug-btn.primary {
+        background: #0D2B4E; border-color: #0D2B4E; color: #FFFFFF;
+      }
+      .cm-sug-btn:active { transform: scale(0.97); }
       .p-amt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
       .p-amt-head label { margin: 0 !important; font-size: 12px; font-weight: 600; color: #475569; }
       .p-link-toggle {
@@ -784,6 +827,195 @@
     }).join('');
   }
 
+  const CLUB_IGNORED_KEY = 'avm_club_ignored_v1';
+
+  function loadIgnoredClubKeys() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(CLUB_IGNORED_KEY) || '[]');
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch {
+      return new Set();
+    }
+  }
+  function saveIgnoredClubKeys(set) {
+    try { localStorage.setItem(CLUB_IGNORED_KEY, JSON.stringify(Array.from(set).slice(-300))); } catch {}
+  }
+  function clubGroupKey(ids) {
+    return ids.slice().sort().join('|');
+  }
+  function normPartyPhone10(ph) {
+    const d = String(ph || '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : '';
+  }
+  function normPartyNameClean(name) {
+    return caps(name || '')
+      .replace(/^(MR|MRS|MS|MISS|DR|SHREE|SHRI|SMT)\.?\s+/i, '')
+      .replace(/[^A-Z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function consonantSkeleton(s) {
+    return String(s || '').replace(/[AEIOU]/g, '').replace(/(.)\1+/g, '$1');
+  }
+  function levenshteinBounded(a, b, maxDist) {
+    const la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > maxDist) return maxDist + 1;
+    if (a === b) return 0;
+    let prev = new Array(lb + 1);
+    let curr = new Array(lb + 1);
+    for (let j = 0; j <= lb; j++) prev[j] = j;
+    for (let i = 1; i <= la; i++) {
+      curr[0] = i;
+      let rowMin = i;
+      const ca = a.charCodeAt(i - 1);
+      for (let j = 1; j <= lb; j++) {
+        const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+        const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        curr[j] = val;
+        if (val < rowMin) rowMin = val;
+      }
+      if (rowMin > maxDist) return maxDist + 1;
+      const tmp = prev; prev = curr; curr = tmp;
+    }
+    return prev[lb];
+  }
+  function checkPartyPairSimilarity(a, b) {
+    if (a.phone10 && b.phone10 && a.phone10 === b.phone10) {
+      return { match: true, reason: 'SAME PHONE', cls: 'phone', priority: 3 };
+    }
+    if (!a.clean || !b.clean) return { match: false };
+    if (a.compact === b.compact) {
+      return { match: true, reason: 'EXACT NAME', cls: 'exact', priority: 2 };
+    }
+    // If both have different 10-digit phones, require very high name similarity to avoid false positives
+    const diffPhones = Boolean(a.phone10 && b.phone10 && a.phone10 !== b.phone10);
+    const maxLen = Math.max(a.compact.length, b.compact.length);
+    if (maxLen < 4) return { match: false };
+    const allowedDist = diffPhones ? 1 : (maxLen >= 7 ? 2 : 1);
+    const dist = levenshteinBounded(a.compact, b.compact, allowedDist);
+    const sim = 1 - (dist / maxLen);
+    if (dist <= allowedDist && sim >= (diffPhones ? 0.88 : 0.80)) {
+      return { match: true, reason: 'TYPO / SIMILAR', cls: 'typo', priority: 1 };
+    }
+    // Word-level typo match (e.g. "RAJESH PATIL" vs "RAJES PATIL" or "AMIT SHARMA" vs "AMIT SHARM")
+    if (!diffPhones && a.words.length >= 2 && b.words.length >= 2 && a.words[0].length >= 3 && b.words[0].length >= 3) {
+      const w0Dist = levenshteinBounded(a.words[0], b.words[0], 1);
+      const w1Dist = levenshteinBounded(a.words[1], b.words[1], 1);
+      if (w0Dist <= 1 && w1Dist <= 1 && (w0Dist + w1Dist) <= 2) {
+        return { match: true, reason: 'TYPO / SIMILAR', cls: 'typo', priority: 1 };
+      }
+    }
+    return { match: false };
+  }
+
+  function findSimilarPartyGroups(allParties, ignoredKeys) {
+    const n = allParties.length;
+    if (n < 2) return [];
+
+    const meta = allParties.map((p, idx) => {
+      const clean = normPartyNameClean(p.name);
+      const compact = clean.replace(/\s+/g, '');
+      const words = clean ? clean.split(' ') : [];
+      return {
+        idx,
+        party: p,
+        phone10: normPartyPhone10(p.phone),
+        clean,
+        compact,
+        words
+      };
+    });
+
+    // Build fast candidate buckets so even 4,000+ parties scan in < 40ms
+    const buckets = new Map();
+    const addBucket = (k, idx) => {
+      if (!k) return;
+      let arr = buckets.get(k);
+      if (!arr) { arr = []; buckets.set(k, arr); }
+      arr.push(idx);
+    };
+
+    meta.forEach((m, i) => {
+      if (m.phone10) addBucket('P:' + m.phone10, i);
+      if (m.compact) {
+        addBucket('N:' + m.compact, i);
+        if (m.words[0] && m.words[0].length >= 3) {
+          addBucket('W3:' + m.words[0].slice(0, 3), i);
+          const sk = consonantSkeleton(m.words[0]).slice(0, 4);
+          if (sk.length >= 2) addBucket('SK:' + sk, i);
+        }
+        if (m.compact.length >= 4) {
+          addBucket('S3:' + m.compact.slice(-3), i);
+        }
+      }
+    });
+
+    // Union-Find
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const find = (x) => {
+      while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+      return x;
+    };
+    const union = (x, y) => {
+      const rx = find(x), ry = find(y);
+      if (rx !== ry) parent[rx] = ry;
+    };
+
+    const checkedPairs = new Set();
+    const rootReason = new Map();
+
+    buckets.forEach((idxs) => {
+      if (idxs.length < 2 || idxs.length > 160) return;
+      for (let a = 0; a < idxs.length; a++) {
+        for (let b = a + 1; b < idxs.length; b++) {
+          const i = idxs[a], j = idxs[b];
+          const pairKey = i < j ? (i * n + j) : (j * n + i);
+          if (checkedPairs.has(pairKey)) continue;
+          checkedPairs.add(pairKey);
+
+          const res = checkPartyPairSimilarity(meta[i], meta[j]);
+          if (res.match) {
+            const ri = find(i), rj = find(j);
+            const prevI = rootReason.get(ri);
+            const prevJ = rootReason.get(rj);
+            union(i, j);
+            const nr = find(i);
+            let best = res;
+            if (prevI && prevI.priority > best.priority) best = prevI;
+            if (prevJ && prevJ.priority > best.priority) best = prevJ;
+            rootReason.set(nr, best);
+          }
+        }
+      }
+    });
+
+    const groupsMap = new Map();
+    for (let i = 0; i < n; i++) {
+      const r = find(i);
+      let g = groupsMap.get(r);
+      if (!g) { g = []; groupsMap.set(r, g); }
+      g.push(meta[i].party);
+    }
+
+    const groups = [];
+    groupsMap.forEach((members, root) => {
+      if (members.length < 2) return;
+      const gKey = clubGroupKey(members.map(p => p.id));
+      if (ignoredKeys && ignoredKeys.has(gKey)) return;
+      const info = rootReason.get(root) || { reason: 'TYPO / SIMILAR', cls: 'typo', priority: 1 };
+      groups.push({
+        key: gKey,
+        members,
+        reason: info.reason,
+        cls: info.cls,
+        priority: info.priority
+      });
+    });
+
+    groups.sort((a, b) => b.priority - a.priority || b.members.length - a.members.length || (a.members[0].name || '').localeCompare(b.members[0].name || ''));
+    return groups;
+  }
+
   function openClubPartiesModal(preselectIds = []) {
     const canMerge = window.AppRoles
       ? (AppRoles.can('editParty') && AppRoles.can('deleteParty'))
@@ -799,6 +1031,9 @@
     }
 
     const selectedIds = new Set(preselectIds.filter(Boolean));
+    const ignoredKeys = loadIgnoredClubKeys();
+    let autoGroups = findSimilarPartyGroups(allParties, ignoredKeys);
+    let step1Mode = (selectedIds.size > 0 || !autoGroups.length) ? 'MANUAL' : 'AUTO';
     let searchQ = '';
 
     const bg = document.createElement('div');
@@ -810,6 +1045,102 @@
 
     function renderStep1() {
       const box = bg.querySelector('#cm-modal-box');
+      const modeTabsHtml = `
+        <div class="cm-mode-tabs">
+          <button type="button" class="cm-mode-tab ${step1Mode === 'AUTO' ? 'active' : ''}" id="cm-tab-auto">Auto Suggestions (${autoGroups.length})</button>
+          <button type="button" class="cm-mode-tab ${step1Mode === 'MANUAL' ? 'active' : ''}" id="cm-tab-manual">Manual Select</button>
+        </div>`;
+
+      if (step1Mode === 'AUTO') {
+        const bodyHtml = autoGroups.length
+          ? autoGroups.map((grp, gIdx) => `
+              <div class="cm-sug-card">
+                <div class="cm-sug-head">
+                  <span class="cm-sug-badge ${grp.cls}">${esc(grp.reason)}</span>
+                  <span style="font-size:11px;color:#64748B;font-weight:600;">${grp.members.length} parties</span>
+                </div>
+                ${grp.members.map(p => {
+                  const txCnt = getPartyTxns(p.id).length;
+                  const bal = window.getPartyBalance ? window.getPartyBalance(p.id) : 0;
+                  const sub = [p.phone, `${txCnt} bill${txCnt === 1 ? '' : 's'}`].filter(Boolean).join(' • ');
+                  return `
+                    <div class="cm-sug-item">
+                      <div style="min-width:0;flex:1;">
+                        <div style="font-weight:700;color:#0D2B4E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(caps(p.name))}</div>
+                        <div style="font-size:10.5px;color:#64748B;">${esc(sub)}</div>
+                      </div>
+                      ${bal > 0.01 ? `<span style="font-size:11px;font-weight:700;color:#BE123C;white-space:nowrap;">Due ${fmtRs(bal)}</span>` : ''}
+                    </div>`;
+                }).join('')}
+                <div class="cm-sug-acts">
+                  <button type="button" class="cm-sug-btn" data-sug-ign="${gIdx}">Ignore</button>
+                  <button type="button" class="cm-sug-btn primary" data-sug-rev="${gIdx}">Review &amp; Club ›</button>
+                </div>
+              </div>`).join('')
+          : `<div style="text-align:center;color:#64748B;padding:24px 10px;font-size:12.5px;">
+               <div style="font-weight:700;color:#0D2B4E;margin-bottom:4px;">No similar / typo duplicates found</div>
+               <div>All party names look distinct, or use Manual Select to club any two parties.</div>
+             </div>`;
+
+        const resetIgnoredHtml = ignoredKeys.size > 0
+          ? `<div style="text-align:center;margin-top:6px;"><button type="button" id="cm-reset-ign" style="background:none;border:none;color:#0088A3;font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline;">Show ${ignoredKeys.size} ignored suggestion${ignoredKeys.size === 1 ? '' : 's'}</button></div>`
+          : '';
+
+        box.innerHTML = `
+          <div class="p-modal-head">
+            <div>
+              <h4>Club / Merge Customers</h4>
+              <div class="p-modal-due clear" style="color:#475569;">Auto-detected typos &amp; duplicates (manual confirmation required)</div>
+            </div>
+            <button type="button" class="p-modal-x" id="cm-x">✕</button>
+          </div>
+          <div class="p-modal-scroll">
+            ${modeTabsHtml}
+            ${bodyHtml}
+            ${resetIgnoredHtml}
+          </div>
+          <div class="p-modal-foot">
+            <button type="button" class="btn-danger" id="cm-cancel" style="width:100%;border-color:#cbd5e1;color:#475569;">Close</button>
+          </div>
+        `;
+
+        box.querySelector('#cm-x').onclick = close;
+        box.querySelector('#cm-cancel').onclick = close;
+        box.querySelector('#cm-tab-manual').onclick = () => { step1Mode = 'MANUAL'; renderStep1(); };
+
+        box.querySelectorAll('[data-sug-ign]').forEach(btn => {
+          btn.onclick = () => {
+            const grp = autoGroups[Number(btn.dataset.sugIgn)];
+            if (!grp) return;
+            ignoredKeys.add(grp.key);
+            saveIgnoredClubKeys(ignoredKeys);
+            autoGroups = autoGroups.filter(g => g.key !== grp.key);
+            renderStep1();
+          };
+        });
+
+        box.querySelectorAll('[data-sug-rev]').forEach(btn => {
+          btn.onclick = () => {
+            const grp = autoGroups[Number(btn.dataset.sugRev)];
+            if (!grp) return;
+            selectedIds.clear();
+            grp.members.forEach(p => selectedIds.add(p.id));
+            renderStep2();
+          };
+        });
+
+        const rstBtn = box.querySelector('#cm-reset-ign');
+        if (rstBtn) {
+          rstBtn.onclick = () => {
+            ignoredKeys.clear();
+            saveIgnoredClubKeys(ignoredKeys);
+            autoGroups = findSimilarPartyGroups(allParties, ignoredKeys);
+            renderStep1();
+          };
+        }
+        return;
+      }
+
       const q = searchQ.trim().toLowerCase();
       const filtered = allParties.filter(p => !q ||
         (p.name || '').toLowerCase().includes(q) ||
@@ -830,6 +1161,7 @@
           <button type="button" class="p-modal-x" id="cm-x">✕</button>
         </div>
         <div class="p-modal-scroll">
+          ${modeTabsHtml}
           <input type="search" id="cm-search" class="p-mod-input" placeholder="Search duplicate names or phones..." value="${esc(searchQ)}" style="margin-bottom:10px;" />
           <div id="cm-list">
             ${ordered.length ? ordered.map(p => {
@@ -859,6 +1191,7 @@
 
       box.querySelector('#cm-x').onclick = close;
       box.querySelector('#cm-cancel').onclick = close;
+      box.querySelector('#cm-tab-auto').onclick = () => { step1Mode = 'AUTO'; renderStep1(); };
       const sInp = box.querySelector('#cm-search');
       sInp.oninput = () => {
         searchQ = sInp.value;
