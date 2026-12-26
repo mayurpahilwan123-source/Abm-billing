@@ -78,7 +78,13 @@
       if (typeof t.createdAt.toMillis === 'function') return t.createdAt.toMillis();
       if (typeof t.createdAt.seconds === 'number') return t.createdAt.seconds * 1000;
     }
+    if (t && typeof t.localCreatedMs === 'number' && t.localCreatedMs > 0) return t.localCreatedMs;
     return 0;
+  }
+  function sortTokNum(t) {
+    if (!t || t.type === 'PAYMENT') return 0;
+    const m = String(t.tokenNo || '').trim().match(/(\d+)$/);
+    return m ? (parseInt(m[1], 10) || 0) : 0;
   }
   function canViewReports() {
     if (window.AppRoles && typeof AppRoles.can === 'function') return AppRoles.can('viewReports');
@@ -580,6 +586,9 @@
         }
       }
       if (a.ymd !== b.ymd) return b.ymd.localeCompare(a.ymd);
+      const ta = sortTokNum(a);
+      const tb = sortTokNum(b);
+      if (ta && tb && ta !== tb) return tb - ta;
       return tsMs(b) - tsMs(a);
     });
 
@@ -752,6 +761,9 @@
 
     entries.sort((a, b) => {
       if (a.ymd !== b.ymd) return a.ymd.localeCompare(b.ymd);
+      const ta = sortTokNum(a);
+      const tb = sortTokNum(b);
+      if (ta && tb && ta !== tb) return ta - tb;
       return tsMs(a) - tsMs(b);
     });
 

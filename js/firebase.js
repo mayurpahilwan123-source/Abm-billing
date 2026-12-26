@@ -429,14 +429,18 @@ const txnsSync = (function () {
     window.__fsReadStats.lastTxnsSyncMs = lastSyncMs;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      const liveMap = new Map();
-      advanceMap.forEach((v, k) => liveMap.set(k, v));
-      recentMap.forEach((v, k) => liveMap.set(k, v));
-      unpaidMap.forEach((v, k) => liveMap.set(k, v));
-      const items = Array.from(liveMap.values()).map(_serializeDoc);
+      const allMap = new Map();
+      archiveMap.forEach((v, k) => allMap.set(k, v));
+      advanceMap.forEach((v, k) => allMap.set(k, v));
+      recentMap.forEach((v, k) => allMap.set(k, v));
+      unpaidMap.forEach((v, k) => allMap.set(k, v));
+      const items = Array.from(allMap.values()).map(_serializeDoc);
       _idb.set(IDB_KEY_TXNS, {
         items,
         fullSynced: true,
+        allHistoryLoaded,
+        loadedFromYmd,
+        loadedParties: Array.from(loadedParties),
         lastSyncMs: lastSyncMs || Date.now()
       });
     }, 600);
@@ -498,13 +502,29 @@ const txnsSync = (function () {
         recentMap.clear();
         unpaidMap.clear();
         advanceMap.clear();
+        archiveMap.clear();
+        if (cached.allHistoryLoaded) {
+          allHistoryLoaded = true;
+          loadedFromYmd = '0000-01-01';
+        } else if (cached.loadedFromYmd && cached.loadedFromYmd < loadedFromYmd) {
+          loadedFromYmd = cached.loadedFromYmd;
+        }
+        if (Array.isArray(cached.loadedParties)) {
+          cached.loadedParties.forEach(pid => { if (pid) loadedParties.add(pid); });
+        }
         cached.items.forEach(raw => {
           const docObj = _deserializeDoc(raw);
           if (!docObj || !docObj.id) return;
           const dStr = _docYmd(docObj.date || docObj.createdAt);
-          if (dStr && dStr >= cutoffYmd) recentMap.set(docObj.id, docObj);
-          if (docObj.status === 'UNPAID' || docObj.status === 'PARTIAL') unpaidMap.set(docObj.id, docObj);
-          if (docObj.type === 'PAYMENT' && Number(docObj.unlinkedAmount || 0) > 0.01) advanceMap.set(docObj.id, docObj);
+          const isRecent = Boolean(dStr && dStr >= cutoffYmd);
+          const isUnpaid = docObj.status === 'UNPAID' || docObj.status === 'PARTIAL';
+          const isAdv = docObj.type === 'PAYMENT' && Number(docObj.unlinkedAmount || 0) > 0.01;
+          if (isRecent) recentMap.set(docObj.id, docObj);
+          if (isUnpaid) unpaidMap.set(docObj.id, docObj);
+          if (isAdv) advanceMap.set(docObj.id, docObj);
+          if (allHistoryLoaded || (!isRecent && !isUnpaid && !isAdv)) {
+            archiveMap.set(docObj.id, docObj);
+          }
         });
         lastSyncMs = Number(cached.lastSyncMs);
         window.__fsReadStats.txnsSource = 'idb-cache';
@@ -614,7 +634,7 @@ const txnsSync = (function () {
           archiveMap.set(d.id, { id: d.id, ...d.data() });
         });
         loadedParties.add(partyId);
-        notify(false);
+        notify(true);
       } catch {}
       finally { loadingHistory = false; }
       return window.AppTxns || [];
@@ -642,7 +662,7 @@ const txnsSync = (function () {
         if (endYmd >= loadedFromYmd && fromYmd < loadedFromYmd) {
           loadedFromYmd = fromYmd;
         }
-        notify(false);
+        notify(true);
       } catch {
         if (typeof showToast === 'function') showToast('Could not load older bills');
       } finally {
@@ -666,7 +686,7 @@ const txnsSync = (function () {
         });
         allHistoryLoaded = true;
         loadedFromYmd = '0000-01-01';
-        notify(false);
+        notify(true);
       } catch {
         if (typeof showToast === 'function') showToast('Could not load full history');
       } finally {
@@ -717,13 +737,16 @@ const dcLotsSync = (function () {
     window.__fsReadStats.lastDcLotsSyncMs = lastSyncMs;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      const liveMap = new Map();
-      recentMap.forEach((v, k) => liveMap.set(k, v));
-      pendingMap.forEach((v, k) => liveMap.set(k, v));
-      const items = Array.from(liveMap.values()).map(_serializeDoc);
+      const allMap = new Map();
+      archiveMap.forEach((v, k) => allMap.set(k, v));
+      recentMap.forEach((v, k) => allMap.set(k, v));
+      pendingMap.forEach((v, k) => allMap.set(k, v));
+      const items = Array.from(allMap.values()).map(_serializeDoc);
       _idb.set(IDB_KEY_DC_LOTS, {
         items,
         fullSynced: true,
+        allHistoryLoaded,
+        loadedFromYmd,
         lastSyncMs: lastSyncMs || Date.now()
       });
     }, 500);
@@ -781,6 +804,13 @@ const dcLotsSync = (function () {
       if (cached && Array.isArray(cached.items) && (cached.items.length > 0 || cached.fullSynced) && Number(cached.lastSyncMs) > 0) {
         recentMap.clear();
         pendingMap.clear();
+        archiveMap.clear();
+        if (cached.allHistoryLoaded) {
+          allHistoryLoaded = true;
+          loadedFromYmd = '0000-01-01';
+        } else if (cached.loadedFromYmd && cached.loadedFromYmd < loadedFromYmd) {
+          loadedFromYmd = cached.loadedFromYmd;
+        }
         cached.items.forEach(raw => {
           const lot = _deserializeDoc(raw);
           if (lot && lot.id) placeLotInMaps(lot);
@@ -875,7 +905,7 @@ const dcLotsSync = (function () {
         if (endYmd >= loadedFromYmd && fromYmd < loadedFromYmd) {
           loadedFromYmd = fromYmd;
         }
-        notify();
+        notify(true);
       } catch {}
       finally { loadingHistory = false; }
       return window.AppDcLots || [];
@@ -895,7 +925,7 @@ const dcLotsSync = (function () {
         });
         allHistoryLoaded = true;
         loadedFromYmd = '0000-01-01';
-        notify();
+        notify(true);
       } catch {
         if (typeof showToast === 'function') showToast('Could not load older DC lots');
       } finally {

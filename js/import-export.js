@@ -1330,6 +1330,19 @@
       bills.push(billObj);
     });
 
+    // Sort bills strictly token-wise (increasing order) so imports & reports stay in exact token sequence
+    bills.sort((a, b) => {
+      const ta = parseTokenNum(a.tokenNo);
+      const tb = parseTokenNum(b.tokenNo);
+      if (ta != null && tb != null && ta !== tb) return ta - tb;
+      if (ta != null && tb == null) return -1;
+      if (ta == null && tb != null) return 1;
+      const da = String(a.date || '');
+      const db = String(b.date || '');
+      if (da !== db) return da.localeCompare(db);
+      return String(a.tokenNo || '').localeCompare(String(b.tokenNo || ''), undefined, { numeric: true });
+    });
+
     const totalUnpaidSum = round2(bills.reduce((s, b) => s + b.balance, 0));
     return {
       bills,
@@ -2120,7 +2133,12 @@
           const ops = [];
           const partyByKey = new Map();
 
-          pv.bills.forEach(b => {
+          const baseImportMs = Date.now() - (pv.bills.length * 1000);
+          pv.bills.forEach((b, bIdx) => {
+            const seqMs = baseImportMs + (bIdx * 1000);
+            const seqTs = (window.firebase && firebase.firestore && firebase.firestore.Timestamp && firebase.firestore.Timestamp.fromMillis)
+              ? firebase.firestore.Timestamp.fromMillis(seqMs)
+              : AppDB.serverTimestamp();
             const pKey = normPhoneKey(b.phone);
             const nKey = normNameKey(b.partyName);
             let existing = findMatchingParty({ dispatchId: '', name: b.partyName, phone: b.phone, address: b.address }, workingParties);
@@ -2174,7 +2192,8 @@
                 source: 'VYAPAR',
                 expireAt: safeExpireAt(b.total, b.paid, b.status),
                 createdBy: 'Owner',
-                createdAt: AppDB.serverTimestamp(),
+                localCreatedMs: seqMs,
+                createdAt: seqTs,
                 updatedAt: AppDB.serverTimestamp()
               }
             });
