@@ -243,7 +243,12 @@
       .cm-sug-badge.typo { background: #FEF3C7; color: #B45309; }
       .cm-sug-item {
         display: flex; justify-content: space-between; align-items: center; gap: 8px;
-        padding: 5px 0; border-top: 1px dashed #E6EEF5; font-size: 12px;
+        padding: 6px 4px; border-top: 1px dashed #E6EEF5; font-size: 12px;
+        cursor: pointer; border-radius: 7px;
+      }
+      .cm-sug-item.is-off { opacity: 0.48; }
+      .cm-sug-item input[type="checkbox"] {
+        width: 17px; height: 17px; accent-color: #0D2B4E; flex-shrink: 0; pointer-events: none;
       }
       .cm-sug-acts {
         display: grid; grid-template-columns: 1fr 1.5fr; gap: 7px; margin-top: 8px;
@@ -1033,6 +1038,13 @@
     const selectedIds = new Set(preselectIds.filter(Boolean));
     const ignoredKeys = loadIgnoredClubKeys();
     let autoGroups = findSimilarPartyGroups(allParties, ignoredKeys);
+    const groupCheckedMap = new Map();
+    const getGroupCheckedSet = (grp) => {
+      if (!groupCheckedMap.has(grp.key)) {
+        groupCheckedMap.set(grp.key, new Set(grp.members.map(p => p.id)));
+      }
+      return groupCheckedMap.get(grp.key);
+    };
     let step1Mode = (selectedIds.size > 0 || !autoGroups.length) ? 'MANUAL' : 'AUTO';
     let searchQ = '';
 
@@ -1053,18 +1065,27 @@
 
       if (step1Mode === 'AUTO') {
         const bodyHtml = autoGroups.length
-          ? autoGroups.map((grp, gIdx) => `
+          ? autoGroups.map((grp, gIdx) => {
+              const chkSet = getGroupCheckedSet(grp);
+              const selCnt = grp.members.filter(p => chkSet.has(p.id)).length;
+              const multiHint = grp.members.length > 2
+                ? `<div style="font-size:10.5px;color:#0088A3;font-weight:600;margin-bottom:5px;">Tap to select/unselect which parties to club together</div>`
+                : '';
+              return `
               <div class="cm-sug-card">
                 <div class="cm-sug-head">
                   <span class="cm-sug-badge ${grp.cls}">${esc(grp.reason)}</span>
-                  <span style="font-size:11px;color:#64748B;font-weight:600;">${grp.members.length} parties</span>
+                  <span style="font-size:11px;color:#64748B;font-weight:600;">${selCnt}/${grp.members.length} selected</span>
                 </div>
+                ${multiHint}
                 ${grp.members.map(p => {
+                  const isChk = chkSet.has(p.id);
                   const txCnt = getPartyTxns(p.id).length;
                   const bal = window.getPartyBalance ? window.getPartyBalance(p.id) : 0;
                   const sub = [p.phone, `${txCnt} bill${txCnt === 1 ? '' : 's'}`].filter(Boolean).join(' • ');
                   return `
-                    <div class="cm-sug-item">
+                    <div class="cm-sug-item ${isChk ? '' : 'is-off'}" data-sug-g="${gIdx}" data-sug-pid="${esc(p.id)}">
+                      <input type="checkbox" ${isChk ? 'checked' : ''} />
                       <div style="min-width:0;flex:1;">
                         <div style="font-weight:700;color:#0D2B4E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(caps(p.name))}</div>
                         <div style="font-size:10.5px;color:#64748B;">${esc(sub)}</div>
@@ -1074,9 +1095,10 @@
                 }).join('')}
                 <div class="cm-sug-acts">
                   <button type="button" class="cm-sug-btn" data-sug-ign="${gIdx}">Ignore</button>
-                  <button type="button" class="cm-sug-btn primary" data-sug-rev="${gIdx}">Review &amp; Club ›</button>
+                  <button type="button" class="cm-sug-btn primary" data-sug-rev="${gIdx}" ${selCnt < 2 ? 'disabled style="opacity:0.45;"' : ''}>Club ${selCnt} Selected ›</button>
                 </div>
-              </div>`).join('')
+              </div>`;
+            }).join('')
           : `<div style="text-align:center;color:#64748B;padding:24px 10px;font-size:12.5px;">
                <div style="font-weight:700;color:#0D2B4E;margin-bottom:4px;">No similar / typo duplicates found</div>
                <div>All party names look distinct, or use Manual Select to club any two parties.</div>
@@ -1119,12 +1141,30 @@
           };
         });
 
+        box.querySelectorAll('.cm-sug-item[data-sug-pid]').forEach(row => {
+          row.onclick = () => {
+            const grp = autoGroups[Number(row.dataset.sugG)];
+            if (!grp) return;
+            const pid = row.dataset.sugPid;
+            const chkSet = getGroupCheckedSet(grp);
+            if (chkSet.has(pid)) chkSet.delete(pid);
+            else chkSet.add(pid);
+            renderStep1();
+          };
+        });
+
         box.querySelectorAll('[data-sug-rev]').forEach(btn => {
           btn.onclick = () => {
             const grp = autoGroups[Number(btn.dataset.sugRev)];
             if (!grp) return;
+            const chkSet = getGroupCheckedSet(grp);
+            const picked = grp.members.filter(p => chkSet.has(p.id));
+            if (picked.length < 2) {
+              showToast('Select at least 2 parties to club');
+              return;
+            }
             selectedIds.clear();
-            grp.members.forEach(p => selectedIds.add(p.id));
+            picked.forEach(p => selectedIds.add(p.id));
             renderStep2();
           };
         });
