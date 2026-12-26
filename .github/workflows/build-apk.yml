@@ -203,48 +203,8 @@ jobs:
         run: |
           if [ -f assets/icon.png ]; then
             cp assets/icon.png assets/icon-only.png
+            cp assets/icon.png assets/icon-foreground.png
             npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
-
-            # Ensure Pillow is available on ubuntu-latest
-            if ! python3 -c "import PIL" >/dev/null 2>&1; then
-              sudo apt-get update && sudo apt-get install -y python3-pil
-            fi
-
-            # Directly overwrite Android mipmap icons after capacitor-assets so it NEVER double-shrinks the foreground
-            python3 - << 'PYEOF'
-          import glob, os
-          from PIL import Image, ImageChops
-
-          im = Image.open('assets/icon.png').convert('RGBA')
-          white = Image.new('RGBA', im.size, (255, 255, 255, 255))
-          flat = Image.alpha_composite(white, im).convert('RGB')
-          bg = Image.new('RGB', flat.size, (255, 255, 255))
-          diff = ImageChops.difference(flat, bg).convert('L').point(lambda p: 255 if p > 14 else 0)
-          bbox = diff.getbbox()
-          cropped = flat.crop(bbox) if bbox else flat
-          cw, ch = cropped.size
-
-          def make_centered(size_px, fill_ratio):
-              target = max(1, int(round(size_px * fill_ratio)))
-              sc = target / float(max(cw, ch))
-              nw, nh = max(1, int(round(cw * sc))), max(1, int(round(ch * sc)))
-              canvas = Image.new('RGB', (size_px, size_px), (255, 255, 255))
-              canvas.paste(cropped.resize((nw, nh), Image.LANCZOS), ((size_px - nw) // 2, (size_px - nh) // 2))
-              return canvas
-
-          res_dir = 'android/app/src/main/res'
-          for path in glob.glob(os.path.join(res_dir, 'mipmap-*', 'ic_launcher_foreground.png')):
-              sz = Image.open(path).size[0]
-              # 108dp adaptive canvas -> 72dp visible mask (66.7%). 64% fill = ~92-95% of visible rounded-square icon!
-              make_centered(sz, 0.64).save(path, 'PNG')
-              print(f'Updated foreground {path} ({sz}x{sz})')
-
-          for name in ('ic_launcher.png', 'ic_launcher_round.png'):
-              for path in glob.glob(os.path.join(res_dir, 'mipmap-*', name)):
-                  sz = Image.open(path).size[0]
-                  make_centered(sz, 0.90).save(path, 'PNG')
-                  print(f'Updated legacy {path} ({sz}x{sz})')
-          PYEOF
           fi
 
       - name: Auto-Increment Android versionCode & versionName
